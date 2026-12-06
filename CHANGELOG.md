@@ -5,6 +5,16 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 
 ## 0.4.5 (not released yet)
 
+- A foreign key over more than one column is measured whole, and a broken one
+  no longer passes `check`. Up to 0.4.5 such a key was split into one
+  relationship per column, each of which can match every row while the key
+  itself is broken: on the new `composite` fixture the pair matches 75 of 100
+  rows where each column alone matches every one. A row with a null in any of
+  its key columns is not an orphan, as a null single column was not. Nothing
+  moves for a key over one column: same id, same statement, same numbers, and
+  a snapshot written by 0.4.x still checks unchanged. A database that declares
+  a composite key sees its schema fingerprint move once, since its
+  description was wrong before.
 - `--dry-run` prints the request a run would send to the model, and sends
   nothing. It needs no API key, writes no file and exits `0`, so the README's
   claims about what leaves the machine can be checked against your own

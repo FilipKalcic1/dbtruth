@@ -165,7 +165,7 @@ test("fitToContext drops sample rows, then value lists, then tables, until the e
 function plain(name: string, references: string[] = []): Table {
   return {
     ...table(name, 100, [{ name: "id", type: "integer" }, { name: "ref", type: "integer" }]),
-    foreignKeys: references.map((refTable) => ({ column: "ref", refTable, refColumn: "id" })),
+    foreignKeys: references.map((refTable) => ({ columns: ["ref"], refTable, refColumns: ["id"] })),
   };
 }
 

@@ -380,7 +380,7 @@ test("a join stated, declared, broken, empty or unmeasured, or from a column tha
   const keys = async () => [key("customers", 250), key("orders", 500), key("products", 80)];
   const join = claims({ relationships: [relationship("orders", "customers")] });
   const tables = extractOf(table("orders", 500), table("customers", 250));
-  const declared = table("orders", 500, { foreignKeys: [{ column: "customer_id", refTable: "customers", refColumn: "id" }] });
+  const declared = table("orders", 500, { foreignKeys: [{ columns: ["customer_id"], refTable: "customers", refColumns: ["id"] }] });
   const numeric = table("orders", 500, { columns: [column("customer_id", "numeric", 250, false)] });
   const cases: [string, Claims, Extract, QueryResult][] = [
     ["stated", claims({ relationships: [{ ...relationship("orders", "customers"), basis: "stated" }] }), tables, allMatch(500)],

@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { AskOptions, Model } from "./model.js";
-import { FilesSchema, relationshipId, sqlString, suspicionId, type Claims, type Files, type Relationship, type Suspicion, type TableFacts, type Verdict, type Verified } from "./schemas.js";
+import { columnsOf, spellColumns, FilesSchema, relationshipId, sqlString, suspicionId, type Claims, type Files, type Relationship, type Suspicion, type TableFacts, type Verdict, type Verified } from "./schemas.js";
 
 export const OUTPUT_DIR = "context";
 /** cli.ts adds the snapshot to the files it hands persist, so this module need not know what it holds. */
@@ -150,10 +150,16 @@ function confirmedHint(s: Suspicion, n: Record<string, number>): string {
 export function joinLine(r: Relationship, verdict: Verdict): string {
   const n = verdict.measurement.numbers;
   const pct = (share: number) => `${(share * 100).toFixed(1)}%`;
-  // A branch's condition as a SQL literal, which an agent can paste into a WHERE.
-  const edge = `${r.from.table}.${r.from.column} -> ${r.to.table}.${r.to.column}${r.when ? ` when ${r.when.column} = ${sqlString(r.when.equals)}` : ""}`;
+  // A key over more than one column is written with its columns in parentheses, on both sides and wherever the line
+  // names them, so a reader never takes a tuple for a single column. A branch's condition is a SQL literal, which an
+  // agent can paste into a WHERE.
+  const fromColumns = columnsOf(r.from);
+  const side = (ref: Relationship["from"]) => `${ref.table}.${spellColumns(columnsOf(ref), ", ")}`;
+  const edge = `${side(r.from)} -> ${side(r.to)}${r.when ? ` when ${r.when.column} = ${sqlString(r.when.equals)}` : ""}`;
   const inferred = r.basis === "stated" ? "" : " (inferred)";
-  const nulls = n.nulls ? ` ${n.nulls} sampled rows (${pct(n.nulls / (n.total! + n.nulls))}) have no ${r.from.column}; an inner join drops them too.` : "";
+  // A row with a null in any column of the key is not an orphan, so the sentence says which columns were needed whole.
+  const missing = fromColumns.length === 1 ? `no ${fromColumns[0]}` : `no complete ${spellColumns(fromColumns, ", ")}`;
+  const nulls = n.nulls ? ` ${n.nulls} sampled rows (${pct(n.nulls / (n.total! + n.nulls))}) have ${missing}; an inner join drops them too.` : "";
   if (verdict.status === "confirmed") {
     const match = `${pct(n.hit!)} of ${n.total} sampled rows match`;
     // A join confirmed on inference whose values other keys would hold too is not stated as a fact: the line leads with
@@ -163,7 +169,7 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
     }
     return `${edge}: confirmed, ${match}${inferred}.${nulls}`;
   }
-  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${pct(n.hit!)} match (${n.hits} of ${n.total} sampled), ${n.orphans} orphans${orphanShape(n, `${r.to.table}.${r.to.column}`)}${inferred}. An inner join drops the orphans: use LEFT JOIN, or filter them on purpose.${nulls}`;
+  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${pct(n.hit!)} match (${n.hits} of ${n.total} sampled), ${n.orphans} orphans${orphanShape(n, side(r.to))}${inferred}. An inner join drops the orphans: use LEFT JOIN, or filter them on purpose.${nulls}`;
   if (verdict.status === "rejected") return `${edge}: rejected, ${pct(n.hit!)} of ${n.total} sampled rows match: these columns do not relate; find the right key.`;
   const status = verdict.skipped ? `not measured: ${verdict.skipped}` : verdict.status;
   return `${edge} (${r.basis === "stated" ? status : `inferred, ${status}`})`;

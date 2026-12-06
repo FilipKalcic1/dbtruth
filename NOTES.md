@@ -3272,6 +3272,51 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     measured and the first call has been paid for, so a flag that printed it
     would have to spend what the flag exists to avoid.
 
+- **T8.2: a foreign key over more than one column is measured whole.** A key
+  keeps its columns together from the catalog to the measurement: one entry
+  per constraint with `columns` and `refColumns`, and a relationship whose
+  `column` may be a list on each side. The statement matches the whole tuple.
+  - **Why.** `listKeys` split a key over two columns into one entry per
+    column, and a relationship was a pair of single columns everywhere, so a
+    pair of values no row of the target holds was counted as matched when
+    each value alone was held by some row. The new `composite` fixture is
+    exactly that case: `visits.(country, region_code)` is 75 of 100, while
+    `visits.country` is 110 of 110 and `visits.region_code` is 100 of 100.
+    Up to 0.4.5 a broken two-column key was reported as two confirmed joins
+    and passed `check`, which is the one thing this tool exists not to do.
+  - **A null in any key column is not an orphan.** Postgres's own default,
+    `MATCH SIMPLE`, takes a key with a null in any of its columns for
+    satisfied. Such rows leave `total` and are counted as `nulls`, as a null
+    single column already was; `orphans` is then only the rows whose whole
+    key the target does not hold.
+  - **What a snapshot from 0.4.x sees.** Nothing moves for a key over one
+    column, by construction and by test: its claim is still a bare string,
+    its id is still `t.c->u.d`, and its statement is still word for word what
+    0.4.x sent, down to `count(f."customer_id") AS total`. A list of one
+    column spells and keys identically to the bare name, so neither form
+    splits a claim in two. The schema fingerprint is taken over a
+    serialization that keeps the old spelling for a key over one column, so
+    a database with no composite key fingerprints as it did and its snapshot
+    checks unchanged; `test/fixtures/snapshot-0.4.json` is a real snapshot
+    written before this change and a test checks it against the fixture. A
+    database that does declare a composite key sees its fingerprint move
+    once, and one `check` report a schema change: its description was wrong
+    before, and correcting it is the point.
+  - **Weighing stays single-column.** A join confirmed on inference is
+    weighed against other dense integer keys by comparing one column's
+    lowest and highest value with their ranges (T2.2). A key over more than
+    one column has no one range, and a coincidence would need every column of
+    the tuple to land inside another key at once, so such a join is not
+    weighed and carries no `candidates` or `alsoFits`.
+  - **Deliberately not done.** A claim whose sides name a different number of
+    columns is not an error that stops a run: verify returns it
+    `unverifiable` with the reason, as it does for a column the catalog does
+    not have, and only `measure_join` refuses it, because a tool call is a
+    question a caller can ask again. The orphan split (`orphansAbove`,
+    `orphansBelow`) is still only for a single integer column, for the same
+    reason weighing is. Nothing orders the columns for the model: a key is
+    sent in the catalog's order and claimed in it.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

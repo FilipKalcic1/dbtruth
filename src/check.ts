@@ -13,7 +13,7 @@
 import type { Config } from "./config.js";
 import { extract, integerKeys, readCatalog } from "./extract.js";
 import type { Db } from "./safety.js";
-import { CHECK_CLASSES, CHECK_REPORT_FORMAT, findTable, relationshipId, SnapshotSchema, suspicionId, type CheckClass, type CheckReport, type Claims, type ClaimCheck, type Snapshot, type Verdict } from "./schemas.js";
+import { columnsOf, CHECK_CLASSES, CHECK_REPORT_FORMAT, findTable, relationshipId, SnapshotSchema, suspicionId, type CheckClass, type CheckReport, type Claims, type ClaimCheck, type Snapshot, type Verdict } from "./schemas.js";
 import { schemaOf, settingsOf } from "./snapshot.js";
 import { verdicts } from "./verdict.js";
 import { verify } from "./verify.js";
@@ -175,7 +175,12 @@ function claimNames(claims: Claims): { id: string; kind: keyof typeof REGRESSION
     ...claims.relationships.map((r) => ({
       id: relationshipId(r),
       kind: "relationship" as const,
-      names: [[r.from.table, r.from.column], [r.to.table, r.to.column], ...(r.when ? [[r.from.table, r.when.column] satisfies Name] : [])] satisfies Name[],
+      // Every column of either side, so a key over more than one goes stale when any one of them is dropped.
+      names: [
+        ...columnsOf(r.from).map((column): Name => [r.from.table, column]),
+        ...columnsOf(r.to).map((column): Name => [r.to.table, column]),
+        ...(r.when ? [[r.from.table, r.when.column] satisfies Name] : []),
+      ] satisfies Name[],
     })),
     ...claims.suspicions.map((s) => ({ id: suspicionId(s), kind: "suspicion" as const, names: s.tables.map((table, i): Name => (i === 0 && s.column !== undefined ? [table, s.column] : [table])) })),
   ];

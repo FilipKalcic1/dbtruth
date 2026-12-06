@@ -35,7 +35,8 @@ export type Table = {
   estimateSource?: "catalog" | "partitions" | "pilot"; // where rowEstimate came from; none when it is a count, or unknown
   unmeasured?: string; // why the sample could not be read; null rates and distinct counts are then 0, since nothing was measured
   primaryKey: string[] | null;
-  foreignKeys: { column: string; refTable: string; refColumn: string }[];
+  /** One entry per declared foreign key, its columns kept together in the catalog's order; one column is a list of one. */
+  foreignKeys: { columns: string[]; refTable: string; refColumns: string[] }[];
   columns: Column[];
   samples: Record<string, unknown>[]; // cells hidden per column.visible
 };
@@ -66,7 +67,12 @@ export function schemaOnly(relations: CatalogRelation[]) {
     populated: t.populated,
     partitions: t.partitions,
     primaryKey: t.primaryKey,
-    foreignKeys: t.foreignKeys,
+    // A key over one column is spelled as every 0.4.x spelled it, so the fingerprint of a schema that has no
+    // composite key does not move and its snapshot still checks unchanged. A composite key's does move, once: up to
+    // 0.4.5 it was serialized as one entry per column, which is the description this task corrects.
+    foreignKeys: t.foreignKeys.map((k) =>
+      k.columns.length === 1 ? { column: k.columns[0]!, refTable: k.refTable, refColumn: k.refColumns[0]! } : k,
+    ),
     columns: t.columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable, comment: c.comment })),
   }));
 }
@@ -75,7 +81,22 @@ export function schemaOnly(relations: CatalogRelation[]) {
 
 const Basis = z.enum(["stated", "inferred"]);
 const Confidence = z.number().min(0).max(1);
-const ColumnRef = z.object({ table: z.string(), column: z.string() });
+/**
+ * One side of a relationship: a table and either one column or, for a key over more than one, its columns in the
+ * catalog's order. One column stays a bare string, as every 0.4.x wrote it, so a snapshot from then parses and keys
+ * the same claim.
+ */
+const ColumnRef = z.object({ table: z.string(), column: z.union([z.string(), z.array(z.string()).min(1)]) });
+
+/** The columns of one side, always as a list. */
+export function columnsOf(ref: { column: string | string[] }): string[] {
+  return typeof ref.column === "string" ? [ref.column] : ref.column;
+}
+
+/** How a side is written for a reader and in an id: the column alone, or its columns in parentheses. */
+export function spellColumns(columns: string[], separator = ","): string {
+  return columns.length === 1 ? columns[0]! : `(${columns.join(separator)})`;
+}
 
 export const EntitySchema = z.object({
   name: z.string(),
@@ -117,9 +138,14 @@ export const SuspicionSchema = z.object({
 export type Relationship = z.infer<typeof RelationshipSchema>;
 export type Suspicion = z.infer<typeof SuspicionSchema>;
 
-/** Stable, readable id for a claim. The writer sees these keys next to the verdicts. A condition is part of it, so each branch is a claim. */
+/**
+ * Stable, readable id for a claim. The writer sees these keys next to the verdicts. A condition is part of it, so each
+ * branch is a claim. One column is spelled bare, as every 0.4.x spelled it, so a snapshot from then keys the same
+ * claim; a key over more than one lists its columns in parentheses.
+ */
 export function relationshipId(r: Relationship): string {
-  return `relationship:${r.from.table}.${r.from.column}->${r.to.table}.${r.to.column}${r.when ? `[${r.when.column}=${r.when.equals}]` : ""}`;
+  const side = (ref: Relationship["from"]) => `${ref.table}.${spellColumns(columnsOf(ref))}`;
+  return `relationship:${side(r.from)}->${side(r.to)}${r.when ? `[${r.when.column}=${r.when.equals}]` : ""}`;
 }
 
 export function suspicionId(s: Suspicion): string {
@@ -151,9 +177,14 @@ export function findTable<T extends { name: string; schema: string }>(tables: T[
   return tables.find((t) => spellings(t).includes(wanted)) ?? tables.find((t) => spellings(t).some((s) => s.toLowerCase() === wanted.toLowerCase()));
 }
 
-/** Whether the relation from declares a foreign key from its column to toColumn of the relation to. */
-export function declares(from: Pick<Table, "foreignKeys">, column: string, to: Pick<Table, "name">, toColumn: string): boolean {
-  return from.foreignKeys.some((k) => k.column === column && k.refTable === to.name && k.refColumn === toColumn);
+/**
+ * Whether the relation from declares a foreign key from exactly these columns to exactly those of the relation to, in
+ * the same order. A key over two columns is not declared by two keys over one, which is the distinction this task
+ * exists for: the server enforces the tuple, never the columns apart.
+ */
+export function declares(from: Pick<Table, "foreignKeys">, columns: string[], to: Pick<Table, "name">, toColumns: string[]): boolean {
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+  return from.foreignKeys.some((k) => same(k.columns, columns) && k.refTable === to.name && same(k.refColumns, toColumns));
 }
 
 /**

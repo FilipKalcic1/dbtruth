@@ -17,9 +17,14 @@
 
 import type { Config } from "./config.js";
 import { DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult } from "./safety.js";
-import { declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type Relationship, type Suspicion, type Table } from "./schemas.js";
+import { columnsOf, declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type Relationship, type Suspicion, type Table } from "./schemas.js";
 
 const SECONDS_PER_DAY = 86_400;
+
+/** "1 column" or "2 columns", for the message a key that does not line up is skipped with. */
+function plural(n: number): string {
+  return `${n} column${n === 1 ? "" : "s"}`;
+}
 
 export async function verify(db: Db, cfg: Config, extract: Extract, claims: Claims, keys: () => Promise<IntegerKey[]>): Promise<Measurement[]> {
   const out: Measurement[] = [];
@@ -49,8 +54,16 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
   const to = findTable(extract.tables, r.to.table);
   if (!from) return skip(claimId, kind, `unknown table ${r.from.table}`);
   if (!to) return skip(claimId, kind, `unknown table ${r.to.table}`);
-  if (!hasColumn(from, r.from.column)) return skip(claimId, kind, `unknown column ${r.from.table}.${r.from.column}`);
-  if (!hasColumn(to, r.to.column)) return skip(claimId, kind, `unknown column ${r.to.table}.${r.to.column}`);
+  // Every column of either side is looked up in the extract before any of them is written into SQL (R8).
+  const fromColumns = columnsOf(r.from);
+  const toColumns = columnsOf(r.to);
+  const unknownFrom = fromColumns.find((c) => !hasColumn(from, c));
+  if (unknownFrom !== undefined) return skip(claimId, kind, `unknown column ${r.from.table}.${unknownFrom}`);
+  const unknownTo = toColumns.find((c) => !hasColumn(to, c));
+  if (unknownTo !== undefined) return skip(claimId, kind, `unknown column ${r.to.table}.${unknownTo}`);
+  if (fromColumns.length !== toColumns.length) {
+    return skip(claimId, kind, `a key over ${plural(fromColumns.length)} cannot point at one over ${plural(toColumns.length)}`);
+  }
   const { when } = r;
   const on = when && from.columns.find((c) => c.name === when.column);
   if (when && !on) return skip(claimId, kind, `unknown column ${r.from.table}.${when.column}`);
@@ -63,28 +76,35 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
     return skip(claimId, kind, `${r.from.table}.${on.name} is not categorical, so no condition on it is measured`);
   }
 
-  // The target is probed per row through its index when the column leads the primary key and is compared as is;
-  // otherwise, or once a datatype mismatch forces a comparison as text that no index serves, it is read once,
-  // deduplicated and hashed, which the planner batches to disk when it is large. count(col) and the match both
-  // pass over a null reference, so total and hits are over non-null rows; nulls is what they left out.
-  const keyed = to.primaryKey?.[0] === r.to.column;
-  const col = `f.${q(r.from.column)}`;
-  const counts = `count(${col}) AS total, count(*) - count(${col}) AS nulls`;
+  // The whole key is matched at once: a pair of values no row of the target holds is an orphan even where each value
+  // alone is held by some row. The target is probed per row through its index when the key's columns lead the primary
+  // key in its order and are compared as they are; otherwise, or once a datatype mismatch forces a comparison as text
+  // that no index serves, it is read once, deduplicated and hashed, which the planner batches to disk when it is
+  // large. A row with a null in any of its key columns is not an orphan, as a null single column is not: Postgres's
+  // default MATCH SIMPLE takes such a key for satisfied, so those rows leave total and are counted as nulls instead.
+  // With one column each expression below is what every 0.4.x sent, word for word.
+  const single = fromColumns.length === 1;
+  const keyed = toColumns.every((c, i) => to.primaryKey?.[i] === c);
+  const cols = fromColumns.map((c) => `f.${q(c)}`);
+  const counts = single
+    ? `count(${cols[0]}) AS total, count(*) - count(${cols[0]}) AS nulls`
+    : `count(*) FILTER (WHERE ${cols.map((c) => `${c} IS NOT NULL`).join(" AND ")}) AS total` +
+      `, count(*) FILTER (WHERE ${cols.map((c) => `${c} IS NULL`).join(" OR ")}) AS nulls`;
   const { rows, params, note } = claimRows(r);
-  // Where the key is probed and both columns are integers, the orphans past its highest and past its lowest value are
-  // counted too: a value past either end matches nothing, and each end is one lookup in the key's index. The ends
-  // themselves never leave the database.
+  // Where the key is one integer column probed through the index, the orphans past its highest and past its lowest
+  // value are counted too: a value past either end matches nothing, and each end is one lookup in the key's index. The
+  // ends themselves never leave the database. A key over more than one column has no one range to fall outside of.
   const ends =
-    isIntegerColumn(from, r.from.column) && isIntegerColumn(to, r.to.column)
-      ? `, count(*) FILTER (WHERE ${col} > (SELECT max(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_above` +
-        `, count(*) FILTER (WHERE ${col} < (SELECT min(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_below`
+    single && isIntegerColumn(from, fromColumns[0]!) && isIntegerColumn(to, toColumns[0]!)
+      ? `, count(*) FILTER (WHERE ${cols[0]} > (SELECT max(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_above` +
+        `, count(*) FILTER (WHERE ${cols[0]} < (SELECT min(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_below`
       : "";
   const sql = (source: string, cast: string) =>
     keyed && !cast
-      ? `SELECT ${counts}, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE t.${q(r.to.column)} = ${col})) AS hits${ends}
+      ? `SELECT ${counts}, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${toColumns.map((c, i) => `t.${q(c)} = ${cols[i]}`).join(" AND ")})) AS hits${ends}
   FROM ${rows(source)} f`
-      : `SELECT ${counts}, count(t.v) AS hits
-  FROM ${rows(source)} f LEFT JOIN (SELECT DISTINCT ${q(r.to.column)}${cast} AS v FROM ${qualified(to)}) t ON t.v = ${col}${cast}`;
+      : `SELECT ${counts}, count(t.${single ? "v" : "v0"}) AS hits
+  FROM ${rows(source)} f LEFT JOIN (SELECT DISTINCT ${toColumns.map((c, i) => `${q(c)}${cast} AS ${single ? "v" : `v${i}`}`).join(", ")} FROM ${qualified(to)}) t ON ${toColumns.map((_, i) => `t.${single ? "v" : `v${i}`} = ${cols[i]}${cast}`).join(" AND ")}`;
   const { query: statement, result } = await runWithTextFallback(db, cfg, from, sql, params);
   const query = statement + note;
   if (!result.ok) return skip(claimId, kind, result.message, query);
@@ -108,7 +128,12 @@ function worthWeighing(cfg: Config, extract: Extract, r: Relationship, m: Measur
   if (m.skipped !== undefined || m.numbers.hit! < cfg.join.confirmed || r.basis !== "inferred") return false;
   const from = findTable(extract.tables, r.from.table)!;
   const to = findTable(extract.tables, r.to.table)!;
-  return isIntegerColumn(from, r.from.column) && !declares(from, r.from.column, to, r.to.column);
+  const columns = columnsOf(r.from);
+  // One integer column only: weighing compares the column's lowest and highest value with another key's range, and a
+  // key over more than one column has no one range. A coincidence there needs every column of the tuple to land
+  // inside the other key at once, which is what makes the tuple worth measuring in the first place.
+  if (columns.length !== 1) return false;
+  return isIntegerColumn(from, columns[0]!) && !declares(from, columns, to, columnsOf(r.to));
 }
 
 /**
@@ -137,10 +162,12 @@ async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<Integ
 async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: IntegerKey[]): Promise<Measurement> {
   const from = findTable(extract.tables, r.from.table)!;
   const to = findTable(extract.tables, r.to.table)!;
-  const others = dense.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === r.from.column));
+  // Only a join over one column is weighed (worthWeighing), so the column is that one.
+  const column = columnsOf(r.from)[0]!;
+  const others = dense.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === column));
   if (others.length === 0) return m;
   const { rows, params, note } = claimRows(r);
-  const col = `f.${q(r.from.column)}`;
+  const col = `f.${q(column)}`;
   const arms = others.map((k) => `SELECT min(${q(k.column)}) AS lo, max(${q(k.column)}) AS hi FROM ${qualified(k)}`);
   const sql = (source: string) => `SELECT count(*) AS candidates, count(*) FILTER (WHERE k.lo <= v.lo AND k.hi >= v.hi) AS also_fits
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,

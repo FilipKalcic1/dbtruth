@@ -272,6 +272,7 @@ in its own words.
 | `--project <dir>: no such directory` | `dbtruth mcp --project` names a directory that does not exist, relative to the one the server starts in. The server does not start, and exits `1`: correct the path in the agent's settings for the server. |
 | `the server is closing` | From `mcp`: a tool call that had not yet used the database when the server shut down, because the client closed the server's input or the server got `SIGINT` or `SIGTERM`. The call ran nothing, and a connection it had just opened was closed. Start the server again and repeat the call. |
 | `Input validation error: Invalid arguments for tool <tool>: <problem>`<br>`Input validation error: Invalid arguments for tool measure_join: when_column and when_equals go together: give both, or neither` | An `mcp` tool was called with arguments it does not take, in the MCP SDK's words: one missing, of the wrong type, or unknown, such as a misspelt name, which is refused rather than passed over. A condition is `when_column` and `when_equals` together: half of one would measure the whole join. Nothing was measured. |
+| `from_column and to_column each name at least one column`<br>`from_column names <n> columns and to_column <n> column: a key points at one over the same number of columns, in the same order` | A `measure_join` call named no column on a side, or a different number on each. A key over more than one column is matched whole, so each side names the same columns in its own order: given apart, a key over two columns reads as two keys over one, each of which can match every row while the key is broken. Name every column of the key on both sides, in the order the key declares them. |
 | `mcp: <error>` | Printed on stderr by `dbtruth mcp` when the MCP SDK reports an error outside any tool call, such as a message from the client it could not read, in the SDK's words. The server goes on. |
 
 ## Commands
@@ -743,6 +744,14 @@ Each table's file under `context/tables/` is rendered from those
 measurements directly, so every number in it is the measured number; the
 model writes `README.md` and `ENTITIES.md`, where the synthesis is.
 
+A foreign key over more than one column is measured whole: the columns are
+matched as one value, so a pair no row of the target holds is an orphan even
+where each value alone appears in it. Measured one column at a time, as
+dbtruth did up to 0.4.5, such a key reads as two keys over one, each of which
+can match every row while the key itself is broken. A row with a null in any
+of its key columns is not an orphan, which is what the server itself does
+(`MATCH SIMPLE`); those rows are counted apart, as a null single column is.
+
 Views and materialized views are included, with their SQL, so the model knows
 what they read. A partitioned table stands for its partitions: one entry, with
 the number of partitions and how many declare foreign keys of their own. A
@@ -851,9 +860,6 @@ of its own, 20 seconds by default (`--mcp-call-budget-seconds`), in place of
 - No history: each run replaces `context/`, `snapshot.json` included; git keeps
   the history.
 - Postgres only.
-- Composite (multi-column) foreign keys are measured one column at a time,
-  which is wrong: a broken two-column key can pass `check`. Measuring them
-  whole is planned for 0.5.0.
 - It cannot tell an unused table from one that never changes. A `dead_table`
   confirmed by age alone says that no row is newer than that many days, and
   nothing more; whether anything reads the table is not measured.
@@ -864,7 +870,7 @@ of its own, 20 seconds by default (`--mcp-call-budget-seconds`), in place of
 ## Development
 
 ```bash
-docker compose up -d --wait         # fixture, clean, scale, sampling, polymorph and fixture_template on port 54329
+docker compose up -d --wait         # fixture, clean, scale, sampling, polymorph, composite and the templates on port 54329
 npm test                            # every test file
 npm run test:unit                   # only the tests that need no database
 npm run test:db                     # only the tests that need the databases

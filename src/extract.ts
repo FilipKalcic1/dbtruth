@@ -372,7 +372,9 @@ async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number,
       const refoid = Number(row.refoid);
       const refTable = nameByOid.get(refoid);
       const confkey = (row.confkey as number[]).map((n) => Number(n));
-      if (refTable) conkey.forEach((column, i) => keys.foreignKeys.push({ column, refTable, refColumn: nameOf(refoid, confkey[i]!) }));
+      // One entry per constraint, its columns together in the catalog's order. Split into one entry per column, as it
+      // was up to 0.4.5, a key over two columns reads as two keys over one, and the server enforces neither of those.
+      if (refTable) keys.foreignKeys.push({ columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)) });
     }
     out.set(oid, keys);
   }
@@ -451,7 +453,7 @@ async function profile(db: Db, cfg: Config, opts: ExtractOptions, table: Table, 
  * matched up front, whatever else decides visibility.
  */
 function shownWhateverTheValues(table: Table, reveal: Set<string>, matchedReveal: Set<string>): (c: Column) => boolean {
-  const keyColumns = new Set([...(table.primaryKey ?? []), ...table.foreignKeys.map((f) => f.column)]);
+  const keyColumns = new Set([...(table.primaryKey ?? []), ...table.foreignKeys.flatMap((f) => f.columns)]);
   const revealed = new Set<string>();
   for (const c of table.columns) {
     for (const key of [`${bareName(table)}.${c.name}`, `${table.schema}.${bareName(table)}.${c.name}`]) {

@@ -21,7 +21,7 @@ import { remeasure, reportLines } from "./check.js";
 import type { Config } from "./config.js";
 import { extract, integerKeys, readCatalog, type Catalog } from "./extract.js";
 import { errorMessage, type Connection, type Db } from "./safety.js";
-import { declares, findTable, relationshipId, type Relationship, type Table } from "./schemas.js";
+import { columnsOf, declares, findTable, relationshipId, type Relationship, type Table } from "./schemas.js";
 import { readSnapshot } from "./snapshot.js";
 import { decide } from "./verdict.js";
 import { verify } from "./verify.js";
@@ -32,12 +32,15 @@ export type Reply = { content: { type: "text"; text: string }[]; isError?: true 
 
 // A key the tool does not take is refused, never dropped, and so is half a condition: either would measure the whole
 // join in place of the branch asked for.
+// A column is one name, or the names of a key over more than one, in its own order: given apart, a key over two
+// columns reads as two keys over one, and the server enforces neither of those.
+const Columns = z.union([z.string(), z.array(z.string()).min(1)]);
 const JoinSchema = z
   .strictObject({
     from_table: z.string(),
-    from_column: z.string(),
+    from_column: Columns,
     to_table: z.string(),
-    to_column: z.string(),
+    to_column: Columns,
     when_column: z.string().optional(),
     when_equals: z.string().optional(),
   })
@@ -188,19 +191,33 @@ async function describeTable(db: Db, cfg: Config, table: string): Promise<Reply>
   return reply(JSON.stringify(described(tables[0]!), null, 2));
 }
 
+/** "1 column" or "2 columns", for the refusal a key that does not line up gets. */
+function plural(n: number): string {
+  return `${n} column${n === 1 ? "" : "s"}`;
+}
+
 /** measure_join: one join, claimed as prompt A would claim it, measured and decided as a full run measures and decides it. */
 async function measureJoin(db: Db, cfg: Config, asked: Join): Promise<Reply> {
   const catalog = await readCatalog(db);
-  const from = lookUp(catalog, asked.from_table, asked.from_column, asked.when_column);
+  // Every column of either side is looked up in the catalog before any of them is written into SQL (R8).
+  const fromColumns = columnsOf({ column: asked.from_column });
+  const toColumns = columnsOf({ column: asked.to_column });
+  if (fromColumns.length === 0 || toColumns.length === 0) return refuse("from_column and to_column each name at least one column");
+  // A key is matched whole, so each side names the same number of columns, in its own order. Measured as the lengths
+  // allow, a key over two columns would read as a key over one and could match every row while the key is broken.
+  if (fromColumns.length !== toColumns.length) {
+    return refuse(`from_column names ${plural(fromColumns.length)} and to_column ${plural(toColumns.length)}: a key points at one over the same number of columns, in the same order`);
+  }
+  const from = lookUp(catalog, asked.from_table, ...fromColumns, asked.when_column);
   if (typeof from === "string") return refuse(from);
-  const to = lookUp(catalog, asked.to_table, asked.to_column);
+  const to = lookUp(catalog, asked.to_table, ...toColumns);
   if (typeof to === "string") return refuse(to);
   const claim: Relationship = {
     from: { table: from.name, column: asked.from_column },
     to: { table: to.name, column: asked.to_column },
     ...(asked.when_column !== undefined && asked.when_equals !== undefined ? { when: { column: asked.when_column, equals: asked.when_equals } } : {}),
-    // As prompt A claims a join: stated when the database declares it.
-    basis: declares(from, asked.from_column, to, asked.to_column) ? "stated" : "inferred",
+    // As prompt A claims a join: stated when the database declares it, over exactly these columns in this order.
+    basis: declares(from, fromColumns, to, toColumns) ? "stated" : "inferred",
     confidence: 1,
     reason: "measure_join",
   };

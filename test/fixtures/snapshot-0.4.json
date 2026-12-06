@@ -1,0 +1,625 @@
+{
+  "claims": {
+    "entities": [
+      {
+        "basis": "inferred",
+        "confidence": 0.9,
+        "name": "customer",
+        "primaryTable": "customers",
+        "reason": "names",
+        "referencedIn": [
+          "orders",
+          "vehicles"
+        ]
+      },
+      {
+        "basis": "inferred",
+        "confidence": 0.8,
+        "name": "product",
+        "primaryTable": "products",
+        "reason": "names",
+        "referencedIn": [
+          "order_items",
+          "products_legacy"
+        ]
+      }
+    ],
+    "questions": [
+      "Is cars still used by anything?"
+    ],
+    "relationships": [
+      {
+        "basis": "inferred",
+        "confidence": 0.5,
+        "from": {
+          "column": "customer_id",
+          "table": "cars"
+        },
+        "reason": "control: an empty table has nothing to test",
+        "to": {
+          "column": "id",
+          "table": "customers"
+        }
+      },
+      {
+        "basis": "inferred",
+        "confidence": 0.1,
+        "from": {
+          "column": "address",
+          "table": "customers"
+        },
+        "reason": "control: a column with nulls, pointing nowhere",
+        "to": {
+          "column": "full_name",
+          "table": "customers"
+        }
+      },
+      {
+        "basis": "stated",
+        "confidence": 1,
+        "from": {
+          "column": "order_id",
+          "table": "order_items"
+        },
+        "reason": "fk",
+        "to": {
+          "column": "id",
+          "table": "orders"
+        }
+      },
+      {
+        "basis": "inferred",
+        "confidence": 0.8,
+        "from": {
+          "column": "customer_id",
+          "table": "orders"
+        },
+        "reason": "name",
+        "to": {
+          "column": "id",
+          "table": "customers"
+        }
+      },
+      {
+        "basis": "inferred",
+        "confidence": 0.2,
+        "from": {
+          "column": "model_year",
+          "table": "vehicles"
+        },
+        "reason": "control: a guess the data rejects",
+        "to": {
+          "column": "id",
+          "table": "customers"
+        }
+      }
+    ],
+    "suspicions": [
+      {
+        "detail": "empty beside vehicles",
+        "kind": "dead_table",
+        "tables": [
+          "cars"
+        ]
+      },
+      {
+        "detail": "materialized view never refreshed",
+        "kind": "dead_table",
+        "tables": [
+          "order_totals"
+        ]
+      },
+      {
+        "detail": "same columns and values",
+        "kind": "duplicate_entity",
+        "tables": [
+          "products",
+          "products_legacy"
+        ]
+      },
+      {
+        "column": "make",
+        "detail": "control: an empty column has nothing to measure",
+        "kind": "inconsistent_values",
+        "tables": [
+          "cars"
+        ]
+      },
+      {
+        "column": "status",
+        "detail": "shipped / SHIPPED",
+        "kind": "inconsistent_values",
+        "tables": [
+          "orders"
+        ]
+      },
+      {
+        "detail": "no primary key",
+        "kind": "missing_key",
+        "tables": [
+          "audit_log"
+        ]
+      },
+      {
+        "detail": "cannot be measured",
+        "kind": "other",
+        "tables": [
+          "customers"
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "basis": "inferred",
+        "confidence": 0.9,
+        "grain": "order",
+        "name": "orders",
+        "notes": [],
+        "purpose": "One row per customer order."
+      }
+    ]
+  },
+  "database": "fixture",
+  "measuredWith": {
+    "categoricalMaxDistinct": 50,
+    "categoricalMaxValueLength": 30,
+    "categoricalMinRowsPerValue": 2,
+    "denseKeyShare": 0.9,
+    "duplicateOverlap": 0.7,
+    "join": {
+      "broken": 0.5,
+      "confirmed": 0.95
+    },
+    "pilotPages": 100,
+    "sampleOversample": 3,
+    "sampleRows": 50000,
+    "sampleSeed": 1,
+    "staleAfterDays": 90,
+    "weakEvidenceMaxCandidates": 50
+  },
+  "schema": {
+    "fingerprint": "sha256:743c7029b1ad100fdf6d747b523fdaae3d49545d875263be85b80bf4b58c7152",
+    "relations": [
+      {
+        "columns": [
+          [
+            "entity",
+            "text"
+          ],
+          [
+            "entity_id",
+            "integer"
+          ],
+          [
+            "action",
+            "text"
+          ],
+          [
+            "actor",
+            "text"
+          ],
+          [
+            "happened_at",
+            "timestamp with time zone"
+          ]
+        ],
+        "kind": "table",
+        "name": "audit_log",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "vin",
+            "text"
+          ],
+          [
+            "make",
+            "text"
+          ],
+          [
+            "model",
+            "text"
+          ],
+          [
+            "model_year",
+            "integer"
+          ],
+          [
+            "customer_id",
+            "integer"
+          ],
+          [
+            "registered_at",
+            "timestamp with time zone"
+          ]
+        ],
+        "kind": "table",
+        "name": "cars",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "full_name",
+            "text"
+          ],
+          [
+            "email",
+            "text"
+          ],
+          [
+            "address",
+            "text"
+          ],
+          [
+            "country",
+            "text"
+          ],
+          [
+            "created_at",
+            "timestamp with time zone"
+          ],
+          [
+            "api_token",
+            "text"
+          ]
+        ],
+        "kind": "table",
+        "name": "customers",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "happened_on",
+            "date"
+          ],
+          [
+            "kind",
+            "text"
+          ]
+        ],
+        "kind": "table",
+        "name": "events",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "order_id",
+            "integer"
+          ],
+          [
+            "product_id",
+            "integer"
+          ],
+          [
+            "quantity",
+            "integer"
+          ]
+        ],
+        "kind": "table",
+        "name": "order_items",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "customer_id",
+            "integer"
+          ],
+          [
+            "orders",
+            "bigint"
+          ],
+          [
+            "total_cents",
+            "bigint"
+          ]
+        ],
+        "kind": "materialized view",
+        "name": "order_totals",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "customer_id",
+            "integer"
+          ],
+          [
+            "status",
+            "text"
+          ],
+          [
+            "total_cents",
+            "integer"
+          ],
+          [
+            "created_at",
+            "timestamp with time zone"
+          ]
+        ],
+        "kind": "table",
+        "name": "orders",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "sku",
+            "text"
+          ],
+          [
+            "name",
+            "text"
+          ],
+          [
+            "category",
+            "text"
+          ],
+          [
+            "price_cents",
+            "integer"
+          ]
+        ],
+        "kind": "table",
+        "name": "products",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "sku",
+            "text"
+          ],
+          [
+            "name",
+            "text"
+          ],
+          [
+            "category",
+            "text"
+          ],
+          [
+            "price_cents",
+            "integer"
+          ]
+        ],
+        "kind": "table",
+        "name": "products_legacy",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "customer_id",
+            "integer"
+          ],
+          [
+            "total_cents",
+            "integer"
+          ],
+          [
+            "created_at",
+            "timestamp with time zone"
+          ]
+        ],
+        "kind": "view",
+        "name": "shipped_orders",
+        "schema": "public"
+      },
+      {
+        "columns": [
+          [
+            "id",
+            "integer"
+          ],
+          [
+            "vin",
+            "text"
+          ],
+          [
+            "make",
+            "text"
+          ],
+          [
+            "model",
+            "text"
+          ],
+          [
+            "model_year",
+            "integer"
+          ],
+          [
+            "customer_id",
+            "integer"
+          ],
+          [
+            "registered_at",
+            "timestamp with time zone"
+          ]
+        ],
+        "kind": "table",
+        "name": "vehicles",
+        "schema": "public"
+      }
+    ]
+  },
+  "serverVersionNum": 160015,
+  "snapshot": 1,
+  "tool": "dbtruth",
+  "toolVersion": "0.4.4",
+  "verdicts": {
+    "relationship:cars.customer_id->customers.id": {
+      "measurement": {
+        "numbers": {},
+        "query": "-- from the extract: cars has no rows"
+      },
+      "skipped": "no non-null rows to test",
+      "status": "empty"
+    },
+    "relationship:customers.address->customers.full_name": {
+      "measurement": {
+        "numbers": {
+          "hit": 0,
+          "hits": 0,
+          "nulls": 25,
+          "orphans": 225,
+          "total": 225
+        },
+        "query": "SELECT count(f.\"address\") AS total, count(*) - count(f.\"address\") AS nulls, count(t.v) AS hits\n  FROM (SELECT * FROM \"public\".\"customers\" LIMIT 50000) f LEFT JOIN (SELECT DISTINCT \"full_name\" AS v FROM \"public\".\"customers\") t ON t.v = f.\"address\""
+      },
+      "status": "rejected"
+    },
+    "relationship:order_items.order_id->orders.id": {
+      "measurement": {
+        "numbers": {
+          "hit": 1,
+          "hits": 1200,
+          "nulls": 0,
+          "orphans": 0,
+          "orphansAbove": 0,
+          "orphansBelow": 0,
+          "total": 1200
+        },
+        "query": "SELECT count(f.\"order_id\") AS total, count(*) - count(f.\"order_id\") AS nulls, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM \"public\".\"orders\" t WHERE t.\"id\" = f.\"order_id\")) AS hits, count(*) FILTER (WHERE f.\"order_id\" > (SELECT max(t.\"id\") FROM \"public\".\"orders\" t)) AS orphans_above, count(*) FILTER (WHERE f.\"order_id\" < (SELECT min(t.\"id\") FROM \"public\".\"orders\" t)) AS orphans_below\n  FROM (SELECT * FROM \"public\".\"order_items\" LIMIT 50000) f"
+      },
+      "status": "confirmed"
+    },
+    "relationship:orders.customer_id->customers.id": {
+      "measurement": {
+        "numbers": {
+          "hit": 0.88,
+          "hits": 440,
+          "nulls": 0,
+          "orphans": 60,
+          "orphansAbove": 60,
+          "orphansBelow": 0,
+          "total": 500
+        },
+        "query": "SELECT count(f.\"customer_id\") AS total, count(*) - count(f.\"customer_id\") AS nulls, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM \"public\".\"customers\" t WHERE t.\"id\" = f.\"customer_id\")) AS hits, count(*) FILTER (WHERE f.\"customer_id\" > (SELECT max(t.\"id\") FROM \"public\".\"customers\" t)) AS orphans_above, count(*) FILTER (WHERE f.\"customer_id\" < (SELECT min(t.\"id\") FROM \"public\".\"customers\" t)) AS orphans_below\n  FROM (SELECT * FROM \"public\".\"orders\" LIMIT 50000) f"
+      },
+      "status": "broken"
+    },
+    "relationship:vehicles.model_year->customers.id": {
+      "measurement": {
+        "numbers": {
+          "hit": 0,
+          "hits": 0,
+          "nulls": 0,
+          "orphans": 120,
+          "orphansAbove": 120,
+          "orphansBelow": 0,
+          "total": 120
+        },
+        "query": "SELECT count(f.\"model_year\") AS total, count(*) - count(f.\"model_year\") AS nulls, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM \"public\".\"customers\" t WHERE t.\"id\" = f.\"model_year\")) AS hits, count(*) FILTER (WHERE f.\"model_year\" > (SELECT max(t.\"id\") FROM \"public\".\"customers\" t)) AS orphans_above, count(*) FILTER (WHERE f.\"model_year\" < (SELECT min(t.\"id\") FROM \"public\".\"customers\" t)) AS orphans_below\n  FROM (SELECT * FROM \"public\".\"vehicles\" LIMIT 50000) f"
+      },
+      "status": "rejected"
+    },
+    "suspicion:dead_table:cars": {
+      "measurement": {
+        "numbers": {
+          "count": 0,
+          "exact": 1
+        },
+        "query": "SELECT count(*)::float8 AS count, ceil(EXTRACT(EPOCH FROM (now() - greatest(max(\"registered_at\") FILTER (WHERE \"registered_at\" <= now())))) / 86400) AS age_days FROM \"public\".\"cars\""
+      },
+      "status": "confirmed"
+    },
+    "suspicion:dead_table:order_totals": {
+      "measurement": {
+        "numbers": {
+          "populated": 0
+        },
+        "query": "-- from the schema: pg_class.relispopulated is false for order_totals, the materialized view has never been refreshed"
+      },
+      "status": "confirmed"
+    },
+    "suspicion:duplicate_entity:products+products_legacy": {
+      "measurement": {
+        "numbers": {
+          "matched": 70,
+          "matchedReverse": 70,
+          "overlap": 0.875,
+          "overlapReverse": 1,
+          "sharedColumns": 5,
+          "total": 80,
+          "totalReverse": 70
+        },
+        "over": "products",
+        "query": "WITH a AS MATERIALIZED (SELECT DISTINCT a.\"id\", a.\"sku\", a.\"name\", a.\"category\", a.\"price_cents\" FROM (SELECT * FROM \"public\".\"products\" LIMIT 50000) a)\nSELECT (SELECT count(*) FROM a) AS total,\n       (SELECT count(*) FROM (SELECT * FROM a INTERSECT SELECT b.\"id\", b.\"sku\", b.\"name\", b.\"category\", b.\"price_cents\" FROM \"public\".\"products_legacy\" b) i) AS matched;\nWITH a AS MATERIALIZED (SELECT DISTINCT a.\"id\", a.\"sku\", a.\"name\", a.\"category\", a.\"price_cents\" FROM (SELECT * FROM \"public\".\"products_legacy\" LIMIT 50000) a)\nSELECT (SELECT count(*) FROM a) AS total,\n       (SELECT count(*) FROM (SELECT * FROM a INTERSECT SELECT b.\"id\", b.\"sku\", b.\"name\", b.\"category\", b.\"price_cents\" FROM \"public\".\"products\" b) i) AS matched"
+      },
+      "status": "confirmed"
+    },
+    "suspicion:inconsistent_values:cars.make": {
+      "measurement": {
+        "numbers": {},
+        "query": "-- from the extract: cars has no rows"
+      },
+      "skipped": "no non-null rows to test",
+      "status": "empty"
+    },
+    "suspicion:inconsistent_values:orders.status": {
+      "measurement": {
+        "numbers": {
+          "canonicalForms": 3,
+          "collisions": 2,
+          "distinctValues": 5
+        },
+        "query": "SELECT count(DISTINCT \"status\"::text) AS distinct_values, count(DISTINCT lower(btrim(\"status\"::text))) AS canonical_forms FROM (SELECT * FROM \"public\".\"orders\" LIMIT 50000) s"
+      },
+      "status": "confirmed"
+    },
+    "suspicion:missing_key:audit_log": {
+      "measurement": {
+        "numbers": {
+          "hasPrimaryKey": 0
+        },
+        "query": "-- from the schema: pg_constraint with contype = 'p' on audit_log"
+      },
+      "status": "confirmed"
+    },
+    "suspicion:other:customers": {
+      "measurement": {
+        "numbers": {},
+        "query": ""
+      },
+      "skipped": "no measurement exists for this kind of suspicion",
+      "status": "unverifiable"
+    }
+  }
+}

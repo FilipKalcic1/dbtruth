@@ -350,10 +350,11 @@ test("a clean database, offline: declared keys confirmed, nothing broken, fits i
   const out: string[] = [];
   const transport: Transport = async (system, messages) => {
     if (system.includes("writing reference files")) return JSON.stringify({ "context/README.md": "# clean\n", "context/ENTITIES.md": "# entities\n" });
-    const extract = JSON.parse(messages[0]!.content as string) as { tables: { name: string; foreignKeys: { column: string; refTable: string; refColumn: string }[] }[] };
+    const extract = JSON.parse(messages[0]!.content as string) as { tables: { name: string; foreignKeys: { columns: string[]; refTable: string; refColumns: string[] }[] }[] };
+    // Each declared key claimed whole, its columns together, as prompt A is now told to claim them.
     return JSON.stringify({
       entities: [], tables: [], questions: [],
-      relationships: extract.tables.flatMap((t) => t.foreignKeys.map((fk) => ({ from: { table: t.name, column: fk.column }, to: { table: fk.refTable, column: fk.refColumn }, basis: "stated", confidence: 1, reason: "declared" }))),
+      relationships: extract.tables.flatMap((t) => t.foreignKeys.map((fk) => ({ from: { table: t.name, column: fk.columns }, to: { table: fk.refTable, column: fk.refColumns }, basis: "stated", confidence: 1, reason: "declared" }))),
       suspicions: [{ kind: "inconsistent_values", tables: ["posts"], column: "state", detail: "check" }],
     });
   };

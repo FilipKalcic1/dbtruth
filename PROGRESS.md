@@ -6665,3 +6665,69 @@ of each lost point, in the format of section 4.7 of the plan.
   T8.1's two PgBouncer A-items need `pgbouncer` on the machine, which CI
   installs; installed here, T8.1 is 100 as well.
 - Commit: T8.7: --dry-run, the request printed instead of sent (score 100)
+
+## T8.2 Composite foreign keys measured whole
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, then sections 3 and 4 of the plan, section 0 to 2
+  and 5.2, and T8.2 with T8.3; `src/schemas.ts`, `src/extract.ts`
+  (`listKeys`, `mostJoinedFirst`, `shownWhateverTheValues`), `src/verify.ts`
+  (`measureRelationship`, `claimRows`, `worthWeighing`, `weigh`),
+  `src/check.ts` (`remeasure`, `claimNames`), `src/write.ts` (`joinLine`,
+  `joinLines`), `src/mcp.ts` (`JoinSchema`, `lookUp`, `measureJoin`),
+  `src/snapshot.ts`, both prompts; `test/joins.test.ts`, `test/copies.ts`,
+  `test/canned.ts`, `test/readme.test.ts` and the fixtures.
+- The last of the plan's P0 items, and the one the README admitted: "a broken
+  two-column key can pass `check`".
+- The fixture first: `test/fixtures/composite.sql`, a database of its own as
+  the other fixtures are, registered at `70-composite.sql` before the
+  template, with `composite_template` added beside `fixture_template` so a
+  test that must change data can copy it (`copyOfFixture` takes the template
+  now, defaulting to the old one). Verified against its own header before a
+  line of src changed: `regions` 20 rows, `offices` 40, `visits` 110;
+  `visits` whole 100 total, 75 hits, 10 nulls; `visits.country` alone 110 of
+  110 and `visits.region_code` alone 100 of 100; `offices` whole 40 of 40;
+  `regions.name` 45 characters, so it is hidden.
+- Tests first, eight in a new `test/composite.test.ts`, red for the reason
+  the task describes: the claim would not compile, `'string[]' is not
+  assignable to type 'string'`, because a side was one column everywhere.
+  Widening `ColumnRef` alone turned the compiler into the worklist and named
+  the whole surface: `check.ts` 4 places, `verify.ts` 11, `mcp.ts` 1, and
+  `write.ts` silently, since a template string takes an array.
+- Two mistakes of the tests' own, found by running them: `item.after` is a
+  verdict and not a status, and one broken row of 41 is 97.6%, which is drift
+  and not a regression, so A2 now drops the constraint and inserts ten rows,
+  40 of 50, under `join.confirmed` and over `join.broken`.
+- One mistake of the implementation's, found by sabotage: the lengths rule sat
+  in `JoinSchema` as a zod refine, which the protocol layer applies and an
+  in-process call does not, so an uneven list was answered `unverifiable`
+  instead of refused. Moved next to `measureJoin`'s catalog lookups: one
+  message, both paths, and an empty list refused there too.
+- Two existing tests moved with the A-item, named here because 4.4 requires
+  it: the clean-database test's fake model read `fk.column` and now reads
+  `fk.columns`, which is the shape T8.2's Build changes; and `Claimed` in
+  `test/mcp.test.ts` widened with `measure_join`'s own input. The fixture
+  call sites in `extract.test.ts` and `verify.test.ts` took the new shape.
+  No assertion was loosened: the clean database still confirms eleven
+  declared keys.
+- Measured on `composite`, a real offline run: exit 2, and
+  `context/tables/visits.md` leads with `**BROKEN** visits.(country,
+  region_code) -> regions.(country, code): 75.0% match (75 of 100 sampled),
+  25 orphans`, with `10 sampled rows (9.1%) have no complete (country,
+  region_code)`, while the two single-column views of the same key still read
+  100% and one of them is marked weak evidence by T2.2.
+- Sabotage, five, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Two existing checks amended, named here because 4.4 forbids doing it
+  quietly, neither loosened to a wildcard: T8.4's `readme` pinned the
+  composite-key limit as present in "What it does not do", and T8.2's Docs
+  removes that line, so the check now pins only the row level security limit
+  it also held, which is still true until T8.3; T2.3's `readme-development`
+  pins the `docker compose` line word for word, and the line names the
+  fixtures, so it names `composite` now too. Reverting either would have left
+  the README stating something false.
+- Gates as a non-root user: `npm run verify` 384 tests, 382 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.2`: 100/100 over
+  16 checks. The whole suite: overall 92 over 27 tasks, no check failing,
+  every task 100 except T6.2, T8.3 and T6.3, which have none because they are
+  not built.
+- Commit: T8.2: Composite foreign keys measured whole (score 100)

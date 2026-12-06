@@ -33,7 +33,16 @@ How to think:
   in a later step. Being wrong is fine; being vague is not.
 - Propose every declared foreign key as a relationship with basis "stated",
   so each gets measured and reported with its hit rate, and add the ones
-  you infer on top.
+  you infer on top. A relation's "foreignKeys" gives each key's columns
+  together, in its own order: "columns" on its own side, "refColumns" on
+  the side it points at.
+- A key may be over more than one column. Give "column" as a list on both
+  sides then, in the same order, with the same number of names on each: the
+  columns are matched as one value, so a pair of values the target does not
+  hold is an orphan even where each value alone appears in it. Never split
+  such a key into one relationship per column: each of those can match
+  every row while the key is broken. Give one name, not a list of one, for
+  a key over one column.
 - A relationship holds on every row it covers: every non-null value of the
   from-column should be a key of the to-table. A column that points at
   different tables depending on another column of its table (a polymorphic
@@ -76,8 +85,8 @@ Schema:
       "basis": "stated"|"inferred", "confidence": 0-1, "notes": string[] }
   ],
   "relationships": [
-    { "from": {"table": string, "column": string},
-      "to":   {"table": string, "column": string},
+    { "from": {"table": string, "column": string | string[]},
+      "to":   {"table": string, "column": string | string[]},
       "when"?: {"column": string, "equals": string},
       "basis": "stated"|"inferred", "confidence": 0-1, "reason": string }
   ],
