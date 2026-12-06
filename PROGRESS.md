@@ -6603,3 +6603,62 @@ of each lost point, in the format of section 4.7 of the plan.
   and the next client of the pool read `default_transaction_read_only` off
   and `statement_timeout` 0.
 - Steps 5 and 9 need `ANTHROPIC_API_KEY`: not done, as for 0.4.3.
+
+## Release 0.5.0 manual acceptance (section 5.5): BLOCKED
+### Iteration 1: BLOCKED, nothing measured
+- Blocked on `ANTHROPIC_API_KEY`, as steps 5 and 9 were for 0.4.2, 0.4.3 and
+  0.4.4. Confirmed against the published package, from an empty directory, so
+  dbtruth's own settings and `.env` discovery had their say: `npx -y
+  dbtruth@0.4.4 doctor` on the local fixture prints every check ok and then
+  "note no API key: a full run needs ANTHROPIC_API_KEY; doctor, check and mcp
+  do not", exit 0. The cloud environment this session ran in (Default) and the
+  one saved for this repository (dbtruth) both carry no environment variables
+  at all, so this is not a session that failed to pick the key up: it has
+  never been set. No model ran and nothing was measured, so there are no
+  verdict counts: `NOTES.md` gets no 0.5.0 entry and `README.md` keeps the
+  0.4.0 fixture output it shows today.
+- The databases were set up and verified anyway, the half that needs no model.
+  `docker compose up -d --wait` (Postgres 16) brought up fixture, clean,
+  scale, sampling, polymorph and fixture_template. Pagila loaded from
+  xzilla/pagila at master, and the one patch the task describes is right:
+  `film.rentals_to_breakeven` is declared without `STORED`, and without
+  `ON_ERROR_STOP` exactly the three documented objects fail and nothing else,
+  the `transaction_timeout` SET in the header, the `films_per_customer_rental`
+  view (its newer `CREATE VIEW` syntax) and the `login` event trigger with the
+  two statements that depend on it. The data file loaded with no error at all.
+- One step the recipe needs on this container and does not mention: the dump's
+  `ALTER ... OWNER TO postgres` statements all fail, because the compose
+  file's superuser is `dbtruth` and no `postgres` role exists. `CREATE ROLE
+  postgres SUPERUSER LOGIN` before the schema file, and the load is clean.
+- Pagila verified, all as the task says: 37 foreign keys, every one single
+  column, 0 composite; 1000 rows in `film`; 16044 in `rental`; 8 partitions of
+  `payment`, of which 6 (`payment_p2007_01` to `payment_p2007_06`) declare 3
+  foreign keys each and 2 (`payment_p0000_default`, `payment_p2007_07_max`)
+  declare none.
+- Two of the task's own numbers need restating, so the next run expects the
+  right ones. (1) "34 relations in the catalog" is the raw `pg_class` count
+  over the non-system schemas with the partition children counted: 22 public
+  tables (14 standalone plus the 8 partitions), the `payment` parent, 9 public
+  views, 1 public materialized view and `legacy.rental`. dbtruth itself
+  reports "26 relations readable" on Postgres 16, that same count with the 8
+  children folded into their parent; on Postgres 18 it would be 27, as
+  `films_per_customer_rental` loads there. Both numbers are right, for
+  different questions. (2) The materialized view that has never been refreshed
+  is `nicer_but_slower_film_list` (`relispopulated` false), not
+  `rental_by_category`: that name appears nowhere in either dump file.
+- Step 4 of the task cannot be run at all, for a reason that is not the key:
+  T8.2 is not built. `ColumnRef` in `src/schemas.ts` is still
+  `{ table, column }`, `relationshipId` still reads `r.from.column`, there is
+  no `string | string[]` claim shape, and no commit for T8.2 or T8.3 exists on
+  any ref in this clone, local or remote, while T8.1, T8.4, T8.5 and T8.6 do;
+  PROGRESS.md last records T8.2 as 0 with no checks. There is no `composite`
+  fixture either: no `composite.sql` under `test/fixtures/`, no entry in
+  `docker-compose.yml`, `template.sql` creates only `fixture_template`, and
+  `visits` and `regions` appear nowhere in the repository. So prompt A has
+  changed twice since 0.4.1, in T2.2 (ca22729) and T2.3 (19a9538), not three
+  times, and there is no composite claim shape for a run to exercise.
+- 0.5.0 is not ready to publish, on two counts: this acceptance has not run,
+  and section 8 puts T8.2 and T8.3 in 0.5.0, neither of which is built.
+- Next: set `ANTHROPIC_API_KEY` in the environment's settings, start a new
+  session, and run section 5.5 there. Nothing in this iteration needs redoing
+  except the database setup, which the new container will not inherit.
