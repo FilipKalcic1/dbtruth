@@ -15,7 +15,7 @@ import { contextualize } from "./contextualize.js";
 import { doctor } from "./doctor.js";
 import { extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
-import { createModel, DEFAULT_MODEL, type Transport } from "./model.js";
+import { createModel, DEFAULT_MODEL, type Model, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
 import type { Verified } from "./schemas.js";
 import { readSnapshot, serialize, toSnapshot } from "./snapshot.js";
@@ -36,6 +36,8 @@ export type RunOptions = {
   samples: boolean;
   reveal: string[];
   json: boolean;
+  /** Build the request and print it on out instead of sending it: no model, no key, no file written. */
+  dryRun?: boolean;
   flags: Overrides;
   cwd: string;
   env: Record<string, string | undefined>;
@@ -55,15 +57,21 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
   const { env, cfg, url } = found;
 
   // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id.
+  // A dry run creates no model at all: it prints the request instead of sending one, so it needs no key, and the
+  // check that would reject a missing one must not stand between a user and seeing what their database would send.
   const model = env.ANTHROPIC_MODEL || DEFAULT_MODEL;
-  const ai = createModel({
-    rawDir: join(opts.cwd, OUTPUT_DIR),
-    model,
-    maxOutputTokens: cfg.modelMaxOutputTokens,
-    ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
-    ...(deps.transport ? { transport: deps.transport } : {}),
-  });
-  await ai.preflight();
+  let ai: Model | undefined;
+  if (!opts.dryRun) {
+    ai = createModel({
+      rawDir: join(opts.cwd, OUTPUT_DIR),
+      model,
+      maxOutputTokens: cfg.modelMaxOutputTokens,
+      ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
+      ...(deps.transport ? { transport: deps.transport } : {}),
+    });
+    await ai.preflight();
+  }
+  if (opts.dryRun && opts.json) opts.err("--dry-run: the JSON on stdout is the request, not the analysis, which a dry run never builds");
 
   // 3. Connect through safety, prove read-only.
   const db = await connect(url, { ...cfg, warn: (message) => opts.err(`WARNING: ${message}`) });
@@ -91,7 +99,15 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         `. Nothing else leaves this machine.`,
     );
 
-    // 6. Contextualize. 7. Verify. 8. Write. One progress line each, so a person can see it working.
+    // 6. A dry run stops here and prints what step 7 would have sent. There is no model exactly when --dry-run was
+    // given, so the absence of one is the test. It is the same object, serialized by the same call model.ask() makes,
+    // so the two cannot drift: an integration test pins them byte for byte.
+    if (!ai) {
+      opts.out(JSON.stringify(extracted));
+      return EXIT_OK;
+    }
+
+    // 7. Contextualize. 8. Verify. 9. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
     const claims = await contextualize(ai, extracted, { effort });
     const t1 = performance.now();
@@ -104,7 +120,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const modelMs = { contextualize: t1 - t0, write: performance.now() - t2 };
     opts.err(`write: ${Object.keys(files).length} files, ${seconds(modelMs.write)}${withheld ? `; ${withheld}` : ""}`);
 
-    // 9. Write the files and the snapshot, print the summary, exit. The snapshot lists every relation of the catalog.
+    // 10. Write the files and the snapshot, print the summary, exit. The snapshot lists every relation of the catalog.
     const snapshot = serialize(toSnapshot(verified, catalog, cfg, { toolVersion: VERSION, serverVersionNum }));
     const saved = persist(opts.cwd, { ...files, [SNAPSHOT]: snapshot });
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
@@ -407,6 +423,7 @@ export async function main(argv: string[]): Promise<number> {
     .option("--reveal <table.column>", "show one hidden column's values to the model (repeatable)", collect)
     .option("--no-samples", "send schema and statistics only, no sample rows")
     .option("--json", "print the Verified object as JSON to stdout")
+    .option("--dry-run", "print the request that would be sent to the model instead of sending it; needs no API key")
     .option(`--${EFFORT_FLAG} <level>`, `auto, low, medium, high, xhigh or max (env ${EFFORT_ENV})`);
   withTunables(program);
   program.action(async (o) => {
@@ -416,6 +433,7 @@ export async function main(argv: string[]): Promise<number> {
       samples: o.samples !== false,
       reveal: o.reveal ?? [],
       json: Boolean(o.json),
+      dryRun: Boolean(o.dryRun),
       flags: overrides(o),
       cwd: process.cwd(),
       env: process.env,

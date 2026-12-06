@@ -5,6 +5,12 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 
 ## 0.4.5 (not released yet)
 
+- `--dry-run` prints the request a run would send to the model, and sends
+  nothing. It needs no API key, writes no file and exits `0`, so the README's
+  claims about what leaves the machine can be checked against your own
+  database before you have a key: `npx dbtruth --dry-run > request.json`. What
+  it prints is byte for byte what a full run would send, which a test pins.
+  `--no-samples` and `--reveal` change it as they change a real run.
 - A schema too large for the model's input loses its least joined tables
   first, by how many foreign keys each declares or is pointed at by, where it
   lost the end of the alphabet. Choosing them took 21.9 s on 3,000 relations

@@ -3240,6 +3240,38 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     visibility rule in SQL, in the code that keeps hidden values in the
     database, for a sixth of the time.
 
+- **T8.7: `--dry-run` prints the request instead of sending it.** The flag
+  builds the contextualize request exactly as a run does and writes it to
+  stdout. No model is created, so no API key is read and no request is made;
+  no file is written; the run exits `0`.
+  - **Why.** The README's longest section says what leaves the machine: the
+    visibility rule, `"[hidden]"` for everything else, nothing else sent. It
+    is the product's foundation and it was the one claim a user could not
+    check, because every path that built the request also sent it. Checking
+    it meant reading `extract.ts` or writing a harness around `run()` with an
+    injected transport. Now it is one command, answered against the user's
+    own database, before they have a key. `doctor` does not cover this: it
+    says whether a run could work, never what the run would carry.
+  - **One serialization, not two.** What is printed is `JSON.stringify` of
+    the same `Extract` that `model.ask()` serializes, from the same place in
+    the same call chain, after `fitToContext`. A flag that built its own copy
+    could drift from the real request and the claim would become a lie, so an
+    integration test records a real offline run's user message and asserts
+    the dry run's stdout equals it byte for byte.
+  - **Where it stops.** After the disclosure line, before contextualize. So
+    the read-only proof, the catalog, the extract, the reveal warnings, the
+    input-limit reduction and the disclosure all happen exactly as in a run:
+    what is printed has been through every step that shapes it.
+  - **Deliberately not done.** `--json` asks for the `Verified` object, which
+    a dry run never builds. It is accepted, one line on stderr says the JSON
+    on stdout is the request rather than the analysis, and it is otherwise
+    ignored, the idiom `--no-samples` already uses for `--reveal`; making the
+    two flags mutually exclusive would fail a run for a combination that has
+    an obvious meaning. There is no dry run for the write prompt: its input
+    is the analysis, which does not exist until the database has been
+    measured and the first call has been paid for, so a flag that printed it
+    would have to spend what the flag exists to avoid.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

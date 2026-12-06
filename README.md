@@ -224,6 +224,7 @@ in its own words.
 | `--dotenv <path>: no such file`<br>`--dotenv <path>: could not read it (<error>)` | The file given to `--dotenv` does not exist, relative to the current directory, or cannot be read. No other settings file is read in its place. Check the path. From `mcp`, the path is relative to the project directory (`--project`, else `CLAUDE_PROJECT_DIR`, else the directory the server starts in), and the line is the answer of the call that needed the database. |
 | `no database URL: DATABASE_URL is not in the environment or in <file>`<br>`FAIL no database URL: set DATABASE_URL in <file>, in the environment, pass --url, or read a file elsewhere with --dotenv <path>` | No `--url`, and no `DATABASE_URL` in the environment or in the `.env` that was read. After the full run's line come the directories searched and the ways to set it. A `DATABASE_URL` that is set but empty in the environment counts as unset, and hides the one in the file. Add `DATABASE_URL=postgres://user:password@host:5432/dbname` to the `.env` at the repository root. From `mcp`, these lines are the answer of the call that needed the database: fill in the `.env` and call again, with no restart; a variable set in the agent's settings for the server takes one. |
 | `<VARIABLE> / --<flag>: "<value>" is not a number`<br>`<VARIABLE> / --<flag>: <n> is below the minimum <min>`<br>`<VARIABLE> / --<flag>: <n> is above the maximum <max>`<br>`<VARIABLE> / --<flag>: <n> must be a whole number`<br>`DBTRUTH_MODEL_EFFORT / --model-effort: "<value>" is not auto or one of low, medium, high, xhigh, max`<br>`join.broken (<n>) must not exceed join.confirmed (<n>)`<br>`sampleRowsShown (<n>) must not exceed sampleRows (<n>)`<br>`effortBands.low (<n>) must not exceed effortBands.medium (<n>)` | A tunable, set by a `DBTRUTH_*` variable in the environment or a `.env`, or by its flag, is outside the range its comment in `src/config.ts` gives, and the run does not start. The last three name pairs that must stay in order: `DBTRUTH_JOIN_BROKEN` at most `DBTRUTH_JOIN_CONFIRMED`, `DBTRUTH_SAMPLE_ROWS_SHOWN` at most `DBTRUTH_SAMPLE_ROWS`, `DBTRUTH_EFFORT_LOW_UP_TO_TOKENS` at most `DBTRUTH_EFFORT_MEDIUM_UP_TO_TOKENS`. Correct the value, or remove it to use the default. |
+| `--dry-run: the JSON on stdout is the request, not the analysis, which a dry run never builds` | `--json` and `--dry-run` were both given. `--json` asks for the `Verified` object, which a dry run never builds: it stops before the model is called, so there are no verdicts. What is on stdout is the request itself, the one a full run would send. Nothing is wrong and the run exits `0`; drop `--json`, which a dry run ignores. |
 | `could not connect to the database: nothing is listening at the host and port in the URL; check them, and that the server is running` | The connection was refused: no server listens at that host and port. Start the server, or correct the host or the port. |
 | `could not connect to the database: the host in the URL was not found; check its spelling` | The host name does not resolve. Check its spelling, and that this machine can reach that network. |
 | `could not connect to the database: the server's access rules refused this connection; if the server requires SSL, add sslmode=verify-full to the URL` | No rule in the server's `pg_hba.conf` admits this connection. Most often the server requires SSL, as hosted Postgres usually does: end the URL with `?sslmode=verify-full`. Otherwise the server does not admit this host, user or database, which is for its administrator to change. |
@@ -277,6 +278,7 @@ in its own words.
 
 ```bash
 npx dbtruth              # writes ./context/ and prints a summary
+npx dbtruth --dry-run    # prints the request a run would send, and sends nothing; needs no API key
 npx dbtruth doctor       # checks the setup, one line per check, without spending a token
 npx dbtruth init         # writes a .env with placeholders at the repository root, and prints the next steps
 npx dbtruth init --skill # also installs the skill at .claude/skills/dbtruth/SKILL.md; --force replaces it
@@ -661,6 +663,24 @@ verify does not).
 is being sent: the model and effort, the number of relations, rows per table,
 that high-cardinality columns are hidden, and the two flags above. No
 telemetry, no other network.
+
+**Checking all of this yourself.** Everything above is a claim about code you
+did not write. `--dry-run` builds the request exactly as a run does, prints it
+and sends nothing:
+
+```bash
+npx dbtruth --dry-run > request.json     # needs no API key
+```
+
+What lands in `request.json` is byte for byte what a full run would have sent
+(a test pins the two), so you can read it, grep it for a value you care about,
+or hand it to your security team before any key exists. On the fixture it is
+20 kB holding 270 `"[hidden]"` cells and not one of the seeded names, emails
+or tokens. The disclosure line goes to stderr, so the redirect above leaves
+stdout holding only the request. It writes no files, makes no API call and
+exits `0`. `--no-samples` and `--reveal` change what it prints exactly as they
+change what a run sends, which is the point: you can see what revealing a
+column would cost before you reveal it.
 
 **Agents (MCP).** `dbtruth mcp` connects to the database and to nothing else,
 and calls no model: it answers the agent that started it, and the agent passes

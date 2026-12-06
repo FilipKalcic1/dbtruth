@@ -6603,3 +6603,65 @@ of each lost point, in the format of section 4.7 of the plan.
   and the next client of the pool read `default_transaction_read_only` off
   and `statement_timeout` 0.
 - Steps 5 and 9 need `ANTHROPIC_API_KEY`: not done, as for 0.4.3.
+
+## T8.7 `--dry-run`: the request, printed instead of sent
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, then sections 3 and 4 of the plan, and sections 0
+  to 2 and 5; `src/cli.ts`, `src/model.ts`, `src/extract.ts`, `src/verify.ts`,
+  `src/verdict.ts`, `src/schemas.ts`, `src/config.ts`, both prompts;
+  `test/cli.test.ts`, `test/integration.test.ts`, `test/canned.ts`,
+  `test/readme.test.ts`; `scripts/acceptance.mjs` and `acceptance/`.
+- Where the task came from: a review of 0.1.6 named four things to build
+  before the project is posted publicly. Checked against the code first, and
+  three were already built, better than the review proposed: CI on four
+  Postgres majors by two Node majors (T0.2); the fit to the model's input,
+  with samples then value lists then the least joined tables dropped and
+  `modelMaxInputTokens` at 200,000 (T8.5); and the coincidence of small
+  integer keys, which T2.2 measures as `candidates` and `alsoFits` and
+  `write.ts` states as "confirmed on weak evidence ... the same values would
+  also match N other keys", with declared foreign keys exempt because
+  Postgres enforces them. Verified on the fixture: a bare
+  `audit_log.entity_id` claim against `customers`, `orders` and `vehicles`
+  each measures `hit: 1` and now carries `candidates: 5, alsoFits: 3`, where
+  0.1.6 stated all three as facts. The review's fourth item, a way for a user
+  to see the request, was the only one open, and is this task.
+- Tests first, six of them, red for the reason the task describes: in
+  `cli.test.ts` both black-box tests failed with `error: unknown option
+  '--dry-run'`, and `--help` printed the option list without it; in
+  `integration.test.ts` the three `run()` tests did not compile
+  (`'dryRun' does not exist in type 'RunOptions'`).
+- Implemented: `RunOptions.dryRun`; the model created and preflighted only
+  when it is not set, so no key is read; after the disclosure line, the
+  extract printed on out and `EXIT_OK`. The printed string is
+  `JSON.stringify(extracted)` at the point `contextualize` would be called,
+  which is the argument `model.ask()` serializes, so there is one
+  serialization and not two.
+- Lost nothing to a first mistake, but the first implementation wrote
+  `if (opts.dryRun || !ai)`. Sabotage found `opts.dryRun` to be a dead
+  operand: `ai` is undefined exactly when the flag is set, so removing the
+  first half changed no test. Rewritten as `if (!ai)` with the reason in a
+  comment, which sabotage can then reach.
+- `readme.test.ts` caught the new stderr note with "no troubleshooting row for
+  \"--dry-run: the JSON on stdout is the request, not the analysis, which a dry
+  run never builds\"". The guard is right and was not touched: the note got a
+  row in the README's troubleshooting table, next to the other messages about
+  flags, rather than an exemption in the test's REPORT pattern.
+- Measured on the fixture, from the built binary with `ANTHROPIC_API_KEY=`
+  empty: exit 0, 20,120 bytes of request on stdout, one disclosure line on
+  stderr, 270 `"[hidden]"` cells, no `canary-pii`, and no file written in the
+  directory it ran from.
+- Sabotage, five, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- One existing check changed, named here because section 4.4 forbids doing it
+  quietly: T1.5's `readme-commands` pins the Commands list line by line, and
+  the new command broke it. The line was not removed and the check was not
+  loosened to a wildcard; `(?:^npx dbtruth --dry-run +# .+\s+)?` was added in
+  the position the line occupies, the idiom the list already uses for
+  `init --skill`, so the order of every other command stays pinned.
+- Gates as a non-root user: `npm run verify` 376 tests, 374 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.7`: 100/100 over
+  16 checks. The whole suite: overall 88 over 27 tasks, every task 100 except
+  T6.2, T8.2 and T8.3, which have no checks because they are not built.
+  T8.1's two PgBouncer A-items need `pgbouncer` on the machine, which CI
+  installs; installed here, T8.1 is 100 as well.
+- Commit: T8.7: --dry-run, the request printed instead of sent (score 100)

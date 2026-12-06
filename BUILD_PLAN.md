@@ -356,6 +356,7 @@ Overview:
 | T8.4 | What 0.4.3 left behind | P1 |
 | T8.5 | The fit to the model's input: sized once, least joined dropped first | P1 |
 | T8.6 | Distinct values counted without the database's collation | P1 |
+| T8.7 | `--dry-run`: the request, printed instead of sent | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1697,6 +1698,81 @@ extract.
 
 ---
 
+#### T8.7 `--dry-run`: the request, printed instead of sent (P1)
+
+**Why.** The README's longest section is the one that says what leaves the
+machine: that a column's values are shown only if it is categorical, that
+everything else is `"[hidden]"`, that nothing else is sent. Today a reader who
+wants to check that claim has to read `extract.ts` or write a harness around
+`run()` with an injected transport, because every path that builds the request
+also sends it. The claim is the product's foundation and it is the one thing a
+user cannot verify for themselves. `--dry-run` builds the request exactly as a
+run does, prints it, and sends nothing: the privacy claim becomes one command,
+answered with the user's own database, before they have an API key.
+
+`doctor` does not cover this. It reports whether a run could work; it never
+shows what the run would carry.
+
+**Build.**
+- `--dry-run` on the run command only. With it, in order: the settings, the
+  database (read-only proved as always), `extract`, `fitToContext` — then
+  `JSON.stringify` of that extract to **stdout**, and exit `EXIT_OK`.
+- The model is never constructed and `preflight()` is never called, so the run
+  needs no `ANTHROPIC_API_KEY` and makes no request. This is the point of the
+  flag, not a side effect: it is the one command that works before the key
+  exists.
+- What is printed is the contextualize request's user message, built by the
+  same call chain, not a second serialization written for the flag. A test
+  pins the two byte for byte; if they ever diverge the flag is a lie.
+- The disclosure line and every other human-facing line go to stderr as
+  always (R6), so `dbtruth --dry-run > request.json` is the whole workflow.
+- No file is written: no `context/`, no snapshot, no raw reply.
+- `--json` asks for the `Verified` object, which a dry run never builds. It is
+  accepted and one line on stderr says the JSON on stdout is the request, not
+  the analysis — the idiom `--no-samples` already uses for `--reveal`.
+
+**Edge cases.**
+- No `ANTHROPIC_API_KEY`, and `ANTHROPIC_MODEL` set to a name that does not
+  exist: both fine, neither is read.
+- No database URL: fails as any run does, exit 1.
+- `--no-samples` and `--reveal` must change the printed request exactly as
+  they change a sent one, since checking their effect is a reason to use the
+  flag.
+- A schema over `modelMaxInputTokens`: the request printed is the reduced one,
+  and the stderr note names what was dropped, as a real run does.
+- `--dry-run` with a subcommand (`doctor`, `check`, `init`, `mcp`) is not a
+  flag those commands have; commander refuses it.
+
+**Tests.** CLI black box, in `test/cli.test.ts`: stdout parses as JSON and
+holds the extract's keys; stdout holds nothing else; exit 0; no `context/`
+afterwards. In `test/integration.test.ts`: the dry run's stdout equals the
+user message of the contextualize request of an offline run on the same
+database, byte for byte; a transport that throws if it is called proves no
+request is made with the key unset. Canary: no hidden value and no
+`canary-pii` on either stream. `--no-samples` empties every `samples` array;
+`--reveal customers.email` makes that column visible. Sabotage: print a
+serialization of its own instead of the request's; let the flag fall through
+to the full run; drop the stderr/stdout split.
+
+**Acceptance.**
+- A1 `dbtruth --dry-run` with no `ANTHROPIC_API_KEY` prints the request as
+  JSON to stdout and exits 0.
+- A2 That JSON is byte for byte the user message of a real run's
+  contextualize request on the same database.
+- A3 stdout carries only that JSON; the disclosure and every other
+  human-facing line are on stderr.
+- A4 No hidden value appears on either stream.
+- A5 No Anthropic request is made and no file is written.
+- A6 `--no-samples` and `--reveal` change the printed request as they change
+  a sent one.
+- A7 `--help` lists the flag and the README's "What it sends" section names it
+  as the way to check the claim.
+
+**Docs.** README: the flag in "What it sends, and what it never does", and in
+the commands list; NOTES entry; CHANGELOG; `--help`; Appendix E.
+
+---
+
 ## Appendix A: files this plan adds or changes
 
 | File | Task |
@@ -1812,7 +1888,7 @@ If the `check` tool reports stale or regressed items, tell the user to run
 ## Appendix E: commands and exit codes after this plan
 
 ```
-npx dbtruth [--url] [--env-file] [--no-samples] [--reveal <t.c>] [--json] [--model-effort <level>] [tunables]
+npx dbtruth [--url] [--env-file] [--no-samples] [--reveal <t.c>] [--json] [--dry-run] [--model-effort <level>] [tunables]
 npx dbtruth doctor [--url] [--env-file]
 npx dbtruth init [--skill] [--force]
 npx dbtruth check [--snapshot <path>] [--fail-on regression|change|never] [--json] [--markdown <path>] [--url] [--env-file]
