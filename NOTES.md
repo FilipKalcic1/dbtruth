@@ -3297,6 +3297,64 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     a run was of the very rows the proofs read: score a run where it was
     taken, soon after.
 
+- **T9.2: the README is the short version; the rest is in `docs/`.** The
+  README went from 900 lines to 135.
+  - **Why.** It held setup in detail, 65 lines of error messages, the agent
+    setup for three editors, CI, the Team tier, privacy, how it works, a full
+    run's output and the development notes, all on the page a newcomer meets
+    first and npm shows. What a newcomer needs, what it is, how to start and
+    whether it is safe for their database, was there but under everything
+    else.
+  - **What the README keeps.** The title, badge and what it does; right
+    after, in bold, that this is the short version and that everything else
+    is in `docs/`, linked; the demo; the three steps, shorter; a quick start
+    (the `.env`, `doctor` and the run, what it writes, the exit codes, that
+    the model's summary can misstate the verdicts); what leaves the machine,
+    in four points; a table of the pages; the license. Its links are absolute
+    GitHub links, since npm shows the README without `docs/`.
+  - **Where each section went.** Whole, in its order, its text unchanged:
+    `docs/setup.md` (Quick start, Troubleshooting, Commands),
+    `docs/agents.md` (Giving it to your agent), `docs/check-and-ci.md`
+    (Keeping context true, CI, Team tier), `docs/privacy.md` (What it sends,
+    and what it never does), `docs/how-it-works.md` (How it works, Output on
+    the fixture, Tuning, What it does not do), `CONTRIBUTING.md`
+    (Development); `docs/README.md` lists them. Four references to a section
+    now on another page became links: "(next section)" under Giving it to
+    your agent, "as under Giving it to your agent" in the quick start, and
+    "(see How it works)" and "(see Giving it to your agent)" in two rows of
+    the troubleshooting table. The license's link is absolute.
+  - **Checks and tests that read the moved text.** Each reads the page its
+    section moved to, with the same pattern (section 4.4 forbids rewriting a
+    test unless a task changes what it tests; this one moves it). 49
+    acceptance checks of 20 tasks read another file; 14 of them also lost the
+    end of their pattern, a heading that is now on another page
+    (`^## Giving it to your agent$` after Commands, for one): the section now
+    ends its page, so the pattern allows less than it did. T9.1's README
+    check lost `^## License` the same way. T8.1's and T8.4's README checks
+    each spanned two pages, the quick start and a later section, and are now
+    two checks each, the pattern cut where the second page begins
+    (`readme-privacy`, `readme-limits`). The badge and T3.2's and T5.1's
+    whole-file negatives (nothing "coming in 0.3.0" or "0.4.0") stay on the
+    README; a test now applies them, with T7.1's (no 0.2.0 or 0.3.0) and
+    "next release", to every page. In the tests, the troubleshooting table,
+    the commands, the Team tier and How it works are read on their pages;
+    the quick start's `.env` both in the README and in `docs/setup.md`;
+    `init`'s next steps in `docs/setup.md`, the agent's setup in
+    `docs/agents.md`, `check`'s example comment in `docs/check-and-ci.md`.
+    Two tests were renamed for what they now read, and the seven checks of
+    T1.4, T1.5, T5.1, T5.2 and T8.4 that name them name them anew: "every
+    error the CLI can print has a row in the troubleshooting table of
+    docs/setup.md", and "no page promises anything for a release it does not
+    name, or for one already out", which now also ignores case: its sabotage
+    wrote "Coming in 0.4.0" at the start of a sentence, and the
+    case-sensitive pattern of T3.2 and T5.1 let it through.
+  - **Deliberately not done.** No text was rewritten to be shorter on its
+    page: the sections moved as they were, so nothing a check pinned
+    changed, and each page can be edited on its own later. The links from
+    elsewhere to a section of the README, such as the Action's, are not
+    redirected; GitHub has no redirect for an anchor. The pages are not in
+    the npm package, which ships the README alone.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

@@ -357,6 +357,7 @@ Overview:
 | T8.5 | The fit to the model's input: sized once, least joined dropped first | P1 |
 | T8.6 | Distinct values counted without the database's collation | P1 |
 | T9.1 | Accuracy measured against answer keys | P0 |
+| T9.2 | The README is the short version; the rest is in docs/ | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1801,6 +1802,62 @@ on a model's numbers before a baseline, the prose of `context/README.md` and
 `ENTITIES.md` not scored (where the audits' false statements are), the live
 tests unchanged, no key for a database the prompts were not written against.
 
+#### T9.2 The README is the short version; the rest is in docs/ (P1)
+
+**Why.** The README is 900 lines, some 11,500 words: setup in detail, 65
+lines of error messages, the agent setup for three editors, CI, the Team
+tier, privacy, how it works, a full run's output and the development notes,
+all on the page a newcomer meets first and npm shows. What a newcomer needs
+(what it is, how to start, whether it is safe for their database) is there,
+but under everything else.
+
+**Build.**
+- `README.md` keeps the title, badge, what it does and the demo; right after
+  them, in bold, that this is the short version and that the rest is in
+  `docs/`, linked; then the three steps, a short quick start (requirements,
+  the `.env`, `doctor` and the run, what it writes, the exit codes, and that
+  the model's summary can misstate the verdicts), what leaves the machine in
+  a few lines, a table of the documentation pages and the license. Links
+  from the README are absolute GitHub links, since npm shows the README
+  without `docs/`.
+- `docs/README.md` lists the pages. The sections move whole and in their
+  order, their text unchanged but for references to a section now on
+  another page: `docs/setup.md` (Quick start, Troubleshooting, Commands),
+  `docs/agents.md` (Giving it to your agent), `docs/check-and-ci.md`
+  (Keeping context true, CI, Team tier), `docs/privacy.md` (What it sends,
+  and what it never does), `docs/how-it-works.md` (How it works, Output on
+  the fixture, Tuning, What it does not do), `CONTRIBUTING.md` (Development).
+- Every acceptance check and test that read a section of the README reads
+  the file that section moved to, with the same pattern. A pattern that
+  ended at the heading of a section now on another page ends at the end of
+  its file, which holds less than the span it allowed; one that spanned two
+  pages becomes one check per page. Each such change is listed in
+  `NOTES.md`.
+
+**Tests.** `test/readme.test.ts`: the README is under 200 lines and, before
+its first section, says in bold that the rest is in `docs/`, with a link to
+it; every link from the README and the pages to a file of the repository,
+and to a section of one, resolves; `docs/README.md` links every page; no
+page promises anything for a release it does not name, or for 0.3.0 or
+0.4.0, or names 0.2.0 or 0.3.0. The existing tests read the moved sections
+where they now are, the quick start's `.env` both in the README and in
+`docs/setup.md`.
+
+**Acceptance.**
+- A1 The README is under 200 lines and says, before its first section and
+  in bold, that the rest is in `docs/`, linked.
+- A2 No section is lost: every section of the 0.4.4 README but In three
+  steps and Quick start is, word for word, in exactly one page, but for the
+  references named in `NOTES.md` (manual: the comparison in
+  `PROGRESS.md`).
+- A3 Every link from the README and the pages to the repository resolves,
+  to the section it names.
+- A4 Every earlier task still scores what it scored, its checks reading the
+  moved text.
+
+**Docs.** The README itself; NOTES entry, with the checks and tests whose
+file or pattern changed, and what was deliberately not done.
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -1830,6 +1887,7 @@ tests unchanged, no key for a database the prompts were not written against.
 | `scripts/make-fixture-snapshot.mjs` | T4.1 |
 | repository `dbtruth-action` | T4.1, T6.2 |
 | `eval/*.json`, `scripts/eval.mjs`, `scripts/load-pagila.mjs`, `test/eval.test.ts` | T9.1 |
+| `README.md`, `docs/*.md`, `CONTRIBUTING.md`, `test/readme.test.ts` | T9.2 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 

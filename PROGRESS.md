@@ -6718,3 +6718,47 @@ of each lost point, in the format of section 4.7 of the plan.
   loaded by script from the pin on 16 and 18; (6) eight sabotages red; (7)
   verify green, T9.1 at 100; (8) README and NOTES say it; (9) CI green on
   the matrix. 8 of 9 until CI runs.
+
+## T9.2 The README is the short version; the rest is in docs/
+### Iteration 1: 100/100
+- Asked for: the README "is huge, and maybe of no use to a user because it
+  is so big"; then, to say prominently that the rest is in `docs/`, with a
+  link. Written into `BUILD_PLAN.md` as T9.2 first.
+- The README was 900 lines, 11,507 words. Every section was mapped to what
+  reads it: 55 acceptance checks of 23 tasks and seven tests read README
+  text, and checks chain sections to one another (Quick start to Commands,
+  Commands to Giving it to your agent, and on to How it works), so the pages
+  were cut where the chains allowed and the sections moved whole, in order.
+- Tests first: `test/readme.test.ts`, `test/init.test.ts` and
+  `test/remeasure.test.ts` read the pages; red on the missing pages and on
+  "the README has 901 lines". The link test then caught the README's
+  relative link to `LICENSE`, which npm would show broken: it is absolute.
+- Built: `README.md` 135 lines (the bold line after the opening paragraph
+  says the rest is in `docs/`, linked); `docs/README.md`, `docs/setup.md`,
+  `docs/agents.md`, `docs/check-and-ci.md`, `docs/privacy.md`,
+  `docs/how-it-works.md`, `CONTRIBUTING.md`. Every section of the old README
+  but the two shortened by design is word for word on one page, but for four
+  references to another page, now links (`acceptance/manual.json`, A2).
+- Checks: 49 of 20 tasks read another file, 14 of them without the end
+  anchor that named a heading now on another page; T8.1's and T8.4's split
+  in two; T9.1's lost `^## License`; three stay on the README. A script
+  compared old and new: no field but `file` and `expectFile` changed, and
+  each changed pattern is the old one shortened at its end.
+- The first full scoring: T1.4 99, T1.5 55, T5.1 40, T5.2 40, T8.4 76.
+  Cause: two tests were renamed and seven checks named the old names; they
+  name the new ones (NOTES.md). On the rescore T5.1 once failed every check,
+  `--help` included, with exit 1; rerun alone it scored 100 and so did the
+  next full run. The cause was not found: the disk was not full.
+- Sabotage, six; one stayed green ("Coming in 0.4.0", capitalized), so the
+  test now ignores case and fails it: see `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 386 tests, 384 pass, 2 skipped
+  (live), 0 fail. `npm run acceptance`: every built task 100, T9.2 100
+  (10 checks, 3 manual items); overall 89 over 28 tasks (T6.2, T8.2, T8.3
+  not built).
+- Score by this piece's criteria, each 0 or 1: (1) the README under 200
+  lines; (2) the bold line linking `docs/` before the first section; (3) no
+  section lost, by a script; (4) every link resolves, to its section; (5)
+  every check that read the README reads the same text on its page, no
+  pattern loosened; (6) six sabotages red; (7) verify green, every task as
+  it was; (8) NOTES and CHANGELOG say it; (9) the pages read on GitHub as
+  pages. 8 of 9 until the branch is seen on GitHub.

@@ -15,6 +15,12 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   508 ms under an English ICU collation). More large tables fit a time
   budget. A column whose own collation is nondeterministic is counted as
   before.
+- The README is the short version: what dbtruth does, the three steps, a
+  quick start and what leaves your machine. Everything else moved, word for
+  word, to pages under `docs/` (setup, commands and troubleshooting; agents;
+  check and CI; what it sends; how it works) and to `CONTRIBUTING.md`, and
+  the README links each. A link to a section of the README, such as
+  `#troubleshooting`, now finds it on its page.
 
 ## 0.4.4 (2026-11-14)
 
