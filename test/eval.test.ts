@@ -164,6 +164,14 @@ test("each key lists the fingerprint of its database, on whichever Postgres this
   }
 });
 
+test("the fixture, clean and polymorph keys each list one fingerprint, taken on Postgres 12, 14, 16 and 18: the database's own on this one", { timeout: 60_000 }, async () => {
+  for (const subject of SUBJECTS) {
+    const key = readKey(join(KEYS, `${subject}.json`));
+    const now = await fingerprintOf(urlOf(subject));
+    assert.deepEqual(key.fingerprints, [{ fingerprint: now, takenOn: "Postgres 12, 14, 16 and 18" }], subject);
+  }
+});
+
 test("each key agrees with the tool's measurement: every problem and fact at its status, every trap stated", { timeout: 120_000 }, async () => {
   for (const subject of SUBJECTS) {
     const key = readKey(join(KEYS, `${subject}.json`));

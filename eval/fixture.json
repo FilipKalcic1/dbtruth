@@ -4,12 +4,8 @@
   "source": "test/fixtures/seed.sql, loaded by docker-compose.yml",
   "fingerprints": [
     {
-      "fingerprint": "sha256:1048d04747f81d6ec34bc748ce9bb3c4f2a1cf19b194cf7dc9063d90514b9b55",
-      "takenOn": "Postgres 12 and 14"
-    },
-    {
       "fingerprint": "sha256:743c7029b1ad100fdf6d747b523fdaae3d49545d875263be85b80bf4b58c7152",
-      "takenOn": "Postgres 16 and 18"
+      "takenOn": "Postgres 12, 14, 16 and 18"
     }
   ],
   "complete": true,

@@ -1,0 +1,632 @@
+{
+  "about": [
+    "What pg_get_viewdef(oid, true) prints for the same views on Postgres 12.22, 14.25, 16.16 and 18.7 (T9.2, measured 2026-12-07).",
+    "Each corpus view was created by its sql after the setup statements, in a new database on each server ('12' to '18'),",
+    "and the database on 12 and the one on 14 were dumped by pg_dump --schema-only and restored into a new database on 16,",
+    "as pg_upgrade carries a view over ('12 restored into 16', '14 restored into 16'); restored into 18 they print as into 16,",
+    "and the one on 12 restored into 14 prints as on 12. The two fixture views are seed.sql's, as each server's init loads it."
+  ],
+  "setup": [
+    "CREATE SCHEMA other;",
+    "CREATE TYPE addr AS (city text, zip text);",
+    "CREATE TABLE orders (id int PRIMARY KEY, customer_id int, status text, total_cents int, created_at timestamp, home addr, tags text[], doc jsonb, \"order\" int, \"a.b\" int);",
+    "CREATE TABLE customers (id int PRIMARY KEY, name text);",
+    "CREATE TABLE other.orders (id int PRIMARY KEY, note text);",
+    "CREATE TABLE \"My Table\" (\"Id\" int, \"Value\" text);",
+    "CREATE TABLE new (id int, v text);",
+    "CREATE TABLE old (id int, v text);",
+    "CREATE TABLE orders_1 (id int);",
+    "CREATE FUNCTION v01_single_fn(int) RETURNS int LANGUAGE sql AS 'SELECT $1';",
+    "CREATE FUNCTION other.f(int) RETURNS int LANGUAGE sql AS 'SELECT $1';"
+  ],
+  "shapes": [
+    {
+      "name": "fixture shipped_orders",
+      "sql": "CREATE VIEW shipped_orders AS SELECT id, customer_id, total_cents, created_at FROM orders WHERE lower(btrim(status)) = 'shipped';",
+      "printed": {
+        "12": " SELECT orders.id,\n    orders.customer_id,\n    orders.total_cents,\n    orders.created_at\n   FROM orders\n  WHERE lower(btrim(orders.status)) = 'shipped'::text;",
+        "14": " SELECT orders.id,\n    orders.customer_id,\n    orders.total_cents,\n    orders.created_at\n   FROM orders\n  WHERE lower(btrim(orders.status)) = 'shipped'::text;",
+        "16": " SELECT id,\n    customer_id,\n    total_cents,\n    created_at\n   FROM orders\n  WHERE lower(btrim(status)) = 'shipped'::text;",
+        "18": " SELECT id,\n    customer_id,\n    total_cents,\n    created_at\n   FROM orders\n  WHERE lower(btrim(status)) = 'shipped'::text;"
+      }
+    },
+    {
+      "name": "fixture order_totals",
+      "sql": "CREATE MATERIALIZED VIEW order_totals AS SELECT customer_id, count(*) AS orders, sum(total_cents) AS total_cents FROM orders GROUP BY customer_id WITH NO DATA;",
+      "printed": {
+        "12": " SELECT orders.customer_id,\n    count(*) AS orders,\n    sum(orders.total_cents) AS total_cents\n   FROM orders\n  GROUP BY orders.customer_id;",
+        "14": " SELECT orders.customer_id,\n    count(*) AS orders,\n    sum(orders.total_cents) AS total_cents\n   FROM orders\n  GROUP BY orders.customer_id;",
+        "16": " SELECT customer_id,\n    count(*) AS orders,\n    sum(total_cents) AS total_cents\n   FROM orders\n  GROUP BY customer_id;",
+        "18": " SELECT customer_id,\n    count(*) AS orders,\n    sum(total_cents) AS total_cents\n   FROM orders\n  GROUP BY customer_id;"
+      }
+    },
+    {
+      "name": "v01_single",
+      "sql": "CREATE VIEW v01_single AS SELECT id, customer_id FROM orders WHERE lower(btrim(status)) = 'shipped';",
+      "printed": {
+        "12": " SELECT orders.id,\n    orders.customer_id\n   FROM orders\n  WHERE lower(btrim(orders.status)) = 'shipped'::text;",
+        "14": " SELECT orders.id,\n    orders.customer_id\n   FROM orders\n  WHERE lower(btrim(orders.status)) = 'shipped'::text;",
+        "16": " SELECT id,\n    customer_id\n   FROM orders\n  WHERE lower(btrim(status)) = 'shipped'::text;",
+        "18": " SELECT id,\n    customer_id\n   FROM orders\n  WHERE lower(btrim(status)) = 'shipped'::text;",
+        "12 restored into 16": " SELECT id,\n    customer_id\n   FROM orders\n  WHERE lower(btrim(status)) = 'shipped'::text;",
+        "14 restored into 16": " SELECT id,\n    customer_id\n   FROM orders\n  WHERE lower(btrim(status)) = 'shipped'::text;"
+      }
+    },
+    {
+      "name": "v02_alias",
+      "sql": "CREATE VIEW v02_alias AS SELECT o.id, o.customer_id FROM orders o WHERE o.total_cents > 10;",
+      "printed": {
+        "12": " SELECT o.id,\n    o.customer_id\n   FROM orders o\n  WHERE o.total_cents > 10;",
+        "14": " SELECT o.id,\n    o.customer_id\n   FROM orders o\n  WHERE o.total_cents > 10;",
+        "16": " SELECT id,\n    customer_id\n   FROM orders o\n  WHERE total_cents > 10;",
+        "18": " SELECT id,\n    customer_id\n   FROM orders o\n  WHERE total_cents > 10;",
+        "12 restored into 16": " SELECT id,\n    customer_id\n   FROM orders o\n  WHERE total_cents > 10;",
+        "14 restored into 16": " SELECT id,\n    customer_id\n   FROM orders o\n  WHERE total_cents > 10;"
+      }
+    },
+    {
+      "name": "v03_other_schema",
+      "sql": "CREATE VIEW v03_other_schema AS SELECT id, note FROM other.orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    orders.note\n   FROM other.orders;",
+        "14": " SELECT orders.id,\n    orders.note\n   FROM other.orders;",
+        "16": " SELECT id,\n    note\n   FROM other.orders;",
+        "18": " SELECT id,\n    note\n   FROM other.orders;",
+        "12 restored into 16": " SELECT id,\n    note\n   FROM other.orders;",
+        "14 restored into 16": " SELECT id,\n    note\n   FROM other.orders;"
+      }
+    },
+    {
+      "name": "v04_subquery",
+      "sql": "CREATE VIEW v04_subquery AS SELECT s.id, s.n FROM (SELECT id, count(*) AS n FROM orders GROUP BY id) s WHERE s.n > 1;",
+      "printed": {
+        "12": " SELECT s.id,\n    s.n\n   FROM ( SELECT orders.id,\n            count(*) AS n\n           FROM orders\n          GROUP BY orders.id) s\n  WHERE s.n > 1;",
+        "14": " SELECT s.id,\n    s.n\n   FROM ( SELECT orders.id,\n            count(*) AS n\n           FROM orders\n          GROUP BY orders.id) s\n  WHERE s.n > 1;",
+        "16": " SELECT id,\n    n\n   FROM ( SELECT orders.id,\n            count(*) AS n\n           FROM orders\n          GROUP BY orders.id) s\n  WHERE n > 1;",
+        "18": " SELECT id,\n    n\n   FROM ( SELECT orders.id,\n            count(*) AS n\n           FROM orders\n          GROUP BY orders.id) s\n  WHERE n > 1;",
+        "12 restored into 16": " SELECT id,\n    n\n   FROM ( SELECT orders.id,\n            count(*) AS n\n           FROM orders\n          GROUP BY orders.id) s\n  WHERE n > 1;",
+        "14 restored into 16": " SELECT id,\n    n\n   FROM ( SELECT orders.id,\n            count(*) AS n\n           FROM orders\n          GROUP BY orders.id) s\n  WHERE n > 1;"
+      }
+    },
+    {
+      "name": "v05_function",
+      "sql": "CREATE VIEW v05_function AS SELECT g.i, g.i * 2 AS twice FROM generate_series(1, 3) g(i);",
+      "printed": {
+        "12": " SELECT g.i,\n    g.i * 2 AS twice\n   FROM generate_series(1, 3) g(i);",
+        "14": " SELECT g.i,\n    g.i * 2 AS twice\n   FROM generate_series(1, 3) g(i);",
+        "16": " SELECT i,\n    i * 2 AS twice\n   FROM generate_series(1, 3) g(i);",
+        "18": " SELECT i,\n    i * 2 AS twice\n   FROM generate_series(1, 3) g(i);",
+        "12 restored into 16": " SELECT i,\n    i * 2 AS twice\n   FROM generate_series(1, 3) g(i);",
+        "14 restored into 16": " SELECT i,\n    i * 2 AS twice\n   FROM generate_series(1, 3) g(i);"
+      }
+    },
+    {
+      "name": "v06_values",
+      "sql": "CREATE VIEW v06_values AS SELECT v.x, v.y FROM (VALUES (1, 'a'), (2, 'b')) v(x, y);",
+      "printed": {
+        "12": " SELECT v.x,\n    v.y\n   FROM ( VALUES (1,'a'::text), (2,'b'::text)) v(x, y);",
+        "14": " SELECT v.x,\n    v.y\n   FROM ( VALUES (1,'a'::text), (2,'b'::text)) v(x, y);",
+        "16": " SELECT x,\n    y\n   FROM ( VALUES (1,'a'::text), (2,'b'::text)) v(x, y);",
+        "18": " SELECT x,\n    y\n   FROM ( VALUES (1,'a'::text), (2,'b'::text)) v(x, y);",
+        "12 restored into 16": " SELECT x,\n    y\n   FROM ( VALUES (1,'a'::text), (2,'b'::text)) v(x, y);",
+        "14 restored into 16": " SELECT x,\n    y\n   FROM ( VALUES (1,'a'::text), (2,'b'::text)) v(x, y);"
+      }
+    },
+    {
+      "name": "v07_cte",
+      "sql": "CREATE VIEW v07_cte AS WITH c AS (SELECT id, status FROM orders) SELECT id, status FROM c WHERE status <> 'x';",
+      "printed": {
+        "12": " WITH c AS (\n         SELECT orders.id,\n            orders.status\n           FROM orders\n        )\n SELECT c.id,\n    c.status\n   FROM c\n  WHERE c.status <> 'x'::text;",
+        "14": " WITH c AS (\n         SELECT orders.id,\n            orders.status\n           FROM orders\n        )\n SELECT c.id,\n    c.status\n   FROM c\n  WHERE c.status <> 'x'::text;",
+        "16": " WITH c AS (\n         SELECT orders.id,\n            orders.status\n           FROM orders\n        )\n SELECT id,\n    status\n   FROM c\n  WHERE status <> 'x'::text;",
+        "18": " WITH c AS (\n         SELECT orders.id,\n            orders.status\n           FROM orders\n        )\n SELECT id,\n    status\n   FROM c\n  WHERE status <> 'x'::text;",
+        "12 restored into 16": " WITH c AS (\n         SELECT orders.id,\n            orders.status\n           FROM orders\n        )\n SELECT id,\n    status\n   FROM c\n  WHERE status <> 'x'::text;",
+        "14 restored into 16": " WITH c AS (\n         SELECT orders.id,\n            orders.status\n           FROM orders\n        )\n SELECT id,\n    status\n   FROM c\n  WHERE status <> 'x'::text;"
+      }
+    },
+    {
+      "name": "v08_join",
+      "sql": "CREATE VIEW v08_join AS SELECT o.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id;",
+      "printed": {
+        "12": " SELECT o.id,\n    c.name\n   FROM orders o\n     JOIN customers c ON c.id = o.customer_id;",
+        "14": " SELECT o.id,\n    c.name\n   FROM orders o\n     JOIN customers c ON c.id = o.customer_id;",
+        "16": " SELECT o.id,\n    c.name\n   FROM orders o\n     JOIN customers c ON c.id = o.customer_id;",
+        "18": " SELECT o.id,\n    c.name\n   FROM orders o\n     JOIN customers c ON c.id = o.customer_id;",
+        "12 restored into 16": " SELECT o.id,\n    c.name\n   FROM orders o\n     JOIN customers c ON c.id = o.customer_id;",
+        "14 restored into 16": " SELECT o.id,\n    c.name\n   FROM orders o\n     JOIN customers c ON c.id = o.customer_id;"
+      }
+    },
+    {
+      "name": "v09_left_join",
+      "sql": "CREATE VIEW v09_left_join AS SELECT o.id, c.name FROM orders o LEFT JOIN customers c ON c.id = o.customer_id;",
+      "printed": {
+        "12": " SELECT o.id,\n    c.name\n   FROM orders o\n     LEFT JOIN customers c ON c.id = o.customer_id;",
+        "14": " SELECT o.id,\n    c.name\n   FROM orders o\n     LEFT JOIN customers c ON c.id = o.customer_id;",
+        "16": " SELECT o.id,\n    c.name\n   FROM orders o\n     LEFT JOIN customers c ON c.id = o.customer_id;",
+        "18": " SELECT o.id,\n    c.name\n   FROM orders o\n     LEFT JOIN customers c ON c.id = o.customer_id;",
+        "12 restored into 16": " SELECT o.id,\n    c.name\n   FROM orders o\n     LEFT JOIN customers c ON c.id = o.customer_id;",
+        "14 restored into 16": " SELECT o.id,\n    c.name\n   FROM orders o\n     LEFT JOIN customers c ON c.id = o.customer_id;"
+      }
+    },
+    {
+      "name": "v10_comma",
+      "sql": "CREATE VIEW v10_comma AS SELECT o.id, c.name FROM orders o, customers c WHERE c.id = o.customer_id;",
+      "printed": {
+        "12": " SELECT o.id,\n    c.name\n   FROM orders o,\n    customers c\n  WHERE c.id = o.customer_id;",
+        "14": " SELECT o.id,\n    c.name\n   FROM orders o,\n    customers c\n  WHERE c.id = o.customer_id;",
+        "16": " SELECT o.id,\n    c.name\n   FROM orders o,\n    customers c\n  WHERE c.id = o.customer_id;",
+        "18": " SELECT o.id,\n    c.name\n   FROM orders o,\n    customers c\n  WHERE c.id = o.customer_id;",
+        "12 restored into 16": " SELECT o.id,\n    c.name\n   FROM orders o,\n    customers c\n  WHERE c.id = o.customer_id;",
+        "14 restored into 16": " SELECT o.id,\n    c.name\n   FROM orders o,\n    customers c\n  WHERE c.id = o.customer_id;"
+      }
+    },
+    {
+      "name": "v11_exists",
+      "sql": "CREATE VIEW v11_exists AS SELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);",
+      "printed": {
+        "12": " SELECT o.id\n   FROM orders o\n  WHERE (EXISTS ( SELECT 1\n           FROM customers c\n          WHERE c.id = o.customer_id));",
+        "14": " SELECT o.id\n   FROM orders o\n  WHERE (EXISTS ( SELECT 1\n           FROM customers c\n          WHERE c.id = o.customer_id));",
+        "16": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT 1\n           FROM customers c\n          WHERE c.id = o.customer_id));",
+        "18": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT 1\n           FROM customers c\n          WHERE c.id = o.customer_id));",
+        "12 restored into 16": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT 1\n           FROM customers c\n          WHERE c.id = o.customer_id));",
+        "14 restored into 16": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT 1\n           FROM customers c\n          WHERE c.id = o.customer_id));"
+      }
+    },
+    {
+      "name": "v12_scalar_sub",
+      "sql": "CREATE VIEW v12_scalar_sub AS SELECT o.id, (SELECT c.name FROM customers c WHERE c.id = o.customer_id) AS name FROM orders o;",
+      "printed": {
+        "12": " SELECT o.id,\n    ( SELECT c.name\n           FROM customers c\n          WHERE c.id = o.customer_id) AS name\n   FROM orders o;",
+        "14": " SELECT o.id,\n    ( SELECT c.name\n           FROM customers c\n          WHERE c.id = o.customer_id) AS name\n   FROM orders o;",
+        "16": " SELECT id,\n    ( SELECT c.name\n           FROM customers c\n          WHERE c.id = o.customer_id) AS name\n   FROM orders o;",
+        "18": " SELECT id,\n    ( SELECT c.name\n           FROM customers c\n          WHERE c.id = o.customer_id) AS name\n   FROM orders o;",
+        "12 restored into 16": " SELECT id,\n    ( SELECT c.name\n           FROM customers c\n          WHERE c.id = o.customer_id) AS name\n   FROM orders o;",
+        "14 restored into 16": " SELECT id,\n    ( SELECT c.name\n           FROM customers c\n          WHERE c.id = o.customer_id) AS name\n   FROM orders o;"
+      }
+    },
+    {
+      "name": "v13_union",
+      "sql": "CREATE VIEW v13_union AS SELECT id FROM orders UNION SELECT id FROM customers;",
+      "printed": {
+        "12": " SELECT orders.id\n   FROM orders\nUNION\n SELECT customers.id\n   FROM customers;",
+        "14": " SELECT orders.id\n   FROM orders\nUNION\n SELECT customers.id\n   FROM customers;",
+        "16": " SELECT orders.id\n   FROM orders\nUNION\n SELECT customers.id\n   FROM customers;",
+        "18": " SELECT orders.id\n   FROM orders\nUNION\n SELECT customers.id\n   FROM customers;",
+        "12 restored into 16": " SELECT orders.id\n   FROM orders\nUNION\n SELECT customers.id\n   FROM customers;",
+        "14 restored into 16": " SELECT orders.id\n   FROM orders\nUNION\n SELECT customers.id\n   FROM customers;"
+      }
+    },
+    {
+      "name": "v14_whole_row",
+      "sql": "CREATE VIEW v14_whole_row AS SELECT orders AS r, id FROM orders;",
+      "printed": {
+        "12": " SELECT orders.*::orders AS r,\n    orders.id\n   FROM orders;",
+        "14": " SELECT orders.*::orders AS r,\n    orders.id\n   FROM orders;",
+        "16": " SELECT orders.*::orders AS r,\n    id\n   FROM orders;",
+        "18": " SELECT orders.*::orders AS r,\n    id\n   FROM orders;",
+        "12 restored into 16": " SELECT orders.*::orders AS r,\n    id\n   FROM orders;",
+        "14 restored into 16": " SELECT orders.*::orders AS r,\n    id\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v15_field",
+      "sql": "CREATE VIEW v15_field AS SELECT (home).city AS city, id FROM orders;",
+      "printed": {
+        "12": " SELECT (orders.home).city AS city,\n    orders.id\n   FROM orders;",
+        "14": " SELECT (orders.home).city AS city,\n    orders.id\n   FROM orders;",
+        "16": " SELECT (home).city AS city,\n    id\n   FROM orders;",
+        "18": " SELECT (home).city AS city,\n    id\n   FROM orders;",
+        "12 restored into 16": " SELECT (home).city AS city,\n    id\n   FROM orders;",
+        "14 restored into 16": " SELECT (home).city AS city,\n    id\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v16_group",
+      "sql": "CREATE VIEW v16_group AS SELECT customer_id, count(*) AS n, sum(total_cents) FILTER (WHERE status = 'paid') AS paid FROM orders GROUP BY customer_id HAVING count(*) > 1 ORDER BY customer_id LIMIT 10;",
+      "printed": {
+        "12": " SELECT orders.customer_id,\n    count(*) AS n,\n    sum(orders.total_cents) FILTER (WHERE orders.status = 'paid'::text) AS paid\n   FROM orders\n  GROUP BY orders.customer_id\n HAVING count(*) > 1\n  ORDER BY orders.customer_id\n LIMIT 10;",
+        "14": " SELECT orders.customer_id,\n    count(*) AS n,\n    sum(orders.total_cents) FILTER (WHERE orders.status = 'paid'::text) AS paid\n   FROM orders\n  GROUP BY orders.customer_id\n HAVING count(*) > 1\n  ORDER BY orders.customer_id\n LIMIT 10;",
+        "16": " SELECT customer_id,\n    count(*) AS n,\n    sum(total_cents) FILTER (WHERE status = 'paid'::text) AS paid\n   FROM orders\n  GROUP BY customer_id\n HAVING count(*) > 1\n  ORDER BY customer_id\n LIMIT 10;",
+        "18": " SELECT customer_id,\n    count(*) AS n,\n    sum(total_cents) FILTER (WHERE status = 'paid'::text) AS paid\n   FROM orders\n  GROUP BY customer_id\n HAVING count(*) > 1\n  ORDER BY customer_id\n LIMIT 10;",
+        "12 restored into 16": " SELECT customer_id,\n    count(*) AS n,\n    sum(total_cents) FILTER (WHERE status = 'paid'::text) AS paid\n   FROM orders\n  GROUP BY customer_id\n HAVING count(*) > 1\n  ORDER BY customer_id\n LIMIT 10;",
+        "14 restored into 16": " SELECT customer_id,\n    count(*) AS n,\n    sum(total_cents) FILTER (WHERE status = 'paid'::text) AS paid\n   FROM orders\n  GROUP BY customer_id\n HAVING count(*) > 1\n  ORDER BY customer_id\n LIMIT 10;"
+      }
+    },
+    {
+      "name": "v17_window",
+      "sql": "CREATE VIEW v17_window AS SELECT id, row_number() OVER (PARTITION BY customer_id ORDER BY created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rn FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    row_number() OVER (PARTITION BY orders.customer_id ORDER BY orders.created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rn\n   FROM orders;",
+        "14": " SELECT orders.id,\n    row_number() OVER (PARTITION BY orders.customer_id ORDER BY orders.created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rn\n   FROM orders;",
+        "16": " SELECT id,\n    row_number() OVER (PARTITION BY customer_id ORDER BY created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rn\n   FROM orders;",
+        "18": " SELECT id,\n    row_number() OVER (PARTITION BY customer_id ORDER BY created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rn\n   FROM orders;",
+        "12 restored into 16": " SELECT id,\n    row_number() OVER (PARTITION BY customer_id ORDER BY created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rn\n   FROM orders;",
+        "14 restored into 16": " SELECT id,\n    row_number() OVER (PARTITION BY customer_id ORDER BY created_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rn\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v18_sql_syntax",
+      "sql": "CREATE VIEW v18_sql_syntax AS SELECT id, TRIM(BOTH FROM status) AS t, SUBSTRING(status FROM 1 FOR 2) AS s, POSITION('a' IN status) AS p, created_at AT TIME ZONE 'UTC' AS utc, OVERLAY(status PLACING 'x' FROM 1 FOR 1) AS o FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    btrim(orders.status) AS t,\n    \"substring\"(orders.status, 1, 2) AS s,\n    \"position\"(orders.status, 'a'::text) AS p,\n    timezone('UTC'::text, orders.created_at) AS utc,\n    \"overlay\"(orders.status, 'x'::text, 1, 1) AS o\n   FROM orders;",
+        "14": " SELECT orders.id,\n    TRIM(BOTH FROM orders.status) AS t,\n    SUBSTRING(orders.status FROM 1 FOR 2) AS s,\n    POSITION(('a'::text) IN (orders.status)) AS p,\n    (orders.created_at AT TIME ZONE 'UTC'::text) AS utc,\n    OVERLAY(orders.status PLACING 'x'::text FROM 1 FOR 1) AS o\n   FROM orders;",
+        "16": " SELECT id,\n    TRIM(BOTH FROM status) AS t,\n    SUBSTRING(status FROM 1 FOR 2) AS s,\n    POSITION(('a'::text) IN (status)) AS p,\n    (created_at AT TIME ZONE 'UTC'::text) AS utc,\n    OVERLAY(status PLACING 'x'::text FROM 1 FOR 1) AS o\n   FROM orders;",
+        "18": " SELECT id,\n    TRIM(BOTH FROM status) AS t,\n    SUBSTRING(status FROM 1 FOR 2) AS s,\n    POSITION(('a'::text) IN (status)) AS p,\n    (created_at AT TIME ZONE 'UTC'::text) AS utc,\n    OVERLAY(status PLACING 'x'::text FROM 1 FOR 1) AS o\n   FROM orders;",
+        "12 restored into 16": " SELECT id,\n    btrim(status) AS t,\n    \"substring\"(status, 1, 2) AS s,\n    \"position\"(status, 'a'::text) AS p,\n    timezone('UTC'::text, created_at) AS utc,\n    \"overlay\"(status, 'x'::text, 1, 1) AS o\n   FROM orders;",
+        "14 restored into 16": " SELECT id,\n    TRIM(BOTH FROM status) AS t,\n    SUBSTRING(status FROM 1 FOR 2) AS s,\n    POSITION(('a'::text) IN (status)) AS p,\n    (created_at AT TIME ZONE 'UTC'::text) AS utc,\n    OVERLAY(status PLACING 'x'::text FROM 1 FOR 1) AS o\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v19_extract",
+      "sql": "CREATE VIEW v19_extract AS SELECT id, EXTRACT(year FROM created_at) AS y FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    date_part('year'::text, orders.created_at) AS y\n   FROM orders;",
+        "14": " SELECT orders.id,\n    EXTRACT(year FROM orders.created_at) AS y\n   FROM orders;",
+        "16": " SELECT id,\n    EXTRACT(year FROM created_at) AS y\n   FROM orders;",
+        "18": " SELECT id,\n    EXTRACT(year FROM created_at) AS y\n   FROM orders;",
+        "12 restored into 16": " SELECT id,\n    date_part('year'::text, created_at) AS y\n   FROM orders;",
+        "14 restored into 16": " SELECT id,\n    EXTRACT(year FROM created_at) AS y\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v20_operators",
+      "sql": "CREATE VIEW v20_operators AS SELECT id, status IS DISTINCT FROM 'x' AS d, total_cents BETWEEN 1 AND 5 AS b, status LIKE 'a%' AS l, status ILIKE 'a%' AS il, status SIMILAR TO 'a%' AS st, id IN (1, 2, 3) AS i, CASE WHEN id > 1 THEN 'big' ELSE 'small' END AS c, CAST(id AS text) AS ct, COALESCE(status, 'none') AS co, NULLIF(status, '') AS nu, GREATEST(id, 1) AS g, status COLLATE \"C\" AS co2, tags[1] AS first_tag, status IS NULL AS isn FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    orders.status IS DISTINCT FROM 'x'::text AS d,\n    orders.total_cents >= 1 AND orders.total_cents <= 5 AS b,\n    orders.status ~~ 'a%'::text AS l,\n    orders.status ~~* 'a%'::text AS il,\n    orders.status ~ similar_escape('a%'::text, NULL::text) AS st,\n    orders.id = ANY (ARRAY[1, 2, 3]) AS i,\n        CASE\n            WHEN orders.id > 1 THEN 'big'::text\n            ELSE 'small'::text\n        END AS c,\n    orders.id::text AS ct,\n    COALESCE(orders.status, 'none'::text) AS co,\n    NULLIF(orders.status, ''::text) AS nu,\n    GREATEST(orders.id, 1) AS g,\n    orders.status COLLATE \"C\" AS co2,\n    orders.tags[1] AS first_tag,\n    orders.status IS NULL AS isn\n   FROM orders;",
+        "14": " SELECT orders.id,\n    orders.status IS DISTINCT FROM 'x'::text AS d,\n    orders.total_cents >= 1 AND orders.total_cents <= 5 AS b,\n    orders.status ~~ 'a%'::text AS l,\n    orders.status ~~* 'a%'::text AS il,\n    orders.status ~ similar_to_escape('a%'::text) AS st,\n    orders.id = ANY (ARRAY[1, 2, 3]) AS i,\n        CASE\n            WHEN orders.id > 1 THEN 'big'::text\n            ELSE 'small'::text\n        END AS c,\n    orders.id::text AS ct,\n    COALESCE(orders.status, 'none'::text) AS co,\n    NULLIF(orders.status, ''::text) AS nu,\n    GREATEST(orders.id, 1) AS g,\n    orders.status COLLATE \"C\" AS co2,\n    orders.tags[1] AS first_tag,\n    orders.status IS NULL AS isn\n   FROM orders;",
+        "16": " SELECT id,\n    status IS DISTINCT FROM 'x'::text AS d,\n    total_cents >= 1 AND total_cents <= 5 AS b,\n    status ~~ 'a%'::text AS l,\n    status ~~* 'a%'::text AS il,\n    status ~ similar_to_escape('a%'::text) AS st,\n    id = ANY (ARRAY[1, 2, 3]) AS i,\n        CASE\n            WHEN id > 1 THEN 'big'::text\n            ELSE 'small'::text\n        END AS c,\n    id::text AS ct,\n    COALESCE(status, 'none'::text) AS co,\n    NULLIF(status, ''::text) AS nu,\n    GREATEST(id, 1) AS g,\n    status COLLATE \"C\" AS co2,\n    tags[1] AS first_tag,\n    status IS NULL AS isn\n   FROM orders;",
+        "18": " SELECT id,\n    status IS DISTINCT FROM 'x'::text AS d,\n    total_cents >= 1 AND total_cents <= 5 AS b,\n    status ~~ 'a%'::text AS l,\n    status ~~* 'a%'::text AS il,\n    status ~ similar_to_escape('a%'::text) AS st,\n    id = ANY (ARRAY[1, 2, 3]) AS i,\n        CASE\n            WHEN id > 1 THEN 'big'::text\n            ELSE 'small'::text\n        END AS c,\n    id::text AS ct,\n    COALESCE(status, 'none'::text) AS co,\n    NULLIF(status, ''::text) AS nu,\n    GREATEST(id, 1) AS g,\n    status COLLATE \"C\" AS co2,\n    tags[1] AS first_tag,\n    status IS NULL AS isn\n   FROM orders;",
+        "12 restored into 16": " SELECT id,\n    status IS DISTINCT FROM 'x'::text AS d,\n    total_cents >= 1 AND total_cents <= 5 AS b,\n    status ~~ 'a%'::text AS l,\n    status ~~* 'a%'::text AS il,\n    status ~ similar_escape('a%'::text, NULL::text) AS st,\n    id = ANY (ARRAY[1, 2, 3]) AS i,\n        CASE\n            WHEN id > 1 THEN 'big'::text\n            ELSE 'small'::text\n        END AS c,\n    id::text AS ct,\n    COALESCE(status, 'none'::text) AS co,\n    NULLIF(status, ''::text) AS nu,\n    GREATEST(id, 1) AS g,\n    status COLLATE \"C\" AS co2,\n    tags[1] AS first_tag,\n    status IS NULL AS isn\n   FROM orders;",
+        "14 restored into 16": " SELECT id,\n    status IS DISTINCT FROM 'x'::text AS d,\n    total_cents >= 1 AND total_cents <= 5 AS b,\n    status ~~ 'a%'::text AS l,\n    status ~~* 'a%'::text AS il,\n    status ~ similar_to_escape('a%'::text) AS st,\n    id = ANY (ARRAY[1, 2, 3]) AS i,\n        CASE\n            WHEN id > 1 THEN 'big'::text\n            ELSE 'small'::text\n        END AS c,\n    id::text AS ct,\n    COALESCE(status, 'none'::text) AS co,\n    NULLIF(status, ''::text) AS nu,\n    GREATEST(id, 1) AS g,\n    status COLLATE \"C\" AS co2,\n    tags[1] AS first_tag,\n    status IS NULL AS isn\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v21_keywords",
+      "sql": "CREATE VIEW v21_keywords AS SELECT \"order\", \"a.b\", id FROM orders;",
+      "printed": {
+        "12": " SELECT orders.\"order\",\n    orders.\"a.b\",\n    orders.id\n   FROM orders;",
+        "14": " SELECT orders.\"order\",\n    orders.\"a.b\",\n    orders.id\n   FROM orders;",
+        "16": " SELECT \"order\",\n    \"a.b\",\n    id\n   FROM orders;",
+        "18": " SELECT \"order\",\n    \"a.b\",\n    id\n   FROM orders;",
+        "12 restored into 16": " SELECT \"order\",\n    \"a.b\",\n    id\n   FROM orders;",
+        "14 restored into 16": " SELECT \"order\",\n    \"a.b\",\n    id\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v22_literal",
+      "sql": "CREATE VIEW v22_literal AS SELECT id, 'orders.id' AS lit, 'it''s orders.status' AS lit2 FROM orders WHERE status <> 'orders.x';",
+      "printed": {
+        "12": " SELECT orders.id,\n    'orders.id'::text AS lit,\n    'it''s orders.status'::text AS lit2\n   FROM orders\n  WHERE orders.status <> 'orders.x'::text;",
+        "14": " SELECT orders.id,\n    'orders.id'::text AS lit,\n    'it''s orders.status'::text AS lit2\n   FROM orders\n  WHERE orders.status <> 'orders.x'::text;",
+        "16": " SELECT id,\n    'orders.id'::text AS lit,\n    'it''s orders.status'::text AS lit2\n   FROM orders\n  WHERE status <> 'orders.x'::text;",
+        "18": " SELECT id,\n    'orders.id'::text AS lit,\n    'it''s orders.status'::text AS lit2\n   FROM orders\n  WHERE status <> 'orders.x'::text;",
+        "12 restored into 16": " SELECT id,\n    'orders.id'::text AS lit,\n    'it''s orders.status'::text AS lit2\n   FROM orders\n  WHERE status <> 'orders.x'::text;",
+        "14 restored into 16": " SELECT id,\n    'orders.id'::text AS lit,\n    'it''s orders.status'::text AS lit2\n   FROM orders\n  WHERE status <> 'orders.x'::text;"
+      }
+    },
+    {
+      "name": "v23_quoted",
+      "sql": "CREATE VIEW v23_quoted AS SELECT \"Id\", \"Value\" FROM \"My Table\";",
+      "printed": {
+        "12": " SELECT \"My Table\".\"Id\",\n    \"My Table\".\"Value\"\n   FROM \"My Table\";",
+        "14": " SELECT \"My Table\".\"Id\",\n    \"My Table\".\"Value\"\n   FROM \"My Table\";",
+        "16": " SELECT \"Id\",\n    \"Value\"\n   FROM \"My Table\";",
+        "18": " SELECT \"Id\",\n    \"Value\"\n   FROM \"My Table\";",
+        "12 restored into 16": " SELECT \"Id\",\n    \"Value\"\n   FROM \"My Table\";",
+        "14 restored into 16": " SELECT \"Id\",\n    \"Value\"\n   FROM \"My Table\";"
+      }
+    },
+    {
+      "name": "v24_new",
+      "sql": "CREATE VIEW v24_new AS SELECT id, v FROM new;",
+      "printed": {
+        "12": " SELECT new_1.id,\n    new_1.v\n   FROM new new_1;",
+        "14": " SELECT new_1.id,\n    new_1.v\n   FROM new new_1;",
+        "16": " SELECT id,\n    v\n   FROM new;",
+        "18": " SELECT id,\n    v\n   FROM new;",
+        "12 restored into 16": " SELECT id,\n    v\n   FROM new new_1;",
+        "14 restored into 16": " SELECT id,\n    v\n   FROM new new_1;"
+      }
+    },
+    {
+      "name": "v25_old",
+      "sql": "CREATE VIEW v25_old AS SELECT id, v FROM old;",
+      "printed": {
+        "12": " SELECT old_1.id,\n    old_1.v\n   FROM old old_1;",
+        "14": " SELECT old_1.id,\n    old_1.v\n   FROM old old_1;",
+        "16": " SELECT id,\n    v\n   FROM old;",
+        "18": " SELECT id,\n    v\n   FROM old;",
+        "12 restored into 16": " SELECT id,\n    v\n   FROM old old_1;",
+        "14 restored into 16": " SELECT id,\n    v\n   FROM old old_1;"
+      }
+    },
+    {
+      "name": "v26_lateral",
+      "sql": "CREATE VIEW v26_lateral AS SELECT o.id, t.tag FROM orders o, LATERAL unnest(o.tags) t(tag);",
+      "printed": {
+        "12": " SELECT o.id,\n    t.tag\n   FROM orders o,\n    LATERAL unnest(o.tags) t(tag);",
+        "14": " SELECT o.id,\n    t.tag\n   FROM orders o,\n    LATERAL unnest(o.tags) t(tag);",
+        "16": " SELECT o.id,\n    t.tag\n   FROM orders o,\n    LATERAL unnest(o.tags) t(tag);",
+        "18": " SELECT o.id,\n    t.tag\n   FROM orders o,\n    LATERAL unnest(o.tags) t(tag);",
+        "12 restored into 16": " SELECT o.id,\n    t.tag\n   FROM orders o,\n    LATERAL unnest(o.tags) t(tag);",
+        "14 restored into 16": " SELECT o.id,\n    t.tag\n   FROM orders o,\n    LATERAL unnest(o.tags) t(tag);"
+      }
+    },
+    {
+      "name": "v27_view_on_view",
+      "sql": "CREATE VIEW v27_view_on_view AS SELECT id FROM v01_single;",
+      "printed": {
+        "12": " SELECT v01_single.id\n   FROM v01_single;",
+        "14": " SELECT v01_single.id\n   FROM v01_single;",
+        "16": " SELECT id\n   FROM v01_single;",
+        "18": " SELECT id\n   FROM v01_single;",
+        "12 restored into 16": " SELECT id\n   FROM v01_single;",
+        "14 restored into 16": " SELECT id\n   FROM v01_single;"
+      }
+    },
+    {
+      "name": "v28_matview",
+      "sql": "CREATE MATERIALIZED VIEW v28_matview AS SELECT customer_id, count(*) AS n FROM orders GROUP BY customer_id;",
+      "printed": {
+        "12": " SELECT orders.customer_id,\n    count(*) AS n\n   FROM orders\n  GROUP BY orders.customer_id;",
+        "14": " SELECT orders.customer_id,\n    count(*) AS n\n   FROM orders\n  GROUP BY orders.customer_id;",
+        "16": " SELECT customer_id,\n    count(*) AS n\n   FROM orders\n  GROUP BY customer_id;",
+        "18": " SELECT customer_id,\n    count(*) AS n\n   FROM orders\n  GROUP BY customer_id;",
+        "12 restored into 16": " SELECT customer_id,\n    count(*) AS n\n   FROM orders\n  GROUP BY customer_id;",
+        "14 restored into 16": " SELECT customer_id,\n    count(*) AS n\n   FROM orders\n  GROUP BY customer_id;"
+      }
+    },
+    {
+      "name": "v29_not_exists",
+      "sql": "CREATE VIEW v29_not_exists AS SELECT c.id FROM customers c WHERE NOT EXISTS (SELECT FROM orders o WHERE o.customer_id = c.id);",
+      "printed": {
+        "12": " SELECT c.id\n   FROM customers c\n  WHERE NOT (EXISTS ( SELECT\n           FROM orders o\n          WHERE o.customer_id = c.id));",
+        "14": " SELECT c.id\n   FROM customers c\n  WHERE NOT (EXISTS ( SELECT\n           FROM orders o\n          WHERE o.customer_id = c.id));",
+        "16": " SELECT id\n   FROM customers c\n  WHERE NOT (EXISTS ( SELECT\n           FROM orders o\n          WHERE o.customer_id = c.id));",
+        "18": " SELECT id\n   FROM customers c\n  WHERE NOT (EXISTS ( SELECT\n           FROM orders o\n          WHERE o.customer_id = c.id));",
+        "12 restored into 16": " SELECT id\n   FROM customers c\n  WHERE NOT (EXISTS ( SELECT\n           FROM orders o\n          WHERE o.customer_id = c.id));",
+        "14 restored into 16": " SELECT id\n   FROM customers c\n  WHERE NOT (EXISTS ( SELECT\n           FROM orders o\n          WHERE o.customer_id = c.id));"
+      }
+    },
+    {
+      "name": "v30_recursive",
+      "sql": "CREATE VIEW v30_recursive AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 5) SELECT n FROM r;",
+      "printed": {
+        "12": " WITH RECURSIVE r(n) AS (\n         SELECT 1 AS \"?column?\"\n        UNION ALL\n         SELECT r_1.n + 1\n           FROM r r_1\n          WHERE r_1.n < 5\n        )\n SELECT r.n\n   FROM r;",
+        "14": " WITH RECURSIVE r(n) AS (\n         SELECT 1 AS \"?column?\"\n        UNION ALL\n         SELECT r_1.n + 1\n           FROM r r_1\n          WHERE r_1.n < 5\n        )\n SELECT r.n\n   FROM r;",
+        "16": " WITH RECURSIVE r(n) AS (\n         SELECT 1 AS \"?column?\"\n        UNION ALL\n         SELECT r_1.n + 1\n           FROM r r_1\n          WHERE r_1.n < 5\n        )\n SELECT n\n   FROM r;",
+        "18": " WITH RECURSIVE r(n) AS (\n         SELECT 1 AS \"?column?\"\n        UNION ALL\n         SELECT r_1.n + 1\n           FROM r r_1\n          WHERE r_1.n < 5\n        )\n SELECT n\n   FROM r;",
+        "12 restored into 16": " WITH RECURSIVE r(n) AS (\n         SELECT 1 AS \"?column?\"\n        UNION ALL\n         SELECT r_1.n + 1\n           FROM r r_1\n          WHERE r_1.n < 5\n        )\n SELECT n\n   FROM r;",
+        "14 restored into 16": " WITH RECURSIVE r(n) AS (\n         SELECT 1 AS \"?column?\"\n        UNION ALL\n         SELECT r_1.n + 1\n           FROM r r_1\n          WHERE r_1.n < 5\n        )\n SELECT n\n   FROM r;"
+      }
+    },
+    {
+      "name": "v31_star",
+      "sql": "CREATE VIEW v31_star AS SELECT * FROM customers;",
+      "printed": {
+        "12": " SELECT customers.id,\n    customers.name\n   FROM customers;",
+        "14": " SELECT customers.id,\n    customers.name\n   FROM customers;",
+        "16": " SELECT id,\n    name\n   FROM customers;",
+        "18": " SELECT id,\n    name\n   FROM customers;",
+        "12 restored into 16": " SELECT id,\n    name\n   FROM customers;",
+        "14 restored into 16": " SELECT id,\n    name\n   FROM customers;"
+      }
+    },
+    {
+      "name": "v32_self_join",
+      "sql": "CREATE VIEW v32_self_join AS SELECT a.id, b.id AS other FROM orders a JOIN orders b ON b.customer_id = a.customer_id;",
+      "printed": {
+        "12": " SELECT a.id,\n    b.id AS other\n   FROM orders a\n     JOIN orders b ON b.customer_id = a.customer_id;",
+        "14": " SELECT a.id,\n    b.id AS other\n   FROM orders a\n     JOIN orders b ON b.customer_id = a.customer_id;",
+        "16": " SELECT a.id,\n    b.id AS other\n   FROM orders a\n     JOIN orders b ON b.customer_id = a.customer_id;",
+        "18": " SELECT a.id,\n    b.id AS other\n   FROM orders a\n     JOIN orders b ON b.customer_id = a.customer_id;",
+        "12 restored into 16": " SELECT a.id,\n    b.id AS other\n   FROM orders a\n     JOIN orders b ON b.customer_id = a.customer_id;",
+        "14 restored into 16": " SELECT a.id,\n    b.id AS other\n   FROM orders a\n     JOIN orders b ON b.customer_id = a.customer_id;"
+      }
+    },
+    {
+      "name": "v33_rollup",
+      "sql": "CREATE VIEW v33_rollup AS SELECT customer_id, status, count(*) AS n FROM orders GROUP BY ROLLUP (customer_id, status);",
+      "printed": {
+        "12": " SELECT orders.customer_id,\n    orders.status,\n    count(*) AS n\n   FROM orders\n  GROUP BY ROLLUP(orders.customer_id, orders.status);",
+        "14": " SELECT orders.customer_id,\n    orders.status,\n    count(*) AS n\n   FROM orders\n  GROUP BY ROLLUP(orders.customer_id, orders.status);",
+        "16": " SELECT customer_id,\n    status,\n    count(*) AS n\n   FROM orders\n  GROUP BY ROLLUP(customer_id, status);",
+        "18": " SELECT customer_id,\n    status,\n    count(*) AS n\n   FROM orders\n  GROUP BY ROLLUP(customer_id, status);",
+        "12 restored into 16": " SELECT customer_id,\n    status,\n    count(*) AS n\n   FROM orders\n  GROUP BY ROLLUP(customer_id, status);",
+        "14 restored into 16": " SELECT customer_id,\n    status,\n    count(*) AS n\n   FROM orders\n  GROUP BY ROLLUP(customer_id, status);"
+      }
+    },
+    {
+      "name": "v34_json",
+      "sql": "CREATE VIEW v34_json AS SELECT id, doc -> 'a' AS a, doc ->> 'b' AS b FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    orders.doc -> 'a'::text AS a,\n    orders.doc ->> 'b'::text AS b\n   FROM orders;",
+        "14": " SELECT orders.id,\n    orders.doc -> 'a'::text AS a,\n    orders.doc ->> 'b'::text AS b\n   FROM orders;",
+        "16": " SELECT id,\n    doc -> 'a'::text AS a,\n    doc ->> 'b'::text AS b\n   FROM orders;",
+        "18": " SELECT id,\n    doc -> 'a'::text AS a,\n    doc ->> 'b'::text AS b\n   FROM orders;",
+        "12 restored into 16": " SELECT id,\n    doc -> 'a'::text AS a,\n    doc ->> 'b'::text AS b\n   FROM orders;",
+        "14 restored into 16": " SELECT id,\n    doc -> 'a'::text AS a,\n    doc ->> 'b'::text AS b\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v35_any",
+      "sql": "CREATE VIEW v35_any AS SELECT id FROM orders WHERE status = ANY (ARRAY['a', 'b']);",
+      "printed": {
+        "12": " SELECT orders.id\n   FROM orders\n  WHERE orders.status = ANY (ARRAY['a'::text, 'b'::text]);",
+        "14": " SELECT orders.id\n   FROM orders\n  WHERE orders.status = ANY (ARRAY['a'::text, 'b'::text]);",
+        "16": " SELECT id\n   FROM orders\n  WHERE status = ANY (ARRAY['a'::text, 'b'::text]);",
+        "18": " SELECT id\n   FROM orders\n  WHERE status = ANY (ARRAY['a'::text, 'b'::text]);",
+        "12 restored into 16": " SELECT id\n   FROM orders\n  WHERE status = ANY (ARRAY['a'::text, 'b'::text]);",
+        "14 restored into 16": " SELECT id\n   FROM orders\n  WHERE status = ANY (ARRAY['a'::text, 'b'::text]);"
+      }
+    },
+    {
+      "name": "v36_distinct_on",
+      "sql": "CREATE VIEW v36_distinct_on AS SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id, created_at DESC;",
+      "printed": {
+        "12": " SELECT DISTINCT ON (orders.customer_id) orders.customer_id,\n    orders.id\n   FROM orders\n  ORDER BY orders.customer_id, orders.created_at DESC;",
+        "14": " SELECT DISTINCT ON (orders.customer_id) orders.customer_id,\n    orders.id\n   FROM orders\n  ORDER BY orders.customer_id, orders.created_at DESC;",
+        "16": " SELECT DISTINCT ON (customer_id) customer_id,\n    id\n   FROM orders\n  ORDER BY customer_id, created_at DESC;",
+        "18": " SELECT DISTINCT ON (customer_id) customer_id,\n    id\n   FROM orders\n  ORDER BY customer_id, created_at DESC;",
+        "12 restored into 16": " SELECT DISTINCT ON (customer_id) customer_id,\n    id\n   FROM orders\n  ORDER BY customer_id, created_at DESC;",
+        "14 restored into 16": " SELECT DISTINCT ON (customer_id) customer_id,\n    id\n   FROM orders\n  ORDER BY customer_id, created_at DESC;"
+      }
+    },
+    {
+      "name": "v37_cte_alias",
+      "sql": "CREATE VIEW v37_cte_alias AS WITH c AS (SELECT id FROM orders) SELECT x.id FROM c x;",
+      "printed": {
+        "12": " WITH c AS (\n         SELECT orders.id\n           FROM orders\n        )\n SELECT x.id\n   FROM c x;",
+        "14": " WITH c AS (\n         SELECT orders.id\n           FROM orders\n        )\n SELECT x.id\n   FROM c x;",
+        "16": " WITH c AS (\n         SELECT orders.id\n           FROM orders\n        )\n SELECT id\n   FROM c x;",
+        "18": " WITH c AS (\n         SELECT orders.id\n           FROM orders\n        )\n SELECT id\n   FROM c x;",
+        "12 restored into 16": " WITH c AS (\n         SELECT orders.id\n           FROM orders\n        )\n SELECT id\n   FROM c x;",
+        "14 restored into 16": " WITH c AS (\n         SELECT orders.id\n           FROM orders\n        )\n SELECT id\n   FROM c x;"
+      }
+    },
+    {
+      "name": "v38_sub_same_table",
+      "sql": "CREATE VIEW v38_sub_same_table AS SELECT id FROM orders WHERE customer_id IN (SELECT customer_id FROM orders WHERE status = 'paid');",
+      "printed": {
+        "12": " SELECT orders.id\n   FROM orders\n  WHERE (orders.customer_id IN ( SELECT orders_1.customer_id\n           FROM orders orders_1\n          WHERE orders_1.status = 'paid'::text));",
+        "14": " SELECT orders.id\n   FROM orders\n  WHERE (orders.customer_id IN ( SELECT orders_1.customer_id\n           FROM orders orders_1\n          WHERE orders_1.status = 'paid'::text));",
+        "16": " SELECT id\n   FROM orders\n  WHERE (customer_id IN ( SELECT orders_1.customer_id\n           FROM orders orders_1\n          WHERE orders_1.status = 'paid'::text));",
+        "18": " SELECT id\n   FROM orders\n  WHERE (customer_id IN ( SELECT orders_1.customer_id\n           FROM orders orders_1\n          WHERE orders_1.status = 'paid'::text));",
+        "12 restored into 16": " SELECT id\n   FROM orders\n  WHERE (customer_id IN ( SELECT orders_1.customer_id\n           FROM orders orders_1\n          WHERE orders_1.status = 'paid'::text));",
+        "14 restored into 16": " SELECT id\n   FROM orders\n  WHERE (customer_id IN ( SELECT orders_1.customer_id\n           FROM orders orders_1\n          WHERE orders_1.status = 'paid'::text));"
+      }
+    },
+    {
+      "name": "v39_orders_1",
+      "sql": "CREATE VIEW v39_orders_1 AS SELECT o.id FROM orders o WHERE EXISTS (SELECT FROM orders_1 WHERE orders_1.id = o.id);",
+      "printed": {
+        "12": " SELECT o.id\n   FROM orders o\n  WHERE (EXISTS ( SELECT\n           FROM orders_1\n          WHERE orders_1.id = o.id));",
+        "14": " SELECT o.id\n   FROM orders o\n  WHERE (EXISTS ( SELECT\n           FROM orders_1\n          WHERE orders_1.id = o.id));",
+        "16": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT\n           FROM orders_1\n          WHERE orders_1.id = o.id));",
+        "18": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT\n           FROM orders_1\n          WHERE orders_1.id = o.id));",
+        "12 restored into 16": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT\n           FROM orders_1\n          WHERE orders_1.id = o.id));",
+        "14 restored into 16": " SELECT id\n   FROM orders o\n  WHERE (EXISTS ( SELECT\n           FROM orders_1\n          WHERE orders_1.id = o.id));"
+      }
+    },
+    {
+      "name": "v40_no_from",
+      "sql": "CREATE VIEW v40_no_from AS SELECT 1 AS one, 'two'::text AS two;",
+      "printed": {
+        "12": " SELECT 1 AS one,\n    'two'::text AS two;",
+        "14": " SELECT 1 AS one,\n    'two'::text AS two;",
+        "16": " SELECT 1 AS one,\n    'two'::text AS two;",
+        "18": " SELECT 1 AS one,\n    'two'::text AS two;",
+        "12 restored into 16": " SELECT 1 AS one,\n    'two'::text AS two;",
+        "14 restored into 16": " SELECT 1 AS one,\n    'two'::text AS two;"
+      }
+    },
+    {
+      "name": "v41_union_all_single",
+      "sql": "CREATE VIEW v41_union_all_single AS SELECT id FROM orders WHERE id > 5 UNION ALL SELECT id FROM orders WHERE id < 2;",
+      "printed": {
+        "12": " SELECT orders.id\n   FROM orders\n  WHERE orders.id > 5\nUNION ALL\n SELECT orders.id\n   FROM orders\n  WHERE orders.id < 2;",
+        "14": " SELECT orders.id\n   FROM orders\n  WHERE orders.id > 5\nUNION ALL\n SELECT orders.id\n   FROM orders\n  WHERE orders.id < 2;",
+        "16": " SELECT orders.id\n   FROM orders\n  WHERE orders.id > 5\nUNION ALL\n SELECT orders.id\n   FROM orders\n  WHERE orders.id < 2;",
+        "18": " SELECT orders.id\n   FROM orders\n  WHERE orders.id > 5\nUNION ALL\n SELECT orders.id\n   FROM orders\n  WHERE orders.id < 2;",
+        "12 restored into 16": " SELECT orders.id\n   FROM orders\n  WHERE orders.id > 5\nUNION ALL\n SELECT orders.id\n   FROM orders\n  WHERE orders.id < 2;",
+        "14 restored into 16": " SELECT orders.id\n   FROM orders\n  WHERE orders.id > 5\nUNION ALL\n SELECT orders.id\n   FROM orders\n  WHERE orders.id < 2;"
+      }
+    },
+    {
+      "name": "v42_tablesample",
+      "sql": "CREATE VIEW v42_tablesample AS SELECT id FROM orders TABLESAMPLE BERNOULLI (10) REPEATABLE (1);",
+      "printed": {
+        "12": " SELECT orders.id\n   FROM orders TABLESAMPLE bernoulli (10) REPEATABLE (1);",
+        "14": " SELECT orders.id\n   FROM orders TABLESAMPLE bernoulli (10) REPEATABLE (1);",
+        "16": " SELECT id\n   FROM orders TABLESAMPLE bernoulli (10) REPEATABLE (1);",
+        "18": " SELECT id\n   FROM orders TABLESAMPLE bernoulli (10) REPEATABLE (1);",
+        "12 restored into 16": " SELECT id\n   FROM orders TABLESAMPLE bernoulli (10) REPEATABLE (1);",
+        "14 restored into 16": " SELECT id\n   FROM orders TABLESAMPLE bernoulli (10) REPEATABLE (1);"
+      }
+    },
+    {
+      "name": "v43_only",
+      "sql": "CREATE VIEW v43_only AS SELECT id FROM ONLY orders;",
+      "printed": {
+        "12": " SELECT orders.id\n   FROM ONLY orders;",
+        "14": " SELECT orders.id\n   FROM ONLY orders;",
+        "16": " SELECT id\n   FROM ONLY orders;",
+        "18": " SELECT id\n   FROM ONLY orders;",
+        "12 restored into 16": " SELECT id\n   FROM ONLY orders;",
+        "14 restored into 16": " SELECT id\n   FROM ONLY orders;"
+      }
+    },
+    {
+      "name": "v44_agg_order",
+      "sql": "CREATE VIEW v44_agg_order AS SELECT customer_id, string_agg(status, ',' ORDER BY created_at) AS s FROM orders GROUP BY customer_id;",
+      "printed": {
+        "12": " SELECT orders.customer_id,\n    string_agg(orders.status, ','::text ORDER BY orders.created_at) AS s\n   FROM orders\n  GROUP BY orders.customer_id;",
+        "14": " SELECT orders.customer_id,\n    string_agg(orders.status, ','::text ORDER BY orders.created_at) AS s\n   FROM orders\n  GROUP BY orders.customer_id;",
+        "16": " SELECT customer_id,\n    string_agg(status, ','::text ORDER BY created_at) AS s\n   FROM orders\n  GROUP BY customer_id;",
+        "18": " SELECT customer_id,\n    string_agg(status, ','::text ORDER BY created_at) AS s\n   FROM orders\n  GROUP BY customer_id;",
+        "12 restored into 16": " SELECT customer_id,\n    string_agg(status, ','::text ORDER BY created_at) AS s\n   FROM orders\n  GROUP BY customer_id;",
+        "14 restored into 16": " SELECT customer_id,\n    string_agg(status, ','::text ORDER BY created_at) AS s\n   FROM orders\n  GROUP BY customer_id;"
+      }
+    },
+    {
+      "name": "v45_now",
+      "sql": "CREATE VIEW v45_now AS SELECT id, created_at > CURRENT_DATE AS future, now() AS n, CURRENT_TIMESTAMP AS ct, LOCALTIMESTAMP AS lt, CURRENT_USER AS u FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    orders.created_at > CURRENT_DATE AS future,\n    now() AS n,\n    CURRENT_TIMESTAMP AS ct,\n    LOCALTIMESTAMP AS lt,\n    CURRENT_USER AS u\n   FROM orders;",
+        "14": " SELECT orders.id,\n    orders.created_at > CURRENT_DATE AS future,\n    now() AS n,\n    CURRENT_TIMESTAMP AS ct,\n    LOCALTIMESTAMP AS lt,\n    CURRENT_USER AS u\n   FROM orders;",
+        "16": " SELECT id,\n    created_at > CURRENT_DATE AS future,\n    now() AS n,\n    CURRENT_TIMESTAMP AS ct,\n    LOCALTIMESTAMP AS lt,\n    CURRENT_USER AS u\n   FROM orders;",
+        "18": " SELECT id,\n    created_at > CURRENT_DATE AS future,\n    now() AS n,\n    CURRENT_TIMESTAMP AS ct,\n    LOCALTIMESTAMP AS lt,\n    CURRENT_USER AS u\n   FROM orders;",
+        "12 restored into 16": " SELECT id,\n    created_at > CURRENT_DATE AS future,\n    now() AS n,\n    CURRENT_TIMESTAMP AS ct,\n    LOCALTIMESTAMP AS lt,\n    CURRENT_USER AS u\n   FROM orders;",
+        "14 restored into 16": " SELECT id,\n    created_at > CURRENT_DATE AS future,\n    now() AS n,\n    CURRENT_TIMESTAMP AS ct,\n    LOCALTIMESTAMP AS lt,\n    CURRENT_USER AS u\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v46_cast_forms",
+      "sql": "CREATE VIEW v46_cast_forms AS SELECT id::bigint AS a, '1'::int AS b, created_at::date AS c, total_cents::numeric(10,2) AS d FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id::bigint AS a,\n    1 AS b,\n    orders.created_at::date AS c,\n    orders.total_cents::numeric(10,2) AS d\n   FROM orders;",
+        "14": " SELECT orders.id::bigint AS a,\n    1 AS b,\n    orders.created_at::date AS c,\n    orders.total_cents::numeric(10,2) AS d\n   FROM orders;",
+        "16": " SELECT id::bigint AS a,\n    1 AS b,\n    created_at::date AS c,\n    total_cents::numeric(10,2) AS d\n   FROM orders;",
+        "18": " SELECT id::bigint AS a,\n    1 AS b,\n    created_at::date AS c,\n    total_cents::numeric(10,2) AS d\n   FROM orders;",
+        "12 restored into 16": " SELECT id::bigint AS a,\n    1 AS b,\n    created_at::date AS c,\n    total_cents::numeric(10,2) AS d\n   FROM orders;",
+        "14 restored into 16": " SELECT id::bigint AS a,\n    1 AS b,\n    created_at::date AS c,\n    total_cents::numeric(10,2) AS d\n   FROM orders;"
+      }
+    },
+    {
+      "name": "v47_check_option",
+      "sql": "CREATE VIEW v47_check_option AS SELECT id, status FROM orders WHERE status = 'paid' WITH CHECK OPTION;",
+      "printed": {
+        "12": " SELECT orders.id,\n    orders.status\n   FROM orders\n  WHERE orders.status = 'paid'::text;",
+        "14": " SELECT orders.id,\n    orders.status\n   FROM orders\n  WHERE orders.status = 'paid'::text;",
+        "16": " SELECT id,\n    status\n   FROM orders\n  WHERE status = 'paid'::text;",
+        "18": " SELECT id,\n    status\n   FROM orders\n  WHERE status = 'paid'::text;",
+        "12 restored into 16": " SELECT id,\n    status\n   FROM orders\n  WHERE status = 'paid'::text;",
+        "14 restored into 16": " SELECT id,\n    status\n   FROM orders\n  WHERE status = 'paid'::text;"
+      }
+    },
+    {
+      "name": "v48_join_using",
+      "sql": "CREATE VIEW v48_join_using AS SELECT id, o.status, c.name FROM orders o JOIN customers c USING (id);",
+      "printed": {
+        "12": " SELECT o.id,\n    o.status,\n    c.name\n   FROM orders o\n     JOIN customers c USING (id);",
+        "14": " SELECT o.id,\n    o.status,\n    c.name\n   FROM orders o\n     JOIN customers c USING (id);",
+        "16": " SELECT o.id,\n    o.status,\n    c.name\n   FROM orders o\n     JOIN customers c USING (id);",
+        "18": " SELECT o.id,\n    o.status,\n    c.name\n   FROM orders o\n     JOIN customers c USING (id);",
+        "12 restored into 16": " SELECT o.id,\n    o.status,\n    c.name\n   FROM orders o\n     JOIN customers c USING (id);",
+        "14 restored into 16": " SELECT o.id,\n    o.status,\n    c.name\n   FROM orders o\n     JOIN customers c USING (id);"
+      }
+    },
+    {
+      "name": "v49_qualified_fn",
+      "sql": "CREATE VIEW v49_qualified_fn AS SELECT id, pg_catalog.upper(status) AS u, public.v01_single_fn(id) AS f, other.f(id) AS g FROM orders;",
+      "printed": {
+        "12": " SELECT orders.id,\n    upper(orders.status) AS u,\n    v01_single_fn(orders.id) AS f,\n    other.f(orders.id) AS g\n   FROM orders;",
+        "14": " SELECT orders.id,\n    upper(orders.status) AS u,\n    v01_single_fn(orders.id) AS f,\n    other.f(orders.id) AS g\n   FROM orders;",
+        "16": " SELECT id,\n    upper(status) AS u,\n    v01_single_fn(id) AS f,\n    other.f(id) AS g\n   FROM orders;",
+        "18": " SELECT id,\n    upper(status) AS u,\n    v01_single_fn(id) AS f,\n    other.f(id) AS g\n   FROM orders;",
+        "12 restored into 16": " SELECT id,\n    upper(status) AS u,\n    v01_single_fn(id) AS f,\n    other.f(id) AS g\n   FROM orders;",
+        "14 restored into 16": " SELECT id,\n    upper(status) AS u,\n    v01_single_fn(id) AS f,\n    other.f(id) AS g\n   FROM orders;"
+      }
+    }
+  ]
+}

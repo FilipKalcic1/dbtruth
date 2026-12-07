@@ -6718,3 +6718,119 @@ of each lost point, in the format of section 4.7 of the plan.
   loaded by script from the pin on 16 and 18; (6) eight sabotages red; (7)
   verify green, T9.1 at 100; (8) README and NOTES say it; (9) CI green on
   the matrix. 8 of 9 until CI runs.
+
+## T9.2 View definitions fingerprinted as Postgres 16 prints them
+### Iteration 1: 100/100
+- Asked for after T9.1 recorded it: the fixture's schema fingerprint is not
+  the same on Postgres 12 and 14 as on 16 and 18, because `pg_get_viewdef`
+  prints a single-relation view otherwise from 16, so the keys list one
+  fingerprint per version and `check` after a major upgrade notes a schema
+  change that is none. To decide: rewrite the definitions, leave them out,
+  or have `check` name the version change. Written into `BUILD_PLAN.md` as
+  T9.2 (P1), after T9.1.
+- Started from `claude/admiring-euler-0vepku`, where T9.1 is: this branch
+  was at `main`, which has no `eval/` and no T9.1, and was fast-forwarded to
+  82dd48d. T8.2 and T8.7 are on another branch, not merged, and not here.
+- Measured before deciding, in throwaway containers of 12.22, 14.25, 16.16
+  and 18.7 (later 13.23, 15.20 and 17.12), each loaded with every fixture
+  file as `docker-compose.yml` lists them, Pagila loaded by
+  `scripts/load-pagila.mjs` on 12, 14, 16 and 18 (6 known failures on 12 to
+  16, 1 on 18, as the loader expects), and a corpus of 49 view shapes (a
+  table with and without alias, another schema, a subquery, a function,
+  VALUES, a CTE, joins, sublinks, set operations, whole rows, fields,
+  windows, SQL-standard syntax, quoted names, literals holding a name,
+  tables named `new` and `old`, TABLESAMPLE, ONLY, a materialized view):
+  - 40 of the 49 print otherwise on 14 than on 16, every one whose top
+    level reads one relation; the 9 alike on all versions are the joins
+    (inner, left, comma, LATERAL, self, USING), the two set operations and
+    the view with no FROM. 16, 17 and 18 print all 49 alike, 15 as 14.
+    Between 12 and 14 the SQL-standard syntax differs (14 keeps `TRIM(BOTH
+    FROM ...)`, `EXTRACT(year FROM ...)` and the like where 12 prints
+    `btrim`, `date_part`), and `SIMILAR TO`'s escape function; 13 is 12 but
+    for the latter.
+  - The cause shows itself: a view made on 14 of a table named `new` prints
+    `FROM new new_1`, the name `new` being taken by the placeholder the
+    view's stored query holds before 16.
+  - The upgrade path: the corpus dumped from 12 and from 14 with `pg_dump
+    --schema-only` and restored into 14, 16 and 18, as `pg_upgrade` carries
+    a view over. Restored into 16 or 18 a view prints as 16 prints its own,
+    but for the `new_1` and `old_1` aliases the dump keeps; restored into 14
+    from 12 it prints as on 12.
+  - Pagila: 12 prints as 14, 16 as 18 (but 18's JSON_TABLE view); 3 of its
+    11 views differ from 14 to 16, the 3 that read one relation.
+  - The three options, fingerprints taken by the repository's own
+    `readCatalog` and `schemaOf` (first 8 hex digits):
+
+    | Database | As 0.4.4 takes it | Rewritten | Definitions left out |
+    |---|---|---|---|
+    | fixture | 1048d047 on 12, 14; 743c7029 on 16, 18 | 743c7029 on all four | 4f005ec5 on all four |
+    | clean, polymorph, sampling, scale (no views) | one on all four | the same | the same |
+    | Pagila | 2a5a41ea on 12, 14; 5bdca7d3 on 16; b259e033 on 18 | 5bdca7d3 on 12, 14, 16; b259e033 on 18 | 2cd12aea on 12, 14, 16; eb002d38 on 18 |
+    | corpus from 12, upgraded to 14, 16, 18 | 036f52b9 on 12, 14; d0e285ce on 16, 18 | d0e285ce on all four | f7eea11b on all four |
+    | corpus from 14, upgraded to 16, 18 | 85033e2b on 14; c347b9b4 on 16, 18 | c347b9b4 on all three | 55a53409 on all three |
+
+    Pagila on 18 differs for real (a virtual generated column, and a view
+    16 cannot load). One difference first seen after the restore, a
+    materialized view not populated, was the schema-only dump's, and
+    refreshing it removed it.
+  - What each option costs: on copies of the fixture on 14 and on 16,
+    `shipped_orders` redefined from `'shipped'` to `'pending'`, its columns
+    the same. As 0.4.4 takes it, 14833de9 and b074662a; rewritten,
+    b074662a on both (743c7029 before); left out, 4f005ec5 on both, the
+    fixture's own: the redefinition unseen.
+  - Decision: rewrite, to the form 16 and later print. It fixes the cause
+    on every upgrade and keeps a redefined view a change. Leaving the
+    definitions out loses that. Naming the version in `check` keeps two
+    fingerprints per database and a note on every check across two majors
+    (a snapshot written against 16, checked in CI against 14), so it is a
+    standing note, not a one-off. The later form, not the earlier, so that
+    16 and later, where every new snapshot is written, keep theirs.
+- The rewrite was prototyped outside the repository and run over every
+  recorded text before any code went in: unchanged on all 16 and 18 texts,
+  fresh and restored; every 12 and 14 text became what 16 printed for its
+  restored view; fresh, the residue was `v24_new`, `v25_old` and, from 12,
+  the three SQL-syntax shapes.
+- Tests first, red for the reason the task names, against a stub
+  `printedSince16` returning its input (today's behavior): the rewrite test
+  ("upgraded from 14", 40 shapes listed), the fixture views' fingerprint
+  ("printed by 12"), `check`'s note (`schemaChanged` true) and the keys'
+  test (two fingerprints). The test of 16's texts unchanged and the
+  integration test of a redefined view were green before and after: guards,
+  each shown to bite by the sabotage below. `test/fixtures/viewdefs.json`
+  holds what was printed, recorded from the servers by a script in the
+  scratchpad, with how in its `about`.
+- Implemented: `printedSince16` in `src/snapshot.ts`, used by `schemaOf`
+  only. Keys: `eval/fixture.json` lists 743c7029 alone, for 12, 14, 16 and
+  18; the keys' test of one fingerprint passes on all seven versions.
+  `eval/pagila.json`'s first fingerprint is now named for 12, 14 and 16:
+  its 25 proofs hold on all four.
+- End to end with the CLI, snapshots written by
+  `scripts/make-fixture-snapshot.mjs`, `dbtruth check` run against the
+  other server: the code before this change (a worktree at 82dd48d, whose
+  fingerprints are the published 0.4.4's: installed from npm, 1048d047 on
+  14 and 743c7029 on 16), snapshot on 14, check
+  on 16: `note the schema changed since the snapshot`, `check fixture: 12
+  unchanged`. This code, 14 to 16 and 16 to 14: `check fixture: 12
+  unchanged`, no note. This code reading 0.4.4's snapshot from 14, on 14:
+  the note, which is the one-off the CHANGELOG states; 0.4.4's from 16, on
+  16: no note.
+- Three mistakes of my own. The README sentence first said a snapshot
+  checked on another major is never a change: built apart from the same
+  SQL, 12 and 13 differ from 14 and later, so it names the two exceptions.
+  The test's comment put `SIMILAR TO` among the syntax 14 keeps; it is a
+  function 12 calls. And the editor wrote the tokenizer's `￿` as the
+  literal character U+FFFF, the same range but invisible in the source: now
+  the escape.
+- Sabotage, six, each red and restored byte for byte (cmp): see
+  `acceptance/manual.json`.
+- Gates as a non-root user, on a copy of the final working tree, taken after
+  the three fixes above (the proxy's CA bundle where it can read it;
+  `pgbouncer` 1.22 installed, so the pooler tests run): `npm run verify` 389
+  tests, 387 pass, 2 skipped (the live tests, no `ANTHROPIC_API_KEY`), 0
+  fail, and the pack smoke test passes. `npm run acceptance -- --task T9.2`:
+  100/100, 13 checks and 2 manual items. `npm run acceptance`, every task:
+  100 for every task built, T6.2, T8.2 and T8.3 0 with no checks as before
+  (not built); overall 89 over 28 tasks, up from 88 over 27.
+- Not done, and why, in `NOTES.md`: no version named in `check`'s note; no
+  rewrite of the SQL-standard syntax between 12 and 14 (a different stored
+  view, and `EXTRACT` a different function); the snapshot format unchanged.

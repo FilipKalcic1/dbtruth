@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { config } from "../src/config.js";
 import type { Catalog } from "../src/extract.js";
 import { relationshipId, suspicionId, type CatalogRelation, type Claims, type Snapshot, type TableFacts, type Verdict, type Verified } from "../src/schemas.js";
-import { parseSnapshot, readSnapshot, schemaOf, serialize, toSnapshot } from "../src/snapshot.js";
+import { parseSnapshot, printedSince16, readSnapshot, schemaOf, serialize, toSnapshot } from "../src/snapshot.js";
+import { fixtureViews, SHAPES, type PrintedBy } from "./viewdefs.js";
 
 const FILE = "context/snapshot.json";
 const meta = { toolVersion: "0.2.0", serverVersionNum: 160004 };
@@ -216,6 +217,41 @@ test("the fingerprint is sha256 of the schema only", () => {
     "a comment changed": [orders, { ...customers, comment: "customers" }],
   };
   for (const [what, relations] of Object.entries(changed)) assert.notEqual(schemaOf(relations).fingerprint, fingerprint, what);
+});
+
+/** The shapes whose definition as `from` printed it, rewritten, is not what `to` printed for the same view. */
+const unlike = (from: PrintedBy, to: PrintedBy) =>
+  SHAPES.filter(({ printed }) => printed[from] !== undefined && printed[to] !== undefined && printedSince16(printed[from]) !== printed[to]).map((s) => s.name);
+
+test("a definition printed by Postgres 16 or later is not rewritten", () => {
+  for (const by of ["16", "18", "12 restored into 16", "14 restored into 16"] as const) assert.deepEqual(unlike(by, by), [], `printed by ${by}`);
+});
+
+test("a definition printed before Postgres 16 is rewritten as 16 prints the view: always after an upgrade, and built apart but for two differences", () => {
+  // The measurement itself: every view whose top level reads one relation printed otherwise on 14 than on 16, and
+  // 16 and 18 printed every view alike.
+  const differ = SHAPES.filter(({ printed }) => printed["14"] !== printed["16"]).map((s) => s.name);
+  assert.equal(differ.length, 42, "the fixture's two views and 40 of the 49 shapes");
+  assert.deepEqual(SHAPES.filter(({ printed }) => printed["16"] !== printed["18"]), []);
+
+  // A view carried over by a dump of 12 or 14, as pg_upgrade carries it: what 16 prints.
+  assert.deepEqual(unlike("14", "14 restored into 16"), [], "upgraded from 14");
+  assert.deepEqual(unlike("12", "12 restored into 16"), [], "upgraded from 12");
+  // Built apart from the same SQL, two differences stay. A view made before 16 reads a table named old or new under
+  // the alias old_1 or new_1, since its stored query holds placeholders of those names; and 14 keeps the SQL-standard
+  // syntax of TRIM, SUBSTRING, POSITION, OVERLAY, AT TIME ZONE and EXTRACT, where 12 prints the function each calls
+  // (for EXTRACT another function, of another type), and 12 calls another function for SIMILAR TO.
+  assert.deepEqual(unlike("14", "16"), ["v24_new", "v25_old"], "built apart on 14 and on 16");
+  assert.deepEqual(unlike("14", "18"), ["v24_new", "v25_old"], "built apart on 14 and on 18");
+  assert.deepEqual(unlike("12", "16"), ["v18_sql_syntax", "v19_extract", "v20_operators", "v24_new", "v25_old"], "built apart on 12 and on 16");
+});
+
+test("the fixture's views give one fingerprint whichever Postgres printed them, and another once a filter changes", () => {
+  const as16 = schemaOf(fixtureViews("16")).fingerprint;
+  for (const by of ["12", "14", "18"] as const) assert.equal(schemaOf(fixtureViews(by)).fingerprint, as16, `printed by ${by}`);
+  // The same columns, another meaning: the definition is part of the schema.
+  const pending = (definition: string) => definition.replace("'shipped'", "'pending'");
+  for (const by of ["14", "16"] as const) assert.notEqual(schemaOf(fixtureViews(by, pending)).fingerprint, as16, `redefined, printed by ${by}`);
 });
 
 test("toSnapshot lists every catalog relation, marks those not examined, and carries no categorical value", () => {

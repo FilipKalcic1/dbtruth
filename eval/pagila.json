@@ -19,7 +19,7 @@
   "fingerprints": [
     {
       "fingerprint": "sha256:5bdca7d3e6e67394e61aedeb8efe561baba8334e097dcef2859f34f4dc48f75e",
-      "takenOn": "Postgres 16, rentals_to_breakeven STORED"
+      "takenOn": "Postgres 12, 14 and 16, rentals_to_breakeven STORED"
     },
     {
       "fingerprint": "sha256:b259e033804f83bcd4122a72f7e7f99560a27ce2709b86914c34ca32315805b2",

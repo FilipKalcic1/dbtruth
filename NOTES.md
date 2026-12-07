@@ -3270,6 +3270,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
       Postgres 16 `pg_get_viewdef` leaves the table off a single-table view's
       columns. A key lists one fingerprint per version it was proven on, and
       `check` after a major upgrade says the schema changed when it did not.
+      Fixed by T9.2, below.
     - Weak evidence does not tell a trap from a fact on Pagila: the true
       `payment.staff_id -> staff.staff_id` fits 11 other columns, as the trap
       `-> store.store_id` does. A false `broken` carries no hedge at all.
@@ -3297,6 +3298,75 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     a run was of the very rows the proofs read: score a run where it was
     taken, soon after.
 
+- **T9.2: view definitions fingerprinted as Postgres 16 prints them.**
+  `schemaOf` hashes each view's and materialized view's definition through
+  `printedSince16` in `snapshot.ts`, so a schema has one fingerprint on
+  every major version from 12 to 18, and an upgrade of Postgres is not a
+  change of schema.
+  - **Why.** T9.1 found the fixture's fingerprint `sha256:1048d047...` on 12
+    and 14 and `sha256:743c7029...` on 16 and 18. Before 16 a view's stored
+    query held two placeholder relations, OLD and NEW, beside what it reads,
+    and `pg_get_viewdef` qualified every column at its top level, even where
+    it reads one relation: `SELECT orders.id ... FROM orders`, where 16
+    prints `SELECT id ... FROM orders`. The placeholders show themselves: a
+    table named `new`, read by a view made on 14, is printed `FROM new
+    new_1`. After an upgrade `check` noted "the schema changed since the
+    snapshot" when nothing had; a snapshot written against one version
+    noted it on every check against another (a developer's 16 and a CI
+    service's 14); and a key listed one fingerprint per version.
+  - **Measured** on 12.22, 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7, on 49
+    view shapes, the fixture and Pagila (`test/fixtures/viewdefs.json` holds
+    what 12, 14, 16 and 18 printed). 40 shapes print otherwise on 14 than on
+    16, every one whose top level reads one relation: a table, a view, a
+    subquery, a function, a VALUES list, a common table expression, with or
+    without an alias. Joins, comma joins, LATERAL, set operations and a view
+    with no FROM print alike on all seven. 13 prints as 12 but for
+    `SIMILAR TO`, 15 as 14, and 16, 17 and 18 alike. A view carried over by
+    a dump of 12 or 14 into 16, as `pg_upgrade` carries it, prints as 16
+    prints its own but for an alias the dump keeps. Of Pagila's 11 views the
+    3 that read one relation differ.
+  - **Rewritten, not left out, and not left to `check`.** On a copy of the
+    fixture on 14 and on 16, `shipped_orders` redefined from `'shipped'` to
+    `'pending'` with the same columns: rewritten, one fingerprint on both
+    versions and a new one for the redefined view; left out, one fingerprint
+    on both and the same one after the redefinition, so `check` would never
+    note a view whose meaning changed under the same columns; `check`
+    naming the version change would keep two fingerprints, and a note on
+    every check across two majors, not once after an upgrade.
+  - **The rewrite.** Where the top level reads one relation and is no set
+    operation, that relation's name, or its alias, is dropped before each
+    column at the top level. Nested queries are left alone: every version
+    qualifies inside them. So is a name before a function, a type or a
+    collation, and whatever a literal or a quoted name holds. What 16 and
+    later print comes back unchanged, which the test checks on every text
+    of the measurement, so a fingerprint taken there does not move. Only
+    the fingerprint's copy is rewritten: the model reads the definition as
+    the server prints it, and the extract's size is counted on that.
+  - **Once.** A snapshot written on Postgres 12 to 15 of a database with a
+    view whose top level reads one relation gets a new fingerprint: the
+    first `check` notes the schema changed, until `npx dbtruth` writes
+    `context/` again. Measured with the fixture: 0.4.4's snapshot on 14,
+    checked on 14 with this code, notes it; one written on 16 does not.
+    `eval/fixture.json` keeps the fingerprint it listed for 16 and 18, now
+    for all four versions CI runs, and Pagila's first holds on 12 and 14 too
+    (its 25 proofs hold there).
+  - **What stays different,** and neither comes from an upgrade: databases
+    built apart from the same SQL on 12 or 13 and on 14 or later, where 14
+    keeps the SQL-standard syntax of `TRIM`, `SUBSTRING`, `POSITION`,
+    `OVERLAY`, `AT TIME ZONE` and `EXTRACT` (and from 14 `EXTRACT` is
+    another function, returning `numeric` where `date_part` returns `double
+    precision`, a column type the fingerprint reads anyway), and where 12
+    calls another function than 13 and later for `SIMILAR TO`; and a table
+    named `old` or `new` that a view made before 16 reads as `old_1` or
+    `new_1`. Both are left: the first is a different stored view, not a
+    different printing, and the second a name no one should need.
+  - **Deliberately not done.** No version in the note: after an upgrade
+    nothing is left to name, and what remains between databases built apart
+    is not a printing difference. No rewrite of the SQL-standard syntax,
+    which would need a list of functions per version and would equate
+    `EXTRACT` with `date_part`, which differ. The snapshot's format is
+    unchanged: the fingerprint is still a string over the same schema.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values
@@ -3312,6 +3382,12 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   where a join's orphans fall. It also picks the joins that are weighed
   against other keys, and those keys.
 - `write.ts` normalises output paths into `context/`.
+- `printedSince16` in `snapshot.ts` reads a view's definition as
+  `pg_get_viewdef` prints it, by its tokens (words, quoted names, literals,
+  parentheses) and the clause words around a FROM list, to drop the
+  qualification Postgres before 16 printed and 16 does not. It changes only
+  the text the fingerprint is taken over, and decides nothing about what a
+  column means.
 - `closest` in `mcp.ts` suggests the spellings nearest to a name the catalog,
   or `context/tables/`, does not have. It decides nothing: the name is refused
   whatever the suggestion.
