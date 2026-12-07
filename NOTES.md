@@ -3240,6 +3240,63 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     visibility rule in SQL, in the code that keeps hidden values in the
     database, for a sixth of the time.
 
+- **T9.1: accuracy measured against answer keys.** `eval/` holds an answer
+  key for each of `fixture`, `clean`, `polymorph` and Pagila;
+  `scripts/eval.mjs` (`npm run eval`) scores runs against one;
+  `scripts/load-pagila.mjs` loads Pagila at the commit its key pins.
+  - **Why.** Of the 370 tests before this task, two meet the model; the
+    others need none or replace it with `test/canned.ts`, claims written by
+    someone who knew the seeded problems, so they test everything after the
+    model and nothing of it. The two live tests check
+    words, recall only. No release could say how much of what it stated was
+    true, or what it missed, as a number the next could be compared by.
+  - **Keys are proven, not believed.** Every problem, fact, trap and premise
+    carries a query written without dbtruth's code, returning one boolean,
+    and the scorer runs them all before it scores; one that fails stops it.
+    The tests run them on every Postgres CI runs, and check that the tool,
+    given the key's own claims, measures every problem and fact at the key's
+    status and states every trap (a trap the data rejects would test
+    nothing). The fixture, clean and polymorph keys are `complete`: any
+    finding they do not list is false. Pagila's is not: it lists one
+    problem, 22 facts (the 18 declared keys, `payment`'s three keys that only
+    its partitions declare, and `film.original_language_id`, which measures
+    `empty`: all 1,000 rows are NULL) and two traps, where store and staff
+    ids are both 1 and 2.
+  - **What writing the keys measured about the tool**, each left as found:
+    - `missing_key` on a view (`shipped_orders`) or a materialized view
+      (`order_totals`) is measured `confirmed`: a finding, exit 2, for a
+      relation that cannot have a key. The fixture key scores it false.
+    - The schema fingerprint is not the same on every major version: from
+      Postgres 16 `pg_get_viewdef` leaves the table off a single-table view's
+      columns. A key lists one fingerprint per version it was proven on, and
+      `check` after a major upgrade says the schema changed when it did not.
+    - Weak evidence does not tell a trap from a fact on Pagila: the true
+      `payment.staff_id -> staff.staff_id` fits 11 other columns, as the trap
+      `-> store.store_id` does. A false `broken` carries no hedge at all.
+    - The fixture's `events` is dead by the calendar since 2026-01-26 (its
+      last date is 2025-10-28): a `dead_table` claim on it measures
+      differently by the date of the run, so the key leaves it neutral.
+  - **Pagila, pinned.** Commit `fc7a867` of `xzilla/pagila`, both files
+    checked against their sha256, loaded into a new database. The dump needs
+    Postgres 17 for three objects none of which a run reads (left out before
+    17), and 18 for a virtual generated column (`STORED` before 18). It
+    assigns its objects to a role `postgres`; where there is none the loader
+    creates it without login and not a superuser, so the login event trigger
+    `welcome_message`, which an event trigger's owner must be a superuser to
+    hold, stays with whoever loads it. On Postgres 17 and later that trigger
+    prints a notice on every connection to the database.
+  - **Deliberately not done.** No threshold: a gate needs a baseline, and
+    the baseline needs runs with a model, which this environment has no key
+    for; no number of the model's accuracy is claimed until then. The prose
+    of `context/README.md` and `ENTITIES.md`, where the audits found the
+    false statements, is not scored: the scorer reads verdicts only. The
+    live tests are unchanged. Every key but Pagila's is of a database the
+    prompts were written against, and Pagila's lists one problem, so a
+    finding it does not name is unjudged, not false. The scorer refuses a
+    snapshot of another database, schema or major version, but cannot prove
+    a run was of the very rows the proofs read: score a run where it was
+    taken, soon after.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

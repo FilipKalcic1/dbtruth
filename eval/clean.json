@@ -1,0 +1,89 @@
+{
+  "key": 1,
+  "database": "clean",
+  "source": "test/fixtures/clean.sql, loaded by docker-compose.yml",
+  "fingerprints": [
+    {
+      "fingerprint": "sha256:acb49c1fd13ef67e1259f2296fa213b4abd29ab2ec33f43ce7fd04f1fc4619f3",
+      "takenOn": "Postgres 12, 14, 16 and 18"
+    }
+  ],
+  "complete": true,
+  "premises": [
+    {
+      "why": "These tables are dated from the moment the database was loaded. Past 90 days, the default staleAfterDays, the tool rightly calls them dead, and this key, which says the database has no problem, would count that as false: load the databases again.",
+      "proof": "SELECT (SELECT max(created_at) FROM users) > now() - interval '90 days' AND (SELECT max(published_at) FROM posts) > now() - interval '90 days' AND (SELECT max(created_at) FROM comments) > now() - interval '90 days' AND (SELECT max(changed_at) FROM user_roles_history) > now() - interval '90 days' AS holds"
+    }
+  ],
+  "problems": [],
+  "facts": [
+    {
+      "claim": "relationship:comments.author_id->users.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null comments.author_id is a users.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'comments'::regclass AND k.confrelid = 'users'::regclass AND a.attname = 'author_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM comments t WHERE t.author_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users r WHERE r.id = t.author_id)) AS holds"
+    },
+    {
+      "claim": "relationship:comments.post_id->posts.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null comments.post_id is a posts.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'comments'::regclass AND k.confrelid = 'posts'::regclass AND a.attname = 'post_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM comments t WHERE t.post_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM posts r WHERE r.id = t.post_id)) AS holds"
+    },
+    {
+      "claim": "relationship:media.post_id->posts.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null media.post_id is a posts.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'media'::regclass AND k.confrelid = 'posts'::regclass AND a.attname = 'post_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM media t WHERE t.post_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM posts r WHERE r.id = t.post_id)) AS holds"
+    },
+    {
+      "claim": "relationship:post_tags.post_id->posts.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null post_tags.post_id is a posts.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'post_tags'::regclass AND k.confrelid = 'posts'::regclass AND a.attname = 'post_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM post_tags t WHERE t.post_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM posts r WHERE r.id = t.post_id)) AS holds"
+    },
+    {
+      "claim": "relationship:post_tags.tag_id->tags.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null post_tags.tag_id is a tags.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'post_tags'::regclass AND k.confrelid = 'tags'::regclass AND a.attname = 'tag_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM post_tags t WHERE t.tag_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tags r WHERE r.id = t.tag_id)) AS holds"
+    },
+    {
+      "claim": "relationship:posts.author_id->users.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null posts.author_id is a users.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'posts'::regclass AND k.confrelid = 'users'::regclass AND a.attname = 'author_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM posts t WHERE t.author_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users r WHERE r.id = t.author_id)) AS holds"
+    },
+    {
+      "claim": "relationship:posts.category_id->categories.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null posts.category_id is a categories.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'posts'::regclass AND k.confrelid = 'categories'::regclass AND a.attname = 'category_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM posts t WHERE t.category_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM categories r WHERE r.id = t.category_id)) AS holds"
+    },
+    {
+      "claim": "relationship:settings.user_id->users.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null settings.user_id is a users.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'settings'::regclass AND k.confrelid = 'users'::regclass AND a.attname = 'user_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM settings t WHERE t.user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users r WHERE r.id = t.user_id)) AS holds"
+    },
+    {
+      "claim": "relationship:user_roles_history.role_id->roles.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null user_roles_history.role_id is a roles.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'user_roles_history'::regclass AND k.confrelid = 'roles'::regclass AND a.attname = 'role_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM user_roles_history t WHERE t.role_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM roles r WHERE r.id = t.role_id)) AS holds"
+    },
+    {
+      "claim": "relationship:user_roles_history.user_id->users.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null user_roles_history.user_id is a users.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'user_roles_history'::regclass AND k.confrelid = 'users'::regclass AND a.attname = 'user_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM user_roles_history t WHERE t.user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users r WHERE r.id = t.user_id)) AS holds"
+    },
+    {
+      "claim": "relationship:users.role_id->roles.id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null users.role_id is a roles.id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'users'::regclass AND k.confrelid = 'roles'::regclass AND a.attname = 'role_id' AND ra.attname = 'id') AND NOT EXISTS (SELECT 1 FROM users t WHERE t.role_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM roles r WHERE r.id = t.role_id)) AS holds"
+    }
+  ],
+  "traps": [],
+  "neutral": []
+}

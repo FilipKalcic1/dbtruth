@@ -356,6 +356,7 @@ Overview:
 | T8.4 | What 0.4.3 left behind | P1 |
 | T8.5 | The fit to the model's input: sized once, least joined dropped first | P1 |
 | T8.6 | Distinct values counted without the database's collation | P1 |
+| T9.1 | Accuracy measured against answer keys | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1697,6 +1698,111 @@ extract.
 
 ---
 
+### Phase 9: accuracy measured, not asserted
+
+What the tool gets right has never been measured as a number a release can be
+compared by. Of the 370 tests, two meet the model; the others need none or
+replace it with `test/canned.ts`, the claims "a competent contextualize pass
+proposes for the fixture": an answer written by someone who knew the seeded
+problems. They test what happens
+after the model, well. The two live tests are the only ones that meet the
+model, CI never gives them a key, and they check words, not findings: "the
+table with no key" passes on `/audit_log/`, while `NOTES.md` records that
+prompt A has never claimed `audit_log`'s missing key in any fixture run; the
+0.4.0 output in the README names `audit_log` only for its polymorphic join.
+They check recall only. The manual audits in `NOTES.md` are real (804
+statements for 0.4.0, nine findings) but sporadic, on one outside database,
+and that database is fetched from Pagila's master, which has changed under
+them: the Pagila of `NOTES.md` had 55 partitions and a materialized view
+`rental_by_category`; today's has 8 partitions and `nicer_but_slower_film_list`.
+
+#### T9.1 Accuracy measured against answer keys (P0)
+
+**Why.** Section 5.5 calls anything false a blocker, and nothing can say what
+is false, or what was missed, without a list of what is true. This builds the
+instrument: answer keys that are themselves proven against their databases,
+and a scorer that reads what a run measured, not the prose written about it.
+It does not need a model to be built or tested; it needs one to produce the
+first numbers.
+
+**Build.**
+- `eval/<subject>.json`, one answer key for each of `fixture`, `clean`,
+  `polymorph` and Pagila. A key names its database and the schema
+  fingerprints it applies to, each with what it was taken on. It lists:
+  `problems`, the findings a run should reach (a broken relationship or a
+  confirmed suspicion, as `exitCode` counts them), each with the status;
+  `facts`, other true claims with the status they measure (every declared
+  foreign key, among them); `traps`, claims that are false although the
+  data would support them, so stating one is an error; `neutral`, claims the
+  key does not judge, each with why; and `premises`, what must hold for the
+  key to apply at all (the rows dated from the load are fresh). Every
+  problem, fact, trap and premise carries `why` and `proof`: a query written
+  without dbtruth's code that returns one row of one boolean column, `holds`.
+  A key marked `complete` lists every problem its database has: there, any
+  other finding is false.
+- `scripts/eval.mjs`, `npm run eval -- --key eval/fixture.json SNAPSHOT...`:
+  - First proves the key: every proof runs on the database (`--url`, else
+    `DATABASE_URL`) in a read-only transaction, and one that does not hold,
+    or returns anything but one boolean, stops the scoring, named.
+  - Refuses a snapshot of another database, whose fingerprint the key does
+    not list, or taken on another major version of Postgres than the server
+    the proofs run on, naming both: a changed subject is not comparable, and
+    a proof of one server says nothing of a run on another.
+  - Per snapshot: problems found and facts found, each of all, with what
+    was missed (not claimed, or measured with another status); every
+    verdict stated as fact (confirmed or broken) as correct, false or
+    unjudged, and precision over the judged; how many false were stated on
+    weak evidence; each item by its claim id. Over several snapshots, the
+    mean and the lowest of each rate, since a model's runs differ.
+  - A claim matches a key entry by its id, except that the two tables of a
+    duplicate pair match in either order.
+  - Exit 0 when scored, 1 when refused. No threshold: a gate needs a
+    baseline, and the baseline needs runs with a key.
+- `scripts/load-pagila.mjs`: Pagila at a pinned commit, both files checked
+  against their sha256, loaded into a new database (an existing one is
+  refused). Before Postgres 18 it adds `STORED` to the one generated column;
+  where the server has no role `postgres`, which the dump assigns owners to,
+  it creates one, without login and not a superuser. The failures the dump
+  is known to have on such a server are expected (and, where `postgres` is
+  not a superuser, the login event trigger left with the loading user), and
+  any other fails the load.
+
+**Tests.** `test/eval.test.ts`: every proof of the fixture, clean and
+polymorph keys holds; each key's fingerprint list holds the database's, on
+every Postgres CI runs; a run whose claims are the key's own measures every
+problem and fact at the key's status, and every trap as confirmed or broken
+(a trap the data rejects tests nothing); the scorer on hand-made snapshots
+(a miss, a wrong status, a stated trap, a trap rejected, an unlisted finding
+under a complete key and under an incomplete one, a neutral claim, a
+duplicate pair in either order, a reversed relationship, weak evidence, the
+mean and lowest over runs); the canned run on the fixture scored to numbers
+counted by hand; refusals, of another database, an unknown fingerprint, another major
+version of Postgres and a proof that no longer holds (on a copy of the
+fixture); a proof returning
+something other than one boolean refused; canary: no output carries a value.
+
+**Acceptance.**
+- A1 The scorer gives, per run and over runs, problems and facts found and
+  precision over what was stated as fact, with each miss, false and unjudged
+  claim named by id.
+- A2 Every entry of the fixture, clean and polymorph keys is proven on its
+  database by its own query, on every Postgres CI runs, and a proof that
+  does not hold stops the scoring.
+- A3 Each key agrees with the tool's measurement: every problem and fact at
+  its status, every trap stated.
+- A4 A snapshot of another database, of a schema the key does not list, or
+  from another major version of Postgres than the proofs ran on, is
+  refused, with both named.
+- A5 Pagila loads by script from a pinned commit on Postgres 16 and 18, and
+  its key's proofs hold on both (manual: the evidence in `PROGRESS.md`).
+
+**Docs.** README "Development"; NOTES entry, with what is not done: no gate
+on a model's numbers before a baseline, the prose of `context/README.md` and
+`ENTITIES.md` not scored (where the audits' false statements are), the live
+tests unchanged, no key for a database the prompts were not written against.
+
+---
+
 ## Appendix A: files this plan adds or changes
 
 | File | Task |
@@ -1723,6 +1829,7 @@ extract.
 | `README.md`, `NOTES.md`, `CHANGELOG.md` | every task |
 | `scripts/make-fixture-snapshot.mjs` | T4.1 |
 | repository `dbtruth-action` | T4.1, T6.2 |
+| `eval/*.json`, `scripts/eval.mjs`, `scripts/load-pagila.mjs`, `test/eval.test.ts` | T9.1 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 
