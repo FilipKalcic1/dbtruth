@@ -40,6 +40,10 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   the schema changed. Notes never fail a build; run `npx dbtruth` and
   commit `context/` to write the new one. A snapshot written on Postgres 16
   or later keeps its fingerprint.
+- A run whose connection the server ends while a statement runs, as a
+  restart or an administrator does, stops with the server's reason,
+  `database connection lost: terminating connection due to administrator
+  command`, where it said `Connection terminated unexpectedly`.
 
 ## 0.4.4 (2026-11-14)
 

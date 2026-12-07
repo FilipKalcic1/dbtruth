@@ -374,6 +374,32 @@ test("a connection the server closes while idle is reported by the next statemen
   }
 });
 
+test("a connection the server closes while a statement runs fails it with the server's reason, with or without a bind parameter, and lost() keeps it", { timeout: 60_000 }, async () => {
+  // Without a parameter the statement goes in one message with its transaction; with one, in a transaction of round trips.
+  for (const [sql, params] of [["SELECT pg_sleep(30)", []], ["SELECT pg_sleep($1::float8)", [30]]] as const) {
+    const db = await connect(FIXTURE_URL, config);
+    const other = await connect(FIXTURE_URL, config);
+    try {
+      const own = await db.query("SELECT pg_backend_pid() AS pid");
+      const pid = own.ok && own.rows[0]!.pid;
+      // Awaited from the start: the rejection comes while the loop below still looks for the statement.
+      const failed = assert.rejects(db.query(sql, [...params]), { message: "database connection lost: terminating connection due to administrator command" }, sql);
+      for (let waited = 0; ; waited += 20) {
+        const seen = await other.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = $1 AND state = 'active' AND query LIKE '%pg_sleep%'", [pid]);
+        if (seen.ok && seen.rows[0]!.n === 1) break;
+        assert.ok(waited < 5_000, `the statement ${sql} is seen running within 5 s`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await other.query("SELECT pg_terminate_backend($1)", [pid]);
+      await failed;
+      assert.equal(db.lost(), "terminating connection due to administrator command", sql);
+    } finally {
+      await db.close();
+      await other.close();
+    }
+  }
+});
+
 test("a connection failure rejects with a message that does not contain the password", async () => {
   await assert.rejects(
     connect("postgres://nobody:secret-password@localhost:1/none", config),

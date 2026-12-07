@@ -3469,6 +3469,41 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     which would need a list of functions per version and would equate
     `EXTRACT` with `date_part`, which differ. The snapshot's format is
     unchanged: the fingerprint is still a string over the same schema.
+- **T9.5: a session the server ends mid-statement is reported in the
+  server's words.** No `ROLLBACK` follows a statement the server answered by
+  ending the session, and `lost()` keeps the server's reason.
+  - **Why.** Integrating T9.3 and T9.4, a full acceptance run failed every
+    T3.1 check and the next failed the `verify` gate of every task, each on
+    T5.1's "a connection the server closes while the model answers stops the
+    run with database connection lost": expected `terminating connection due
+    to administrator command`, got `Connection terminated unexpectedly`. It
+    is the T5.1 failure T9.2 recorded without a cause: the same test, in
+    every one of those files. `pg_terminate_backend` returns before the
+    server has ended the session. Ended while the client idles, the
+    listener T5.1 added keeps the server's reason and the next statement
+    throws it. Ended while the next statement already runs, the server's
+    reason goes to that statement, and its `catch` sent `ROLLBACK` over the
+    connection the server had just closed; the rollback failed in the
+    driver's words, and those were thrown. Which of the two happens depends
+    on the load of the machine, so the test passed alone and failed in a
+    full run.
+  - **Reproduced** without timing: a statement running `pg_sleep(30)`,
+    ended by `pg_terminate_backend` from a second session once
+    `pg_stat_activity` shows it active, failed 5 of 5 runs with the driver's
+    words, without and with a bind parameter.
+  - **The fix.** `endedSession(e)`: the statement's error carries a SQLSTATE
+    of class `08` or `57`, not `57014`. Postgres ends the session with every
+    one of those, so no transaction is left to roll back, and none is sent,
+    in a statement's own transaction and in one with bind parameters alike.
+    The statement's error is thrown, and `lost()` takes its reason over the
+    driver's words for the socket closed after it, which the listener may
+    have heard first. Green on Postgres 12, 14, 16 and 18.
+  - **Deliberately not done.** The rollback's own failure is not caught:
+    rule 4.4 forbids catching an error and dropping it, and a rollback that
+    fails on a session the server did not end still says why. A driver
+    error, with no SQLSTATE, still gets its rollback: the connection may be
+    open, and its transaction with it. T5.1's test is unchanged: it was
+    right, and it now passes under load.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

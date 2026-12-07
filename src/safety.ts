@@ -269,7 +269,7 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
       results = await charged(() => client.query(`${begin};\n${sql}\n; ROLLBACK`));
     } catch (e) {
       // The server skips what follows a failed statement, the rollback with it, and the transaction stays open.
-      await client.query("ROLLBACK");
+      if (!endedSession(e)) await client.query("ROLLBACK");
       throw e;
     }
     return Array.isArray(results) ? results[STATEMENT_RESULT] : results;
@@ -294,7 +294,12 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
       result = await inTurn(() => inOwnTransaction(sql, params, budgeted));
     } catch (e) {
       const state = sqlState(e);
-      if (isConnectionLoss(state)) throw new Error(`database connection lost: ${errorMessage(e)}`);
+      if (isConnectionLoss(state)) {
+        // The server's reason, when it gave one, is truer than the driver's words for the socket it closed after it,
+        // which the listener may have heard first.
+        if (state !== undefined) lost = errorMessage(e);
+        throw new Error(`database connection lost: ${errorMessage(e)}`);
+      }
       if (state === QUERY_CANCELED) return { ok: false, reason: "timeout", message: errorMessage(e), sqlState: state };
       // The server's words for a value that does not fit its type, or that a function raised an error on, quote it.
       const quotesData = state?.startsWith(DATA_EXCEPTION_CLASS) || state?.startsWith(PLPGSQL_ERROR_CLASS);
@@ -340,7 +345,7 @@ async function inTransaction<T>(client: pg.Client, begin: string, work: () => Pr
     await client.query(begin);
     result = await work();
   } catch (e) {
-    await client.query("ROLLBACK");
+    if (!endedSession(e)) await client.query("ROLLBACK");
     throw e;
   }
   await client.query("ROLLBACK");
@@ -398,6 +403,17 @@ function connectFailure(e: unknown, timeoutSeconds: number): string {
   }
   if (code) return `could not connect to the database (${code})`;
   return "could not connect to the database";
+}
+
+/**
+ * The server answered the statement by ending the session: a class 08 connection exception or a class 57 shutdown,
+ * not a cancelled statement. No transaction is left to roll back, and a rollback sent anyway fails on the closed
+ * connection in the driver's words, which would be thrown in place of the server's. A driver error, with no SQLSTATE,
+ * is not taken for one: the connection may still be open, its transaction with it.
+ */
+function endedSession(e: unknown): boolean {
+  const state = sqlState(e);
+  return state !== undefined && isConnectionLoss(state);
 }
 
 /** A client-side failure (no SQLSTATE), a class 08 connection exception, or a class 57 shutdown. */

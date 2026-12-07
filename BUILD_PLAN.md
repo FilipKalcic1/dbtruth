@@ -360,6 +360,7 @@ Overview:
 | T9.2 | The README is the short version; the rest is in docs/ | P1 |
 | T9.3 | No key missing where none can be: a view or a materialized view | P0 |
 | T9.4 | View definitions fingerprinted as Postgres 16 prints them | P1 |
+| T9.5 | A session the server ends mid-statement is reported in the server's words | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2016,6 +2017,57 @@ NOTES entry, with the two differences left and the rewrite under "Where
 string matching does appear"; CHANGELOG, with the fingerprints that change
 once.
 
+#### T9.5 A session the server ends mid-statement is reported in the server's words (P1)
+
+**Why.** Found integrating T9.3 and T9.4: the acceptance run failed on
+T5.1's "a connection the server closes while the model answers stops the
+run with database connection lost", which expects the server's reason,
+`terminating connection due to administrator command`, and got the driver's,
+`Connection terminated unexpectedly`. It is the unexplained failure of every
+T5.1 check recorded under T9.2, and it failed the gate of a second full run.
+The cause is not timing in the test but a rollback. `pg_terminate_backend`
+returns before the server has ended the session. When the server ends it
+while the client is idle, `connect()`'s listener keeps the server's reason
+and the next statement throws it, as T5.1 built. When the next statement is
+already running, the server's reason goes to that statement, and the
+statement's `catch` sends `ROLLBACK` over the connection the server has just
+closed. That `ROLLBACK` fails in the driver's words, and those words are the
+ones thrown. Any session the server ends while a statement runs does the
+same: a restart, an administrator, a database dropped with `FORCE`.
+
+**Build.**
+- A statement the server answered with a connection exception (SQLSTATE
+  class `08`) or an operator intervention (class `57`, but not `57014`, a
+  cancelled statement) has no transaction left to roll back: the server ended
+  the session with it. No `ROLLBACK` is sent after it, for a statement in a
+  transaction of its own and for one with bind parameters alike, and the
+  statement's own error is thrown. A rollback that fails is still thrown, as
+  before: no error is caught and dropped.
+- A session the server ended with its reason keeps that reason: `lost()`
+  gives the server's words, not the driver's for the closed socket.
+- A driver error with no SQLSTATE is handled as before.
+
+**Tests.**
+- `test/safety.test.ts`: on the fixture, a statement running `pg_sleep` is
+  ended by `pg_terminate_backend` from a second session, without and with a
+  bind parameter: each rejects with `database connection lost: terminating
+  connection due to administrator command`, and `lost()` gives the same
+  words. Run on Postgres 12, 14, 16 and 18.
+- `test/integration.test.ts`'s T5.1 test is unchanged.
+- Sabotage: the rollback sent after a session the server ended; `lost()` left
+  as the driver set it.
+
+**Acceptance.**
+- A1 A session the server ends while a statement runs fails that statement
+  with `database connection lost:` and the server's reason, with or without
+  a bind parameter.
+- A2 `lost()` then gives the server's reason.
+- A3 The full suite as a non-root user passes three times in a row, the T5.1
+  test included (manual: the three runs in `PROGRESS.md`).
+
+**Docs.** `docs/setup.md`, the troubleshooting row of `database connection
+lost`: the reason is the server's when it gave one. NOTES entry; CHANGELOG.
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -2047,6 +2099,7 @@ once.
 | `eval/*.json`, `scripts/eval.mjs`, `scripts/load-pagila.mjs`, `test/eval.test.ts` | T9.1 |
 | `README.md`, `docs/*.md`, `CONTRIBUTING.md`, `test/readme.test.ts` | T9.2 |
 | `src/snapshot.ts` (`printedSince16`), `test/fixtures/viewdefs.json`, `test/viewdefs.ts`, `eval/fixture.json`, `eval/pagila.json` | T9.4 |
+| `src/safety.ts` (no rollback after a session the server ended) | T9.5 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 

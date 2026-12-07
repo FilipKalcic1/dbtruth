@@ -6945,3 +6945,62 @@ of each lost point, in the format of section 4.7 of the plan.
 - Not done, and why, in `NOTES.md`: no version named in `check`'s note; no
   rewrite of the SQL-standard syntax between 12 and 14 (a different stored
   view, and `EXTRACT` a different function); the snapshot format unchanged.
+
+
+## Merging T9.3 and T9.4
+- Two sessions the user started built them on their own branches,
+  `claude/gallant-keller-lyo594` and `claude/compassionate-thompson-mmgix8`,
+  each from 82dd48d and each under the name T9.2, which `bc35de5` had taken
+  for the README split. Merged into this branch, as the user asked, and
+  renamed T9.3 and T9.4 everywhere: BUILD_PLAN (overview, entries, Appendix
+  A), NOTES, CHANGELOG, PROGRESS, `acceptance/checks.json`,
+  `acceptance/manual.json`. Their branches are left as they were.
+- Conflicts: every file that keeps a log. Each took both sides, the
+  branch's renamed. Their README sentences went to the pages T9.2 moved
+  their sections to: T9.3's to `docs/how-it-works.md`, T9.4's to
+  `docs/check-and-ci.md`, and their docs checks with them. The merge had
+  folded T9.3's structure check into another task's; it is back under T9.3.
+- After both merges, on Postgres 12, 14, 16 and 18: `test/eval.test.ts`,
+  `test/snapshot.test.ts` and `test/verify.test.ts` green on each.
+  `npm run verify` as the user ubuntu: 397 tests, 395 pass, 2 skipped (the
+  live tests), 0 fail.
+- The first full acceptance run: every task 100 but T3.1, 31/100, every
+  check exit 1. The second: every task 40, the verify gate failed. Both on
+  one test, T5.1's "a connection the server closes while the model answers
+  stops the run with database connection lost", which T9.2's rescore had
+  also failed in every T5.1 file. Neither merge touched it: the cause is a
+  defect older than both, fixed as T9.5 below.
+
+## T9.5 A session the server ends mid-statement is reported in the server's words
+### Iteration 1: 100/100
+- Cause, from the failing output (`src/safety.ts:297`, the error thrown
+  from the statement's `catch`): `pg_terminate_backend` returns before the
+  server ends the session. Ended while the client idles, `connect()`'s
+  listener keeps the server's reason and the next statement throws it.
+  Ended while that statement already runs, the reason goes to the
+  statement, and its `catch` sent `ROLLBACK` over the connection the server
+  had closed; the rollback failed with `Connection terminated unexpectedly`,
+  and that was thrown. Under the load of a full run the second happens.
+- Tests first: `test/safety.test.ts`, a statement running `pg_sleep(30)`
+  ended by `pg_terminate_backend` from a second session once
+  `pg_stat_activity` shows it active, without and with a bind parameter.
+  Red 5 runs of 5: `database connection lost: Connection terminated
+  unexpectedly` where the server's reason was expected. My first version
+  awaited the statement after the loop that waits for it to show, and the
+  rejection came first: an unhandled rejection, though the message was
+  right. It now awaits from the start.
+- Built: `endedSession(e)` in `src/safety.ts`, a SQLSTATE of class `08` or
+  `57` and not `57014`; no `ROLLBACK` after one, in a statement's own
+  transaction and in `inTransaction`; `run()` sets `lost` to the server's
+  reason when it gave one. No error is caught and dropped.
+- Green on Postgres 12, 14, 16 and 18 (`DATABASE_URL` at each). Run as root,
+  the one failure on each is the unreadable `.env` test, which root reads.
+- Sabotage, two, each restored from a copy: see `acceptance/manual.json`.
+- Docs: `docs/setup.md`'s row for `database connection lost`, NOTES,
+  CHANGELOG.
+- Gates as the user ubuntu: `npm run verify` three times in a row, each 398
+  tests, 396 pass, 2 skipped (live), 0 fail (A3). `npm run acceptance`:
+  every task built 100, T9.3, T9.4 and T9.5 included; T6.2, T8.2 and T8.3 0
+  with no checks (not built); overall 90 over 31 tasks.
+- Commit: T9.5: A session the server ends mid-statement is reported in the
+  server's words (score 100)
