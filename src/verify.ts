@@ -17,7 +17,7 @@
 
 import type { Config } from "./config.js";
 import { DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult } from "./safety.js";
-import { declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type Relationship, type Suspicion, type Table } from "./schemas.js";
+import { declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type RelationKind, type Relationship, type Suspicion, type Table } from "./schemas.js";
 
 const SECONDS_PER_DAY = 86_400;
 
@@ -300,13 +300,23 @@ SELECT (SELECT count(*) FROM a) AS total,
   return { claimId, kind, query: `${query};\n${back.query}`, numbers: { ...numbers, overlap: matched / total, totalReverse, matchedReverse, overlapReverse } };
 }
 
-/** From the schema: is there a primary key? */
+/**
+ * From the schema: is there a primary key? Of a view or a materialized view, which Postgres refuses one, whether it can
+ * have one, and it cannot: answered by the catalog, even of a materialized view never refreshed, which cannot be read.
+ */
 function measureMissingKey(extract: Extract, claimId: string, s: Suspicion): Measurement {
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
+  if (table.kind !== "table") {
+    const query = `-- from the schema: pg_class.relkind is '${KEYLESS_RELKIND[table.kind]}' for ${table.name}, a ${table.kind}, which cannot have a primary key`;
+    return { claimId, kind, query, numbers: { canHavePrimaryKey: 0 } };
+  }
   return { claimId, kind, query: `-- from the schema: pg_constraint with contype = 'p' on ${table.name}`, numbers: { hasPrimaryKey: table.primaryKey ? 1 : 0 } };
 }
+
+/** The pg_class.relkind of each kind of relation that cannot have a primary key; a table, partitioned or not, can. */
+const KEYLESS_RELKIND: Record<Exclude<RelationKind, "table">, string> = { view: "v", "materialized view": "m" };
 
 // ---------- helpers ----------
 

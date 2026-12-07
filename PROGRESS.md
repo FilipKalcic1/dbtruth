@@ -6762,3 +6762,71 @@ of each lost point, in the format of section 4.7 of the plan.
   pattern loosened; (6) six sabotages red; (7) verify green, every task as
   it was; (8) NOTES and CHANGELOG say it; (9) the pages read on GitHub as
   pages. 8 of 9 until the branch is seen on GitHub.
+## T9.3 No key missing where none can be: a view or a materialized view
+### Iteration 1: 100/100
+- Asked for by the maintainer after T9.1's keys measured it: a
+  `missing_key` suspicion on a view or a materialized view is measured
+  `confirmed`. Written into `BUILD_PLAN.md` as Phase 9, T9.3, P0 (anything
+  false is a blocker, section 5.5). Built on T9.1's branch
+  (`claude/admiring-euler-0vepku`, 82dd48d), not on `main`: the answer keys,
+  `npm run eval` and the NOTES entry the task starts from exist only there.
+- Environment: no Docker daemon in this sandbox, so the fixtures were loaded
+  into a local Postgres 16.15 on port 54329 with `ssl = off`, as the image
+  has it, in the order `docker-compose.yml` mounts them. The suite and the
+  score were run as a non-root user (uid 1000, given write access to the
+  checkout), with the proxy's CA bundle copied where it can read it and
+  `pgbouncer` installed, as for T9.1. Before any change, `npm run verify`:
+  as root 383 tests, 375 pass, 4 fail (each writes a `.env` root can still
+  read), 4 skipped; as the non-root user 383, 381 pass, 2 skipped (live),
+  0 fail.
+- Reproduced: a run on the fixture whose claims are only `missing_key` of
+  `shipped_orders` and of `order_totals` measured both `confirmed`,
+  `{ hasPrimaryKey: 0 }`, and exited 2. On a copy of `fixture_template`
+  (dropped after), Postgres refuses a primary key on either: "ALTER action
+  ADD CONSTRAINT cannot be performed on relation". `npm run eval` on the
+  canned run with both claims added: stated as fact 9, precision 77.8%,
+  7 correct, 2 false, both of these.
+- Decided `rejected`, not `unverifiable`: the catalog measures the claim and
+  disproves it, and `unverifiable` would keep it in the relation's file, in
+  prompt B's open questions and in `check` as "not measured" for good.
+  NOTES.md, T9.3, says it in full.
+- Tests first, five, red against the unchanged code for the reason the task
+  gives: in `test/verify.test.ts` the view and two materialized views
+  measured `hasPrimaryKey 0` where `canHavePrimaryKey 0` was expected, and
+  the view named before a table likewise (its three table cases already
+  held, as they must); in `test/verdict.test.ts` `canHavePrimaryKey 0`
+  decided `unverifiable`; the fixture run in `test/integration.test.ts` and
+  the eval run in `test/eval.test.ts` read `confirmed` for both.
+- Built: `measureMissingKey` measures a view or a materialized view as
+  `{ canHavePrimaryKey: 0 }` from the extract's kind, its query naming the
+  relkind (`'v'`, `'m'`); `decide` rejects it. No statement runs, so a
+  materialized view never refreshed is answered too.
+- After: the reproduction measures both `rejected` and exits 0; the eval run
+  states 7 as fact, precision 100.0%, 0 false.
+- `npm run verify` as the non-root user exits 0: 388 tests, 386 pass, 2
+  skipped (live), 0 fail; the package smoke test passes.
+  `npm run acceptance -- --task T9.3`: `T9.3: 100/100`, all 15 lines PASS.
+- Sabotage, four, each red and restored byte for byte (`cmp`):
+  - `src/verify.ts`, the kind test removed (`if (false)`): 4 of the 7 tests
+    the pattern selects red, among them "a missing key of a view or a
+    materialized view ... nothing runs" ("not hasPrimaryKey 0, which reads
+    as a key that is missing: none can be there"), the fixture run and the
+    eval run (`confirmed` where `rejected`).
+  - `src/verify.ts`, the relkind letters swapped: 2 red, the unit test and
+    the fixture run, whose queries named `'m'` for `shipped_orders` and
+    `'v'` for `order_totals`.
+  - `src/verify.ts`, the kind test inverted, so a table is measured as one
+    that cannot have a key: 5 red, among them T9.1's "each key agrees with
+    the tool's measurement ..." ("fixture: suspicion:missing_key:audit_log",
+    `rejected` where `confirmed`) and "a missing key of a table ..." ("a
+    table with no key is the finding it was").
+  - `src/verdict.ts`, the rejection removed: 5 red, among them "missing_key:
+    a relation that cannot have a primary key is missing none ..."
+    ("measured from the catalog, and disproved: not unverifiable", got
+    `unverifiable`).
+- `npm run acceptance`, every task, as the non-root user: every task built
+  scores 100, T9.3 among them; T6.2, T8.2 and T8.3 score 0 with no checks
+  (T8.2 is built on another branch, not merged); overall 89 over 28 tasks,
+  up from 88 over 27.
+- Commit: `T9.3: No key missing where none can be: a view or a materialized
+  view (score 100)`.

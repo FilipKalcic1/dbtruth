@@ -3266,6 +3266,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     - `missing_key` on a view (`shipped_orders`) or a materialized view
       (`order_totals`) is measured `confirmed`: a finding, exit 2, for a
       relation that cannot have a key. The fixture key scores it false.
+      Fixed by T9.3: rejected, from the catalog.
     - The schema fingerprint is not the same on every major version: from
       Postgres 16 `pg_get_viewdef` leaves the table off a single-table view's
       columns. A key lists one fingerprint per version it was proven on, and
@@ -3354,6 +3355,51 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     elsewhere to a section of the README, such as the Action's, are not
     redirected; GitHub has no redirect for an anchor. The pages are not in
     the npm package, which ships the README alone.
+- **T9.3: no key is missing where none can be.** A `missing_key` suspicion
+  on a view or a materialized view is measured from the catalog as
+  `canHavePrimaryKey 0`, its query naming the relation's `relkind`, and
+  rejected. It was measured `hasPrimaryKey 0` and confirmed. A table,
+  partitioned or not, is measured as before.
+  - **Why.** The first finding of T9.1's keys. `measureMissingKey` read only
+    whether the relation had a primary key, and a view or a materialized
+    view never has one, because Postgres refuses it: on a copy of the
+    fixture, `ALTER TABLE shipped_orders ADD PRIMARY KEY (id)` fails with
+    "ALTER action ADD CONSTRAINT cannot be performed on relation", and so
+    does the same on `order_totals`. A model that proposed the suspicion of
+    either got a finding, and exit 2, for a key that cannot exist. Scored
+    against `eval/fixture.json`, which lists every problem, the canned run
+    with both claims added stated 9 as fact, 2 of them false (precision
+    77.8%); now 7, none false (100.0%). The run with only the two claims
+    exited 2 and now exits 0.
+  - **Rejected, not unverifiable.** Prompt A defines the kind as "a table
+    with no primary key". The catalog shows the relation is not a table
+    (`pg_class.relkind` `v` or `m`) and cannot be given a key, so the
+    measurement was taken, from what the extract read of the catalog and
+    with no statement of its own, and it disproves the claim. That is what
+    `rejected` says, as two views with different definitions are rejected
+    as duplicates from the catalog. `unverifiable` says a measurement could not
+    be taken (a timeout, the budget, an unknown name, no way to measure),
+    and it would keep the claim in front of every reader: a relation's file
+    prints a suspicion that is not rejected as "(inferred, not measured:
+    ...)", prompt B lists the unverifiable suspicions among the README's
+    open questions for a human, and `check` would report the claim "not
+    measured" on every run, though no answer anyone gives could change it.
+    A rejected suspicion is left out of the relation's file and of prompt
+    B's files. The number is `canHavePrimaryKey`, not `hasPrimaryKey 0`
+    beside a rejection, which would read as a key missing and not found
+    missing.
+  - **What `check` says of a snapshot from before.** A claim confirmed then
+    and rejected now reads as improved on the first check after the
+    upgrade. That fails only `--fail-on change`; the next full run writes
+    the new verdict into the snapshot.
+  - **Deliberately not done.** Prompt A is unchanged: the code measures,
+    and a change to a prompt can be judged only by runs with a model, which
+    this environment has no key for. Whether a view's rows are unique on
+    some columns is not measured: the claim is of a key, and a key of the
+    rows a view reads is a claim about the tables it reads. The other
+    suspicions of a view are as they were: a dead view, a duplicate and
+    inconsistent values are measured on its rows or its definition. The
+    answer keys are unchanged; they already scored the claim false.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

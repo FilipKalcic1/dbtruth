@@ -538,6 +538,32 @@ test("two views are one relation when the catalog gives them the same definition
   );
 });
 
+test("a missing key claimed of the fixture's view and materialized view is rejected from the catalog: a run that claims only those finds nothing and exits 0", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-it-"));
+  const out: string[] = [];
+  const suspicions = ["shipped_orders", "order_totals"].map((name) => ({ kind: "missing_key" as const, tables: [name], detail: "no primary key" }));
+  const model = fakeModel({ ...cannedClaims, relationships: [], suspicions });
+  const started = performance.now();
+  const code = await run({ url: FIXTURE_URL, samples: true, reveal: [], json: true, flags: {}, cwd, env: {}, out: (l) => out.push(l), err: () => {} }, { transport: model.transport });
+  const { verdicts } = JSON.parse(out.join("\n")) as Verified;
+  assert.deepEqual(
+    suspicions.map((s) => verdicts[suspicionId(s)]),
+    [
+      { status: "rejected", measurement: { query: "-- from the schema: pg_class.relkind is 'v' for shipped_orders, a view, which cannot have a primary key", numbers: { canHavePrimaryKey: 0 } } },
+      { status: "rejected", measurement: { query: "-- from the schema: pg_class.relkind is 'm' for order_totals, a materialized view, which cannot have a primary key", numbers: { canHavePrimaryKey: 0 } } },
+    ],
+    "Postgres refuses a primary key on either, so neither is missing one; order_totals was never refreshed, and the catalog answers all the same",
+  );
+  assert.equal(code, 0, "no finding: the run exits 0, where a key that cannot exist made it exit 2");
+  const tableFile = (name: string) => readFileSync(join(cwd, "context", "tables", `${name}.md`), "utf8");
+  assert.deepEqual(
+    ["shipped_orders", "order_totals"].map((name) => tableFile(name).includes("missing_key")),
+    [false, false],
+    "a rejected suspicion appears in neither relation's file",
+  );
+  assert.ok(performance.now() - started < 60_000);
+});
+
 const liveKey = process.env.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_AUTH_TOKEN;
 
 test("live: every seeded problem appears in context/README.md", { skip: !liveKey && "set ANTHROPIC_API_KEY to run the live test" }, async () => {

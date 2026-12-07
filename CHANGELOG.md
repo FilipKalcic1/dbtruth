@@ -21,6 +21,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   check and CI; what it sends; how it works) and to `CONTRIBUTING.md`, and
   the README links each. A link to a section of the README, such as
   `#troubleshooting`, now finds it on its page.
+- A missing primary key is no longer reported of a view or a materialized
+  view, which Postgres refuses a key on: the suspicion is rejected from the
+  catalog, where it was confirmed and made the run exit 2. A table,
+  partitioned or not, is measured as before. A snapshot that holds such a
+  claim confirmed reads it as improved on its next `check`.
 
 ## 0.4.4 (2026-11-14)
 

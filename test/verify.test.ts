@@ -241,6 +241,60 @@ test("a suspicion that names more than one table says which one its numbers are 
   assert.deepEqual([drafts?.skipped, drafts?.over], ["no non-null rows to test", "drafts"], "an empty sample still has numbers, total 0 of drafts' rows, and they say whose");
 });
 
+test("a missing key of a view or a materialized view, refreshed or never, is rejected from the catalog: neither can have a primary key, and nothing runs", async () => {
+  const db = fakeDb();
+  const relations = extractOf(
+    table("shipped_orders", -1, { kind: "view", primaryKey: null }),
+    table("order_totals", 0, { kind: "materialized view", populated: false, primaryKey: null }),
+    table("monthly_totals", 12, { kind: "materialized view", populated: true, primaryKey: null }),
+  );
+  const suspicions: Claims["suspicions"] = ["shipped_orders", "order_totals", "monthly_totals"].map((name) => ({ kind: "missing_key", tables: [name], detail: "no primary key" }));
+  const measurements = await verify(db, config, relations, claims({ suspicions }), noKeys);
+  assert.deepEqual(db.queries, [], "the catalog answers, even of a materialized view no one can read");
+  assert.deepEqual(
+    measurements.map((m) => m.numbers),
+    [{ canHavePrimaryKey: 0 }, { canHavePrimaryKey: 0 }, { canHavePrimaryKey: 0 }],
+    "not hasPrimaryKey 0, which reads as a key that is missing: none can be there",
+  );
+  assert.deepEqual(measurements.map((m) => m.query), [
+    "-- from the schema: pg_class.relkind is 'v' for shipped_orders, a view, which cannot have a primary key",
+    "-- from the schema: pg_class.relkind is 'm' for order_totals, a materialized view, which cannot have a primary key",
+    "-- from the schema: pg_class.relkind is 'm' for monthly_totals, a materialized view, which cannot have a primary key",
+  ]);
+  assert.deepEqual(
+    measurements.map((m) => [m.skipped, m.empty]),
+    [[undefined, undefined], [undefined, undefined], [undefined, undefined]],
+    "measured, not skipped, and not empty: whether it can be read or not, the relation is what the catalog says",
+  );
+  assert.deepEqual(measurements.map((m) => decide(m, config).status), ["rejected", "rejected", "rejected"], "a finding, and exit 2, for a key that cannot exist would be false");
+});
+
+test("a missing key of a table, partitioned or not, is measured by its primary key as before, and one that names a view first is measured over the view", async () => {
+  const relations = extractOf(
+    table("audit_log", 300, { primaryKey: null }),
+    table("events", 1000, { primaryKey: null, partitions: { count: 3, withLocalForeignKeys: 0 } }),
+    table("orders", 500),
+    table("shipped_orders", -1, { kind: "view", primaryKey: null }),
+  );
+  const suspicions: Claims["suspicions"] = [
+    { kind: "missing_key", tables: ["audit_log"], detail: "no primary key" },
+    { kind: "missing_key", tables: ["events"], detail: "no primary key" },
+    { kind: "missing_key", tables: ["orders"], detail: "no primary key" },
+    { kind: "missing_key", tables: ["shipped_orders", "orders"], detail: "no keys" },
+  ];
+  const db = fakeDb();
+  const [noKey, partitioned, keyed, viewFirst] = await verify(db, config, relations, claims({ suspicions }), noKeys);
+  assert.deepEqual(db.queries, []);
+  assert.deepEqual([noKey?.numbers, decide(noKey!, config).status], [{ hasPrimaryKey: 0 }, "confirmed"], "a table with no key is the finding it was");
+  assert.deepEqual([partitioned?.numbers, decide(partitioned!, config).status], [{ hasPrimaryKey: 0 }, "confirmed"], "a partitioned table can have a key, so it is measured as a table");
+  assert.deepEqual([keyed?.numbers, decide(keyed!, config).status], [{ hasPrimaryKey: 1 }, "rejected"]);
+  assert.deepEqual(
+    [viewFirst?.numbers, viewFirst?.over, decide(viewFirst!, config).status],
+    [{ canHavePrimaryKey: 0 }, "shipped_orders", "rejected"],
+    "over the first table it names, as every suspicion is, and it says which",
+  );
+});
+
 test("a reference that is null on every sampled row is empty, and says how many rows it looked at", async () => {
   const db = fakeDb(answer({ total: "0", nulls: "50", hits: "0" }));
   const [m] = await verify(db, config, extractOf(table("orders", 50), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
