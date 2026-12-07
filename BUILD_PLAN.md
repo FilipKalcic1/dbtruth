@@ -357,6 +357,7 @@ Overview:
 | T8.5 | The fit to the model's input: sized once, least joined dropped first | P1 |
 | T8.6 | Distinct values counted without the database's collation | P1 |
 | T9.1 | Accuracy measured against answer keys | P0 |
+| T9.2 | No key missing where none can be: a view or a materialized view | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1801,6 +1802,71 @@ on a model's numbers before a baseline, the prose of `context/README.md` and
 `ENTITIES.md` not scored (where the audits' false statements are), the live
 tests unchanged, no key for a database the prompts were not written against.
 
+#### T9.2 No key missing where none can be: a view or a materialized view (P0)
+
+**Why.** The first thing T9.1's keys measured about the tool. A
+`missing_key` suspicion on a view (`shipped_orders`) or a materialized view
+(`order_totals`) is measured `confirmed`: `measureMissingKey` reads only
+whether the relation has a primary key, and neither kind ever does, because
+Postgres refuses one ("ALTER action ADD CONSTRAINT cannot be performed on
+relation"). A confirmed suspicion is a finding, so the run exits 2
+(`exitCode`) for a key that cannot exist. `eval/fixture.json` is complete,
+so `npm run eval` scores each as false: the canned run with both claims
+added states 9 as fact, 2 of them false, precision 77.8%. Section 5.5 calls
+anything false a blocker. Prompt A defines the kind as "a table with no
+primary key", and nothing stops a model from proposing it of a view.
+
+**Build.**
+- `measureMissingKey` (`verify.ts`): a relation the extract calls a view or a
+  materialized view (`pg_class.relkind` `v` or `m`) is measured from the
+  catalog as `{ canHavePrimaryKey: 0 }`, its query the comment that names its
+  relkind and says why. No statement runs, whether or not a materialized
+  view was ever refreshed: the catalog answers of one no one can read. A
+  table, partitioned or not (`r`, `p`), is measured as before.
+- `decide` (`verdict.ts`): `canHavePrimaryKey: 0` is `rejected`. Rejected,
+  not `unverifiable`: the measurement was taken, and it disproves the
+  suspicion (the NOTES entry says why, and what each would print).
+- Unchanged: prompt A, the other kinds of suspicion on views, the answer
+  keys, `exitCode`.
+
+**Edge cases.** A materialized view never refreshed, which cannot be read; a
+populated one; a suspicion that names a view first and a table second
+(measured over the first, as every suspicion is, and saying so in `over`); a
+table with no key, still `confirmed`; a partitioned table, which can have a
+key, measured as a table; the relation's file under `context/tables/`, which
+leaves a rejected suspicion out.
+
+**Tests.** Unit, `test/verify.test.ts`: a view and two materialized views,
+never refreshed and refreshed, measured with no statement as
+`canHavePrimaryKey: 0`, the query naming each relkind; a table with no key
+and a partitioned table measured by `hasPrimaryKey` as before; a view named
+first and a table second, over the view. `test/verdict.test.ts`:
+`canHavePrimaryKey: 0` decides rejected. Database, `test/integration.test.ts`:
+on the fixture, a run that claims a missing key of `shipped_orders` and
+`order_totals` rejects both and exits 0, and neither relation's file carries
+the claim. `test/eval.test.ts`: the canned run with both claims added scores
+no false against `eval/fixture.json`. Sabotage: the kind test removed from
+`measureMissingKey`; the rejection removed from `decide`; the relkind letters
+swapped.
+
+**Acceptance.**
+- A1 A `missing_key` suspicion on a view or a materialized view, refreshed or
+  not, is rejected from the catalog with no statement run, its measurement
+  naming the relkind.
+- A2 A `missing_key` suspicion on a table, partitioned or not, is measured as
+  before: confirmed without a primary key, rejected with one.
+- A3 On the fixture, a run that claims a missing key of `shipped_orders` and
+  `order_totals` rejects both and exits 0, and neither relation's file
+  carries the claim.
+- A4 Scored against `eval/fixture.json`, the canned run with both claims
+  added states no false finding.
+
+**Docs.** README "How it works": which missing keys are measured. NOTES
+entry: why rejected and not unverifiable, what `check` reports on a snapshot
+from before (the move from confirmed to rejected reads as improved, which
+fails only `--fail-on change`), what is not done; the T9.1 finding marked
+fixed. CHANGELOG.
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -1814,8 +1880,8 @@ tests unchanged, no key for a database the prompts were not written against.
 | `src/cli.ts` (`--env-file`, `--version`, subcommands, summary line) | T1.1 to T1.4, T2.2, T3.1, T3.2, T5.1 |
 | `src/doctor.ts` | T1.3 |
 | `src/extract.ts` (`estimateRows`, partition catalog read, `extractRelations`) | T2.1, T3.2 |
-| `src/verify.ts` (conditional joins, weak evidence, orphan shape) | T2.2 to T2.4 |
-| `src/verdict.ts` (`assemble()` carries `estimateSource`; verdict rules unchanged) | T2.1 |
+| `src/verify.ts` (conditional joins, weak evidence, orphan shape; `missing_key` of a view) | T2.2 to T2.4, T9.2 |
+| `src/verdict.ts` (`assemble()` carries `estimateSource`; verdict rules unchanged until T9.2's `canHavePrimaryKey`) | T2.1, T9.2 |
 | `src/schemas.ts` (`estimateSource`, `when`, `SnapshotSchema`, `CheckReport`) | T2.1, T2.3, T3.1, T3.3 |
 | `src/config.ts` (new tunables, Appendix C) | T2.1, T2.2, T3.2, T5.1 |
 | `src/write.ts` (per-table wording, `snapshot.json` in `previousOutputs`) | T2.1 to T2.4, T3.1 |

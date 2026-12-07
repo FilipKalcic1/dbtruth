@@ -698,7 +698,9 @@ rows also in the other, measured both ways and confirmed when either share
 reaches `--duplicate-overlap`, the verdict naming in `over` the table the
 first share is of; of two views or materialized views, whether the catalog
 gives them the same definition), inconsistent values (case and whitespace
-collisions) and missing keys. A dead table's newest timestamp is taken over
+collisions) and missing keys (a table's primary key; a view or a
+materialized view cannot have one, so a missing key claimed of either is
+rejected). A dead table's newest timestamp is taken over
 every date and timestamp column, values up to now only, so a date still to
 come keeps no table alive; and a table confirmed dead by age alone, with rows
 in it, is unchanged, not shown unused: a reference table of countries or

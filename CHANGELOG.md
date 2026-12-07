@@ -15,6 +15,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   508 ms under an English ICU collation). More large tables fit a time
   budget. A column whose own collation is nondeterministic is counted as
   before.
+- A missing primary key is no longer reported of a view or a materialized
+  view, which Postgres refuses a key on: the suspicion is rejected from the
+  catalog, where it was confirmed and made the run exit 2. A table,
+  partitioned or not, is measured as before. A snapshot that holds such a
+  claim confirmed reads it as improved on its next `check`.
 
 ## 0.4.4 (2026-11-14)
 

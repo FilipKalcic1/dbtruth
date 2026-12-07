@@ -39,6 +39,8 @@ export function decide(m: Measurement, cfg: Config): Verdict {
       // Either way: a table that holds a copy of a smaller one is the smaller one's duplicate, whichever was named first.
       return verdict(Math.max(n.overlap, n.overlapReverse ?? 0) >= cfg.duplicateOverlap ? "confirmed" : "rejected");
     case "missing_key":
+      // A view or a materialized view cannot be given a primary key, so it is missing none: measured, and disproved.
+      if (n.canHavePrimaryKey === 0) return verdict("rejected");
       if (n.hasPrimaryKey === undefined) return verdict("unverifiable");
       return verdict(n.hasPrimaryKey === 0 ? "confirmed" : "rejected");
     default:

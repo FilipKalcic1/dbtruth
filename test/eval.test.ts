@@ -275,6 +275,22 @@ test("the canned run on the fixture scores as counted by hand, and no output car
   assert.doesNotMatch(json.stdout, CANARY);
 });
 
+test("a missing key claimed of the fixture's view and materialized view is no false finding under its complete key", { timeout: 60_000 }, async () => {
+  const { cannedClaims } = await import("./canned.js");
+  const views = ["shipped_orders", "order_totals"].map((name) => ({ kind: "missing_key", tables: [name], detail: "no primary key" }));
+  const { path, snapshot } = await runWith(FIXTURE_URL, { ...cannedClaims, suspicions: [...cannedClaims.suspicions, ...views] });
+  assert.deepEqual(
+    ["suspicion:missing_key:shipped_orders", "suspicion:missing_key:order_totals"].map((id) => snapshot.verdicts[id]?.status),
+    ["rejected", "rejected"],
+  );
+  const r = evalCli(["--key", join(KEYS, "fixture.json"), "--url", FIXTURE_URL, path]);
+  assert.equal(r.status, 0, r.stderr);
+  // The canned run's seven, all right, and neither claim of a view: a rejected suspicion is not stated as fact.
+  assert.match(r.stdout, /^ {2}stated as fact: 7, precision 100\.0%: 7 correct, 0 false, 0 unjudged$/m);
+  assert.doesNotMatch(r.stdout, /^ {4}false /m, "the fixture's key lists every problem, so any finding it does not name would be false");
+  assert.doesNotMatch(r.stdout + r.stderr, CANARY);
+});
+
 test("the command refuses another database's URL or snapshot, an unknown schema, a run from another Postgres and a missing URL, each with its reason", { timeout: 60_000 }, async () => {
   const { path } = await runWith(urlOf("clean"), claimsFrom(readKey(join(KEYS, "clean.json")).facts));
   const wrongUrl = evalCli(["--key", join(KEYS, "fixture.json"), "--url", urlOf("clean"), path]);
