@@ -508,6 +508,23 @@ test("the fingerprint changes when a column is added in a copy of fixture_templa
   assert.notEqual(await fingerprint(copy.url), original);
 });
 
+test("a view redefined in a copy of fixture_template, its columns unchanged, changes the fingerprint", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  const schema = async () => {
+    const db = await connect(copy.url, config);
+    try {
+      return schemaOf(await readCatalog(db));
+    } finally {
+      await db.close();
+    }
+  };
+  const before = await schema();
+  await copy.sql("CREATE OR REPLACE VIEW shipped_orders AS SELECT id, customer_id, total_cents, created_at FROM orders WHERE lower(btrim(status)) = 'pending'");
+  const after = await schema();
+  assert.deepEqual(after.relations, before.relations, "the same relations, columns and types");
+  assert.notEqual(after.fingerprint, before.fingerprint);
+});
+
 test("a relation whose name needs quoting is listed as the catalog names it", { timeout: 60_000 }, async (t) => {
   const copy = await copyOfFixture(t);
   await copy.sql('CREATE SCHEMA "odd schema"');

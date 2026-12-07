@@ -359,6 +359,7 @@ Overview:
 | T9.1 | Accuracy measured against answer keys | P0 |
 | T9.2 | The README is the short version; the rest is in docs/ | P1 |
 | T9.3 | No key missing where none can be: a view or a materialized view | P0 |
+| T9.4 | View definitions fingerprinted as Postgres 16 prints them | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1922,6 +1923,98 @@ entry: why rejected and not unverifiable, what `check` reports on a snapshot
 from before (the move from confirmed to rejected reads as improved, which
 fails only `--fail-on change`), what is not done; the T9.1 finding marked
 fixed. CHANGELOG.
+#### T9.4 View definitions fingerprinted as Postgres 16 prints them (P1)
+
+**Why.** T9.1 found it writing the keys. The fixture's schema fingerprint is
+`sha256:1048d047...` on Postgres 12 and 14 and `sha256:743c7029...` on 16 and
+18, so `eval/fixture.json` lists one per version, and `check` of a snapshot
+taken before a major upgrade notes "the schema changed since the snapshot"
+when nothing did. The fingerprint is taken over each view's and materialized
+view's definition as `pg_get_viewdef` prints it. Before Postgres 16 a view's
+stored query held two placeholder entries, for OLD and NEW, beside the
+relations it reads, and the printer qualified every column at its top level,
+even where it reads one relation (`SELECT orders.id ... FROM orders`); 16
+prints `SELECT id ... FROM orders`. Measured on 49 view shapes on 12.22,
+14.25, 16.16 and 18.7: 40 print differently on 14 and on 16, every one whose
+top level reads one relation (a table, a view, a subquery, a function, a
+VALUES list, a common table expression); joins, set operations and a view
+with no FROM print the same on all four. Of Pagila's 11 views, the 3 that
+read one relation differ. A view restored from a dump of 12 or 14 into 16,
+as `pg_upgrade` carries it over, prints as 16 prints its own but for an
+alias the dump keeps; 16 and 18 print every shape alike.
+
+The three ways out, measured on a copy of the fixture on 14 and on 16, then
+with `shipped_orders` redefined (`'shipped'` to `'pending'`, the same
+columns): definitions rewritten to the later form give one fingerprint on
+both versions, and another once the view is redefined; definitions left out
+give one fingerprint on both, and the same one for the redefined view, whose
+new meaning `check` would then never note; `check` naming the version change
+keeps two fingerprints, the keys' two entries, and a note on every check
+where the snapshot and the database are on different majors (a snapshot
+written against a developer's 16, checked in CI against 14), not once after
+an upgrade.
+
+**Build.**
+- `schemaOf` takes each definition as Postgres 16 and later print it. Where
+  the top level of a view reads one relation and is no set operation, that
+  relation's name, or its alias, is dropped before each column at the top
+  level: not inside a nested query, where every version qualifies; not
+  before a function, a type or a collation; never inside a literal or a
+  quoted name. A definition printed by 16 or later comes back as it is, so a
+  fingerprint taken there does not move.
+- What the model reads, and the size of the extract, stay as the server
+  prints them: only the fingerprint's copy is rewritten.
+- `check` is unchanged: after an upgrade its note is now right.
+- `eval/fixture.json` lists one fingerprint, taken on 12, 14, 16 and 18;
+  `eval/pagila.json`'s first is named for 12 and 14 too, where its proofs
+  hold.
+- Two differences stay, named in `NOTES.md`, and neither comes from an
+  upgrade: databases built apart from the same SQL on 12 and on 14 or later,
+  where 14 keeps the SQL-standard syntax of `TRIM`, `SUBSTRING`, `EXTRACT`
+  and others (and `EXTRACT` returns another type); and a table named `old`
+  or `new`, which a view made before 16 reads under the alias `old_1` or
+  `new_1`.
+
+**Tests.**
+- `test/fixtures/viewdefs.json`: what 12, 14, 16 and 18 printed for the 49
+  shapes and the fixture's two views, fresh and restored from 12 and from 14
+  into 16. `test/snapshot.test.ts`: every text 16 or 18 printed comes back
+  unchanged; every text printed before 16 becomes what 16 printed for the
+  view restored from it, and what 16 printed fresh but for the two
+  differences above, each named; the fixture's views as 14 prints them give
+  the fingerprint they give as 16 prints them, and a filter changed gives
+  another.
+- `test/check.test.ts`: a snapshot of a catalog as 14 prints its views,
+  checked against the same catalog as 16 prints them: no note.
+- `test/integration.test.ts`: on a copy of the fixture, `shipped_orders`
+  redefined with the same columns changes the fingerprint.
+- `test/eval.test.ts`: the fixture, clean and polymorph keys each list one
+  fingerprint, the database's own on whichever Postgres this is; CI runs it
+  on 12, 14, 16 and 18.
+- Sabotage: no rewriting; the definitions left out; qualifiers dropped
+  inside nested queries too; a set operation rewritten; a view of two
+  relations rewritten; literals not skipped.
+
+**Acceptance.**
+- A1 A definition printed before Postgres 16 gives the fingerprint the same
+  view gives on 16 and later: always after an upgrade, and, built apart, but
+  for the two differences named.
+- A2 A definition printed by Postgres 16 or later is not rewritten: a
+  snapshot taken there keeps its fingerprint.
+- A3 A view redefined with the same columns changes the fingerprint.
+- A4 `check` of a snapshot taken on Postgres 14 notes no schema change
+  against the same schema on 16.
+- A5 The fixture's key lists one fingerprint, the database's own on 12, 14,
+  16 and 18.
+- A6 Measured on Postgres 12, 14, 16 and 18: the fingerprints of the fixture
+  databases, of Pagila and of the corpus after an upgrade from 12 and 14,
+  and `check` across a major version (manual: the measurement in
+  `PROGRESS.md`).
+
+**Docs.** `docs/check-and-ci.md` (moved from the README by T9.2), "Keeping context true": the schema note after an upgrade.
+NOTES entry, with the two differences left and the rewrite under "Where
+string matching does appear"; CHANGELOG, with the fingerprints that change
+once.
 
 ---
 
@@ -1953,6 +2046,7 @@ fixed. CHANGELOG.
 | repository `dbtruth-action` | T4.1, T6.2 |
 | `eval/*.json`, `scripts/eval.mjs`, `scripts/load-pagila.mjs`, `test/eval.test.ts` | T9.1 |
 | `README.md`, `docs/*.md`, `CONTRIBUTING.md`, `test/readme.test.ts` | T9.2 |
+| `src/snapshot.ts` (`printedSince16`), `test/fixtures/viewdefs.json`, `test/viewdefs.ts`, `eval/fixture.json`, `eval/pagila.json` | T9.4 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 

@@ -26,6 +26,20 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   catalog, where it was confirmed and made the run exit 2. A table,
   partitioned or not, is measured as before. A snapshot that holds such a
   claim confirmed reads it as improved on its next `check`.
+- A schema has one fingerprint on every Postgres from 12 to 18, so `check`
+  no longer notes "the schema changed since the snapshot" after an upgrade
+  of Postgres, or between a snapshot written on one major version and the
+  same migrations run on another (but for two rare cases `NOTES.md` names),
+  when nothing changed. Before 16, Postgres prints a view or materialized
+  view that reads one relation with each column qualified (`SELECT orders.id
+  FROM orders`), and 16 does not; the fingerprint now takes each definition
+  as 16 and later print it. A view redefined with the same columns still
+  changes it.
+- Once, on Postgres 12 to 15: a snapshot of a database with such a view
+  gets a new fingerprint, so the first `check` with this version notes that
+  the schema changed. Notes never fail a build; run `npx dbtruth` and
+  commit `context/` to write the new one. A snapshot written on Postgres 16
+  or later keeps its fingerprint.
 
 ## 0.4.4 (2026-11-14)
 

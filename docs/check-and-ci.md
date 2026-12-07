@@ -42,8 +42,11 @@ under `--fail-on`, `2` when it fails, and `1` when it could not run: no
 snapshot, one it cannot read or that a newer dbtruth wrote, or no database. A
 snapshot of a database with another name, measured with settings that differ
 from this run's, or of a schema that has changed since, gets a `note` line;
-notes never fail. When anything other than unchanged or not measured is found,
-the last line is `run npx dbtruth and commit context/`.
+notes never fail. Views are compared as Postgres 16 and later print them, so an
+upgrade of Postgres is no change of schema, nor is a snapshot written on one
+major version and checked against the same migrations on another, but for two
+rare cases `NOTES.md` names under T9.4. When anything other than unchanged or
+not measured is found, the last line is `run npx dbtruth and commit context/`.
 
 `--json` prints the whole report on stdout: each claim's class, its status in
 the snapshot, and the verdict measured now with its query and numbers; the
