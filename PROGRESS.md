@@ -6662,3 +6662,59 @@ of each lost point, in the format of section 4.7 of the plan.
 - Next: set `ANTHROPIC_API_KEY` in the environment's settings, start a new
   session, and run section 5.5 there. Nothing in this iteration needs redoing
   except the database setup, which the new container will not inherit.
+
+## T9.1 Accuracy measured against answer keys
+### Iteration 1: 100/100
+- Asked for after the 0.5.0 acceptance above was blocked: to measure how
+  accurate the tool is against answers proven independently, not against
+  `test/canned.ts`. Written into `BUILD_PLAN.md` as Phase 9, T9.1, first.
+- Keys: `eval/fixture.json` (complete: 1 premise, 7 problems, 6 facts, 3
+  traps, 2 neutral), `clean.json` (complete: 1 premise, 11 declared keys as
+  facts), `polymorph.json` (complete: 4 problems, 1 fact, 2 traps),
+  `pagila.json` (not complete: 1 problem, 22 facts, 2 traps). Every proof run
+  by psql, outside dbtruth, on Postgres 12, 14, 16 and 18: 17, 12 and 7
+  proofs hold on each; Pagila's 25 on 16 and 18.
+- Tests first, `test/eval.test.ts`, red before `scripts/eval.mjs` existed.
+  Two mistakes of the test's own: the orphan it gives a customer was first
+  a shipped order, which would have broken two proofs at once, and it now
+  picks one that is not shipped; a `.catch` on the type lookup was taken
+  out (section 4.4).
+- What the keys measured about the tool, left as found and recorded in
+  `NOTES.md`: `missing_key` confirmed on a view and on a materialized view
+  (a false finding, exit 2); the schema fingerprint differs from Postgres 16
+  on (`pg_get_viewdef`), so a key lists one per version and `check` after an
+  upgrade reports a change that is not one; weak evidence does not tell
+  Pagila's traps from its facts; the fixture's `events` is dead by the
+  calendar since 2026-01-26.
+- Pagila pinned at fc7a86771a7f with both files' sha256, loaded by
+  `scripts/load-pagila.mjs`. One mistake of the loader's own: it created
+  `postgres` without login and failed on Postgres 18, where the login event
+  trigger loads and must be owned by a superuser. It does not make a
+  superuser; the owner change is expected to fail where `postgres` is not
+  one. Loaded by script on 18 (1 known failure) and on 16 (6, `STORED`
+  added). The pipeline with the key's claims: 1 of 1 problems, 22 of 22
+  facts, precision 91.7% on both, the two traps false on weak evidence.
+- Scoring a Postgres 18 snapshot with the proofs run on the 16 server went
+  through, which it should not: the proofs prove one server. A refusal of
+  another major version added, test first (red, then green).
+- Sabotage, eight, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user (the proxy's CA bundle copied where it can read
+  it; `pgbouncer` installed, without which the two pooler tests skip):
+  `npm run verify` 383 tests, 381 pass, 2 skipped (live), 0 fail.
+  `npm run acceptance`: T9.1 100/100 (14 checks, 2 manual items), every
+  earlier task built 100; overall 88 over 27 tasks (T6.2, T8.2, T8.3 not
+  built).
+- Not measured: the model. This environment has no `ANTHROPIC_API_KEY`, so
+  no number of a model's accuracy exists yet. With one: `npx dbtruth` on
+  each keyed database several times, then `npm run eval -- --key
+  eval/<db>.json` over the snapshots.
+- Commits: bd191ed (the work in progress, pushed so it outlives the
+  container), then `T9.1: Accuracy measured against answer keys (score 100)`.
+- Score by this piece's criteria, each 0 or 1: (1) every key proven by its
+  own queries on four versions; (2) each key agrees with the tool's
+  measurement; (3) the scorer names every miss, false and unjudged claim;
+  (4) refusals of another database, schema and major version; (5) Pagila
+  loaded by script from the pin on 16 and 18; (6) eight sabotages red; (7)
+  verify green, T9.1 at 100; (8) README and NOTES say it; (9) CI green on
+  the matrix. 8 of 9 until CI runs.
