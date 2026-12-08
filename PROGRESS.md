@@ -7035,3 +7035,22 @@ of each lost point, in the format of section 4.7 of the plan.
   ready for the first run with a key.
 - Steps 6 to 8 are the release workflow's, which the maintainer starts
   once the pull request is merged.
+
+## Release 0.4.5: published (T7.1's checklist, steps 6 to 8)
+- Run 48129362209 of `release.yml`, started by the maintainer on `main` at
+  754710e: success, every step, the last included. Two later runs the
+  maintainer started by hand refused at the first check (`dbtruth@0.4.5 is
+  on npm already` / `v0.4.5 is tagged already`): the workflow guarding
+  against a double publish, nothing wrong. An earlier pair failed the same
+  check because the version was typed `v0.4.5`, not `0.4.5`; nothing was
+  published then.
+- Step 7: `npm view dbtruth dist-tags` gives `latest` 0.4.5.
+- Step 6: tag `v0.4.5` on 754710e; GitHub release "dbtruth 0.4.5".
+- Step 8, here, against the published package in an empty directory, with
+  the snapshot made by `scripts/make-fixture-snapshot.mjs` on the local
+  fixture (Postgres 16): `npx -y --prefer-online dbtruth@0.4.5 --version`
+  0.4.5; `doctor` every check ok (11 relations readable, the no-key note),
+  exit 0; `check` "check fixture: 12 unchanged", exit 0.
+- Steps 5 and 9 need `ANTHROPIC_API_KEY`: not done, as for 0.4.2, 0.4.3 and
+  0.4.4. The model's accuracy stays unmeasured; T9.1's answer keys are
+  ready for the first run with a key.
