@@ -7009,3 +7009,29 @@ of each lost point, in the format of section 4.7 of the plan.
   fail with `database connection lost: Connection terminated
   unexpectedly`. This task's (9921287): 80 pass. Alone the 3 in 80 would
   not prove much; the proof is the test above, red 5 of 5 before the fix.
+
+## Release 0.4.5 (T7.1's checklist)
+- Contains T8.5, T8.6, T9.1 to T9.5. `package.json` and `package-lock.json`
+  at 0.4.5; CHANGELOG and NOTES sections dated 2026-12-08.
+- Step 1: `npm run verify` as the user ubuntu on a copy of the tree at
+  0.4.5: 398 tests, 396 pass, 2 skipped (the live tests, no key), 0 fail;
+  the pack smoke test's installed `--version` prints 0.4.5. CI's matrix
+  runs on the pull request.
+- Step 2: `npm run acceptance`: 100 for every task in the release (T8.5,
+  T8.6, T9.1, T9.2, T9.3, T9.4, T9.5) and for every task built before;
+  T6.2, T8.2 and T8.3 0 with no checks (not built); overall 90 over 31.
+- Step 3: `npm pack --dry-run` lists 21 files under `dist/` (with
+  `dist/prompts/`), `skills/`, `README.md`, `LICENSE`, `NOTICE`,
+  `package.json`, nothing from `src/`, `test/` or `context/`.
+- Step 4: the notes the workflow cuts from CHANGELOG.md for 0.4.5, 41
+  lines, 7 entries: the fit to the model's input, distinct values without
+  the collation, the README split, no missing key on a view, one
+  fingerprint from 12 to 18 and its one-off note, and the server's reason
+  for a session it ends. The workflow's own checks, run here: package.json
+  is 0.4.5, npm has no 0.4.5 (its `latest` is 0.4.4), no tag `v0.4.5`.
+- Steps 5 and 9 (the README's fixture output regenerated; manual acceptance
+  on Pagila) need `ANTHROPIC_API_KEY`: not done, as for 0.4.2, 0.4.3 and
+  0.4.4. The model's accuracy is unmeasured; the answer keys of T9.1 are
+  ready for the first run with a key.
+- Steps 6 to 8 are the release workflow's, which the maintainer starts
+  once the pull request is merged.

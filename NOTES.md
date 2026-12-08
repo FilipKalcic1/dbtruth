@@ -3177,7 +3177,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** Fetching the tarball by its URL in place of
     `npx`: the step is there to run the package as a user gets it.
 
-## 0.4.5 (not released yet)
+## 0.4.5 (2026-12-08)
 
 - **What follows 0.4.4 in small pieces.** The efficiency review of
   2026-11-13 (`PROGRESS.md`) measured where a run's time and tokens go. Its

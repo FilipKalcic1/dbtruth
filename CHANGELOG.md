@@ -3,7 +3,7 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## 0.4.5 (not released yet)
+## 0.4.5 (2026-12-08)
 
 - A schema too large for the model's input loses its least joined tables
   first, by how many foreign keys each declares or is pointed at by, where it
