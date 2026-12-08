@@ -220,10 +220,10 @@ const DOTENV = [
 ].join("\n");
 
 /**
- * What init prints last, word for word as README.md's quick start shows it, less the steps already done in dir: filling
+ * What init prints last, word for word as the quick start of docs/setup.md shows it, less the steps already done in dir: filling
  * in the .env once it sets both settings, as a run reads it (one that cannot be read, or the one init writes, sets
  * none), and the run once a snapshot is beside it. On native Windows npx is a batch file, which Claude Code
- * starts only through cmd. test/init.test.ts holds these and the README equal.
+ * starts only through cmd. test/init.test.ts holds these and that page equal.
  */
 function nextSteps(dir: string, platform: NodeJS.Platform): string[] {
   const values = readDotEnv(dir);

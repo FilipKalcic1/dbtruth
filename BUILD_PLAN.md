@@ -356,6 +356,11 @@ Overview:
 | T8.4 | What 0.4.3 left behind | P1 |
 | T8.5 | The fit to the model's input: sized once, least joined dropped first | P1 |
 | T8.6 | Distinct values counted without the database's collation | P1 |
+| T9.1 | Accuracy measured against answer keys | P0 |
+| T9.2 | The README is the short version; the rest is in docs/ | P1 |
+| T9.3 | No key missing where none can be: a view or a materialized view | P0 |
+| T9.4 | View definitions fingerprinted as Postgres 16 prints them | P1 |
+| T9.5 | A session the server ends mid-statement is reported in the server's words | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1697,6 +1702,374 @@ extract.
 
 ---
 
+### Phase 9: accuracy measured, not asserted
+
+What the tool gets right has never been measured as a number a release can be
+compared by. Of the 370 tests, two meet the model; the others need none or
+replace it with `test/canned.ts`, the claims "a competent contextualize pass
+proposes for the fixture": an answer written by someone who knew the seeded
+problems. They test what happens
+after the model, well. The two live tests are the only ones that meet the
+model, CI never gives them a key, and they check words, not findings: "the
+table with no key" passes on `/audit_log/`, while `NOTES.md` records that
+prompt A has never claimed `audit_log`'s missing key in any fixture run; the
+0.4.0 output in the README names `audit_log` only for its polymorphic join.
+They check recall only. The manual audits in `NOTES.md` are real (804
+statements for 0.4.0, nine findings) but sporadic, on one outside database,
+and that database is fetched from Pagila's master, which has changed under
+them: the Pagila of `NOTES.md` had 55 partitions and a materialized view
+`rental_by_category`; today's has 8 partitions and `nicer_but_slower_film_list`.
+
+#### T9.1 Accuracy measured against answer keys (P0)
+
+**Why.** Section 5.5 calls anything false a blocker, and nothing can say what
+is false, or what was missed, without a list of what is true. This builds the
+instrument: answer keys that are themselves proven against their databases,
+and a scorer that reads what a run measured, not the prose written about it.
+It does not need a model to be built or tested; it needs one to produce the
+first numbers.
+
+**Build.**
+- `eval/<subject>.json`, one answer key for each of `fixture`, `clean`,
+  `polymorph` and Pagila. A key names its database and the schema
+  fingerprints it applies to, each with what it was taken on. It lists:
+  `problems`, the findings a run should reach (a broken relationship or a
+  confirmed suspicion, as `exitCode` counts them), each with the status;
+  `facts`, other true claims with the status they measure (every declared
+  foreign key, among them); `traps`, claims that are false although the
+  data would support them, so stating one is an error; `neutral`, claims the
+  key does not judge, each with why; and `premises`, what must hold for the
+  key to apply at all (the rows dated from the load are fresh). Every
+  problem, fact, trap and premise carries `why` and `proof`: a query written
+  without dbtruth's code that returns one row of one boolean column, `holds`.
+  A key marked `complete` lists every problem its database has: there, any
+  other finding is false.
+- `scripts/eval.mjs`, `npm run eval -- --key eval/fixture.json SNAPSHOT...`:
+  - First proves the key: every proof runs on the database (`--url`, else
+    `DATABASE_URL`) in a read-only transaction, and one that does not hold,
+    or returns anything but one boolean, stops the scoring, named.
+  - Refuses a snapshot of another database, whose fingerprint the key does
+    not list, or taken on another major version of Postgres than the server
+    the proofs run on, naming both: a changed subject is not comparable, and
+    a proof of one server says nothing of a run on another.
+  - Per snapshot: problems found and facts found, each of all, with what
+    was missed (not claimed, or measured with another status); every
+    verdict stated as fact (confirmed or broken) as correct, false or
+    unjudged, and precision over the judged; how many false were stated on
+    weak evidence; each item by its claim id. Over several snapshots, the
+    mean and the lowest of each rate, since a model's runs differ.
+  - A claim matches a key entry by its id, except that the two tables of a
+    duplicate pair match in either order.
+  - Exit 0 when scored, 1 when refused. No threshold: a gate needs a
+    baseline, and the baseline needs runs with a key.
+- `scripts/load-pagila.mjs`: Pagila at a pinned commit, both files checked
+  against their sha256, loaded into a new database (an existing one is
+  refused). Before Postgres 18 it adds `STORED` to the one generated column;
+  where the server has no role `postgres`, which the dump assigns owners to,
+  it creates one, without login and not a superuser. The failures the dump
+  is known to have on such a server are expected (and, where `postgres` is
+  not a superuser, the login event trigger left with the loading user), and
+  any other fails the load.
+
+**Tests.** `test/eval.test.ts`: every proof of the fixture, clean and
+polymorph keys holds; each key's fingerprint list holds the database's, on
+every Postgres CI runs; a run whose claims are the key's own measures every
+problem and fact at the key's status, and every trap as confirmed or broken
+(a trap the data rejects tests nothing); the scorer on hand-made snapshots
+(a miss, a wrong status, a stated trap, a trap rejected, an unlisted finding
+under a complete key and under an incomplete one, a neutral claim, a
+duplicate pair in either order, a reversed relationship, weak evidence, the
+mean and lowest over runs); the canned run on the fixture scored to numbers
+counted by hand; refusals, of another database, an unknown fingerprint, another major
+version of Postgres and a proof that no longer holds (on a copy of the
+fixture); a proof returning
+something other than one boolean refused; canary: no output carries a value.
+
+**Acceptance.**
+- A1 The scorer gives, per run and over runs, problems and facts found and
+  precision over what was stated as fact, with each miss, false and unjudged
+  claim named by id.
+- A2 Every entry of the fixture, clean and polymorph keys is proven on its
+  database by its own query, on every Postgres CI runs, and a proof that
+  does not hold stops the scoring.
+- A3 Each key agrees with the tool's measurement: every problem and fact at
+  its status, every trap stated.
+- A4 A snapshot of another database, of a schema the key does not list, or
+  from another major version of Postgres than the proofs ran on, is
+  refused, with both named.
+- A5 Pagila loads by script from a pinned commit on Postgres 16 and 18, and
+  its key's proofs hold on both (manual: the evidence in `PROGRESS.md`).
+
+**Docs.** README "Development"; NOTES entry, with what is not done: no gate
+on a model's numbers before a baseline, the prose of `context/README.md` and
+`ENTITIES.md` not scored (where the audits' false statements are), the live
+tests unchanged, no key for a database the prompts were not written against.
+
+#### T9.2 The README is the short version; the rest is in docs/ (P1)
+
+**Why.** The README is 900 lines, some 11,500 words: setup in detail, 65
+lines of error messages, the agent setup for three editors, CI, the Team
+tier, privacy, how it works, a full run's output and the development notes,
+all on the page a newcomer meets first and npm shows. What a newcomer needs
+(what it is, how to start, whether it is safe for their database) is there,
+but under everything else.
+
+**Build.**
+- `README.md` keeps the title, badge, what it does and the demo; right after
+  them, in bold, that this is the short version and that the rest is in
+  `docs/`, linked; then the three steps, a short quick start (requirements,
+  the `.env`, `doctor` and the run, what it writes, the exit codes, and that
+  the model's summary can misstate the verdicts), what leaves the machine in
+  a few lines, a table of the documentation pages and the license. Links
+  from the README are absolute GitHub links, since npm shows the README
+  without `docs/`.
+- `docs/README.md` lists the pages. The sections move whole and in their
+  order, their text unchanged but for references to a section now on
+  another page: `docs/setup.md` (Quick start, Troubleshooting, Commands),
+  `docs/agents.md` (Giving it to your agent), `docs/check-and-ci.md`
+  (Keeping context true, CI, Team tier), `docs/privacy.md` (What it sends,
+  and what it never does), `docs/how-it-works.md` (How it works, Output on
+  the fixture, Tuning, What it does not do), `CONTRIBUTING.md` (Development).
+- Every acceptance check and test that read a section of the README reads
+  the file that section moved to, with the same pattern. A pattern that
+  ended at the heading of a section now on another page ends at the end of
+  its file, which holds less than the span it allowed; one that spanned two
+  pages becomes one check per page. Each such change is listed in
+  `NOTES.md`.
+
+**Tests.** `test/readme.test.ts`: the README is under 200 lines and, before
+its first section, says in bold that the rest is in `docs/`, with a link to
+it; every link from the README and the pages to a file of the repository,
+and to a section of one, resolves; `docs/README.md` links every page; no
+page promises anything for a release it does not name, or for 0.3.0 or
+0.4.0, or names 0.2.0 or 0.3.0. The existing tests read the moved sections
+where they now are, the quick start's `.env` both in the README and in
+`docs/setup.md`.
+
+**Acceptance.**
+- A1 The README is under 200 lines and says, before its first section and
+  in bold, that the rest is in `docs/`, linked.
+- A2 No section is lost: every section of the 0.4.4 README but In three
+  steps and Quick start is, word for word, in exactly one page, but for the
+  references named in `NOTES.md` (manual: the comparison in
+  `PROGRESS.md`).
+- A3 Every link from the README and the pages to the repository resolves,
+  to the section it names.
+- A4 Every earlier task still scores what it scored, its checks reading the
+  moved text.
+
+**Docs.** The README itself; NOTES entry, with the checks and tests whose
+file or pattern changed, and what was deliberately not done.
+#### T9.3 No key missing where none can be: a view or a materialized view (P0)
+
+**Why.** The first thing T9.1's keys measured about the tool. A
+`missing_key` suspicion on a view (`shipped_orders`) or a materialized view
+(`order_totals`) is measured `confirmed`: `measureMissingKey` reads only
+whether the relation has a primary key, and neither kind ever does, because
+Postgres refuses one ("ALTER action ADD CONSTRAINT cannot be performed on
+relation"). A confirmed suspicion is a finding, so the run exits 2
+(`exitCode`) for a key that cannot exist. `eval/fixture.json` is complete,
+so `npm run eval` scores each as false: the canned run with both claims
+added states 9 as fact, 2 of them false, precision 77.8%. Section 5.5 calls
+anything false a blocker. Prompt A defines the kind as "a table with no
+primary key", and nothing stops a model from proposing it of a view.
+
+**Build.**
+- `measureMissingKey` (`verify.ts`): a relation the extract calls a view or a
+  materialized view (`pg_class.relkind` `v` or `m`) is measured from the
+  catalog as `{ canHavePrimaryKey: 0 }`, its query the comment that names its
+  relkind and says why. No statement runs, whether or not a materialized
+  view was ever refreshed: the catalog answers of one no one can read. A
+  table, partitioned or not (`r`, `p`), is measured as before.
+- `decide` (`verdict.ts`): `canHavePrimaryKey: 0` is `rejected`. Rejected,
+  not `unverifiable`: the measurement was taken, and it disproves the
+  suspicion (the NOTES entry says why, and what each would print).
+- Unchanged: prompt A, the other kinds of suspicion on views, the answer
+  keys, `exitCode`.
+
+**Edge cases.** A materialized view never refreshed, which cannot be read; a
+populated one; a suspicion that names a view first and a table second
+(measured over the first, as every suspicion is, and saying so in `over`); a
+table with no key, still `confirmed`; a partitioned table, which can have a
+key, measured as a table; the relation's file under `context/tables/`, which
+leaves a rejected suspicion out.
+
+**Tests.** Unit, `test/verify.test.ts`: a view and two materialized views,
+never refreshed and refreshed, measured with no statement as
+`canHavePrimaryKey: 0`, the query naming each relkind; a table with no key
+and a partitioned table measured by `hasPrimaryKey` as before; a view named
+first and a table second, over the view. `test/verdict.test.ts`:
+`canHavePrimaryKey: 0` decides rejected. Database, `test/integration.test.ts`:
+on the fixture, a run that claims a missing key of `shipped_orders` and
+`order_totals` rejects both and exits 0, and neither relation's file carries
+the claim. `test/eval.test.ts`: the canned run with both claims added scores
+no false against `eval/fixture.json`. Sabotage: the kind test removed from
+`measureMissingKey`; the rejection removed from `decide`; the relkind letters
+swapped.
+
+**Acceptance.**
+- A1 A `missing_key` suspicion on a view or a materialized view, refreshed or
+  not, is rejected from the catalog with no statement run, its measurement
+  naming the relkind.
+- A2 A `missing_key` suspicion on a table, partitioned or not, is measured as
+  before: confirmed without a primary key, rejected with one.
+- A3 On the fixture, a run that claims a missing key of `shipped_orders` and
+  `order_totals` rejects both and exits 0, and neither relation's file
+  carries the claim.
+- A4 Scored against `eval/fixture.json`, the canned run with both claims
+  added states no false finding.
+
+**Docs.** `docs/how-it-works.md` (moved from the README by T9.2), "How it works": which missing keys are measured. NOTES
+entry: why rejected and not unverifiable, what `check` reports on a snapshot
+from before (the move from confirmed to rejected reads as improved, which
+fails only `--fail-on change`), what is not done; the T9.1 finding marked
+fixed. CHANGELOG.
+#### T9.4 View definitions fingerprinted as Postgres 16 prints them (P1)
+
+**Why.** T9.1 found it writing the keys. The fixture's schema fingerprint is
+`sha256:1048d047...` on Postgres 12 and 14 and `sha256:743c7029...` on 16 and
+18, so `eval/fixture.json` lists one per version, and `check` of a snapshot
+taken before a major upgrade notes "the schema changed since the snapshot"
+when nothing did. The fingerprint is taken over each view's and materialized
+view's definition as `pg_get_viewdef` prints it. Before Postgres 16 a view's
+stored query held two placeholder entries, for OLD and NEW, beside the
+relations it reads, and the printer qualified every column at its top level,
+even where it reads one relation (`SELECT orders.id ... FROM orders`); 16
+prints `SELECT id ... FROM orders`. Measured on 49 view shapes on 12.22,
+14.25, 16.16 and 18.7: 40 print differently on 14 and on 16, every one whose
+top level reads one relation (a table, a view, a subquery, a function, a
+VALUES list, a common table expression); joins, set operations and a view
+with no FROM print the same on all four. Of Pagila's 11 views, the 3 that
+read one relation differ. A view restored from a dump of 12 or 14 into 16,
+as `pg_upgrade` carries it over, prints as 16 prints its own but for an
+alias the dump keeps; 16 and 18 print every shape alike.
+
+The three ways out, measured on a copy of the fixture on 14 and on 16, then
+with `shipped_orders` redefined (`'shipped'` to `'pending'`, the same
+columns): definitions rewritten to the later form give one fingerprint on
+both versions, and another once the view is redefined; definitions left out
+give one fingerprint on both, and the same one for the redefined view, whose
+new meaning `check` would then never note; `check` naming the version change
+keeps two fingerprints, the keys' two entries, and a note on every check
+where the snapshot and the database are on different majors (a snapshot
+written against a developer's 16, checked in CI against 14), not once after
+an upgrade.
+
+**Build.**
+- `schemaOf` takes each definition as Postgres 16 and later print it. Where
+  the top level of a view reads one relation and is no set operation, that
+  relation's name, or its alias, is dropped before each column at the top
+  level: not inside a nested query, where every version qualifies; not
+  before a function, a type or a collation; never inside a literal or a
+  quoted name. A definition printed by 16 or later comes back as it is, so a
+  fingerprint taken there does not move.
+- What the model reads, and the size of the extract, stay as the server
+  prints them: only the fingerprint's copy is rewritten.
+- `check` is unchanged: after an upgrade its note is now right.
+- `eval/fixture.json` lists one fingerprint, taken on 12, 14, 16 and 18;
+  `eval/pagila.json`'s first is named for 12 and 14 too, where its proofs
+  hold.
+- Two differences stay, named in `NOTES.md`, and neither comes from an
+  upgrade: databases built apart from the same SQL on 12 and on 14 or later,
+  where 14 keeps the SQL-standard syntax of `TRIM`, `SUBSTRING`, `EXTRACT`
+  and others (and `EXTRACT` returns another type); and a table named `old`
+  or `new`, which a view made before 16 reads under the alias `old_1` or
+  `new_1`.
+
+**Tests.**
+- `test/fixtures/viewdefs.json`: what 12, 14, 16 and 18 printed for the 49
+  shapes and the fixture's two views, fresh and restored from 12 and from 14
+  into 16. `test/snapshot.test.ts`: every text 16 or 18 printed comes back
+  unchanged; every text printed before 16 becomes what 16 printed for the
+  view restored from it, and what 16 printed fresh but for the two
+  differences above, each named; the fixture's views as 14 prints them give
+  the fingerprint they give as 16 prints them, and a filter changed gives
+  another.
+- `test/check.test.ts`: a snapshot of a catalog as 14 prints its views,
+  checked against the same catalog as 16 prints them: no note.
+- `test/integration.test.ts`: on a copy of the fixture, `shipped_orders`
+  redefined with the same columns changes the fingerprint.
+- `test/eval.test.ts`: the fixture, clean and polymorph keys each list one
+  fingerprint, the database's own on whichever Postgres this is; CI runs it
+  on 12, 14, 16 and 18.
+- Sabotage: no rewriting; the definitions left out; qualifiers dropped
+  inside nested queries too; a set operation rewritten; a view of two
+  relations rewritten; literals not skipped.
+
+**Acceptance.**
+- A1 A definition printed before Postgres 16 gives the fingerprint the same
+  view gives on 16 and later: always after an upgrade, and, built apart, but
+  for the two differences named.
+- A2 A definition printed by Postgres 16 or later is not rewritten: a
+  snapshot taken there keeps its fingerprint.
+- A3 A view redefined with the same columns changes the fingerprint.
+- A4 `check` of a snapshot taken on Postgres 14 notes no schema change
+  against the same schema on 16.
+- A5 The fixture's key lists one fingerprint, the database's own on 12, 14,
+  16 and 18.
+- A6 Measured on Postgres 12, 14, 16 and 18: the fingerprints of the fixture
+  databases, of Pagila and of the corpus after an upgrade from 12 and 14,
+  and `check` across a major version (manual: the measurement in
+  `PROGRESS.md`).
+
+**Docs.** `docs/check-and-ci.md` (moved from the README by T9.2), "Keeping context true": the schema note after an upgrade.
+NOTES entry, with the two differences left and the rewrite under "Where
+string matching does appear"; CHANGELOG, with the fingerprints that change
+once.
+
+#### T9.5 A session the server ends mid-statement is reported in the server's words (P1)
+
+**Why.** Found integrating T9.3 and T9.4: the acceptance run failed on
+T5.1's "a connection the server closes while the model answers stops the
+run with database connection lost", which expects the server's reason,
+`terminating connection due to administrator command`, and got the driver's,
+`Connection terminated unexpectedly`. It is the unexplained failure of every
+T5.1 check recorded under T9.2, and it failed the gate of a second full run.
+The cause is not timing in the test but a rollback. `pg_terminate_backend`
+returns before the server has ended the session. When the server ends it
+while the client is idle, `connect()`'s listener keeps the server's reason
+and the next statement throws it, as T5.1 built. When the next statement is
+already running, the server's reason goes to that statement, and the
+statement's `catch` sends `ROLLBACK` over the connection the server has just
+closed. That `ROLLBACK` fails in the driver's words, and those words are the
+ones thrown. Any session the server ends while a statement runs does the
+same: a restart, an administrator, a database dropped with `FORCE`.
+
+**Build.**
+- A statement the server answered with a connection exception (SQLSTATE
+  class `08`) or an operator intervention (class `57`, but not `57014`, a
+  cancelled statement) has no transaction left to roll back: the server ended
+  the session with it. No `ROLLBACK` is sent after it, for a statement in a
+  transaction of its own and for one with bind parameters alike, and the
+  statement's own error is thrown. A rollback that fails is still thrown, as
+  before: no error is caught and dropped.
+- A session the server ended with its reason keeps that reason: `lost()`
+  gives the server's words, not the driver's for the closed socket.
+- A driver error with no SQLSTATE is handled as before.
+
+**Tests.**
+- `test/safety.test.ts`: on the fixture, a statement running `pg_sleep` is
+  ended by `pg_terminate_backend` from a second session, without and with a
+  bind parameter: each rejects with `database connection lost: terminating
+  connection due to administrator command`, and `lost()` gives the same
+  words. Run on Postgres 12, 14, 16 and 18.
+- `test/integration.test.ts`'s T5.1 test is unchanged.
+- Sabotage: the rollback sent after a session the server ended; `lost()` left
+  as the driver set it.
+
+**Acceptance.**
+- A1 A session the server ends while a statement runs fails that statement
+  with `database connection lost:` and the server's reason, with or without
+  a bind parameter.
+- A2 `lost()` then gives the server's reason.
+- A3 The full suite as a non-root user passes three times in a row, the T5.1
+  test included (manual: the three runs in `PROGRESS.md`).
+
+**Docs.** `docs/setup.md`, the troubleshooting row of `database connection
+lost`: the reason is the server's when it gave one. NOTES entry; CHANGELOG.
+
+---
+
 ## Appendix A: files this plan adds or changes
 
 | File | Task |
@@ -1708,8 +2081,8 @@ extract.
 | `src/cli.ts` (`--env-file`, `--version`, subcommands, summary line) | T1.1 to T1.4, T2.2, T3.1, T3.2, T5.1 |
 | `src/doctor.ts` | T1.3 |
 | `src/extract.ts` (`estimateRows`, partition catalog read, `extractRelations`) | T2.1, T3.2 |
-| `src/verify.ts` (conditional joins, weak evidence, orphan shape) | T2.2 to T2.4 |
-| `src/verdict.ts` (`assemble()` carries `estimateSource`; verdict rules unchanged) | T2.1 |
+| `src/verify.ts` (conditional joins, weak evidence, orphan shape; `missing_key` of a view) | T2.2 to T2.4, T9.3 |
+| `src/verdict.ts` (`assemble()` carries `estimateSource`; verdict rules unchanged until T9.3's `canHavePrimaryKey`) | T2.1, T9.3 |
 | `src/schemas.ts` (`estimateSource`, `when`, `SnapshotSchema`, `CheckReport`) | T2.1, T2.3, T3.1, T3.3 |
 | `src/config.ts` (new tunables, Appendix C) | T2.1, T2.2, T3.2, T5.1 |
 | `src/write.ts` (per-table wording, `snapshot.json` in `previousOutputs`) | T2.1 to T2.4, T3.1 |
@@ -1723,6 +2096,10 @@ extract.
 | `README.md`, `NOTES.md`, `CHANGELOG.md` | every task |
 | `scripts/make-fixture-snapshot.mjs` | T4.1 |
 | repository `dbtruth-action` | T4.1, T6.2 |
+| `eval/*.json`, `scripts/eval.mjs`, `scripts/load-pagila.mjs`, `test/eval.test.ts` | T9.1 |
+| `README.md`, `docs/*.md`, `CONTRIBUTING.md`, `test/readme.test.ts` | T9.2 |
+| `src/snapshot.ts` (`printedSince16`), `test/fixtures/viewdefs.json`, `test/viewdefs.ts`, `eval/fixture.json`, `eval/pagila.json` | T9.4 |
+| `src/safety.ts` (no rollback after a session the server ended) | T9.5 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 

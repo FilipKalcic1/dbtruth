@@ -508,6 +508,23 @@ test("the fingerprint changes when a column is added in a copy of fixture_templa
   assert.notEqual(await fingerprint(copy.url), original);
 });
 
+test("a view redefined in a copy of fixture_template, its columns unchanged, changes the fingerprint", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  const schema = async () => {
+    const db = await connect(copy.url, config);
+    try {
+      return schemaOf(await readCatalog(db));
+    } finally {
+      await db.close();
+    }
+  };
+  const before = await schema();
+  await copy.sql("CREATE OR REPLACE VIEW shipped_orders AS SELECT id, customer_id, total_cents, created_at FROM orders WHERE lower(btrim(status)) = 'pending'");
+  const after = await schema();
+  assert.deepEqual(after.relations, before.relations, "the same relations, columns and types");
+  assert.notEqual(after.fingerprint, before.fingerprint);
+});
+
 test("a relation whose name needs quoting is listed as the catalog names it", { timeout: 60_000 }, async (t) => {
   const copy = await copyOfFixture(t);
   await copy.sql('CREATE SCHEMA "odd schema"');
@@ -536,6 +553,32 @@ test("two views are one relation when the catalog gives them the same definition
     [false, false],
     "a rejected pair appears in neither table's file",
   );
+});
+
+test("a missing key claimed of the fixture's view and materialized view is rejected from the catalog: a run that claims only those finds nothing and exits 0", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-it-"));
+  const out: string[] = [];
+  const suspicions = ["shipped_orders", "order_totals"].map((name) => ({ kind: "missing_key" as const, tables: [name], detail: "no primary key" }));
+  const model = fakeModel({ ...cannedClaims, relationships: [], suspicions });
+  const started = performance.now();
+  const code = await run({ url: FIXTURE_URL, samples: true, reveal: [], json: true, flags: {}, cwd, env: {}, out: (l) => out.push(l), err: () => {} }, { transport: model.transport });
+  const { verdicts } = JSON.parse(out.join("\n")) as Verified;
+  assert.deepEqual(
+    suspicions.map((s) => verdicts[suspicionId(s)]),
+    [
+      { status: "rejected", measurement: { query: "-- from the schema: pg_class.relkind is 'v' for shipped_orders, a view, which cannot have a primary key", numbers: { canHavePrimaryKey: 0 } } },
+      { status: "rejected", measurement: { query: "-- from the schema: pg_class.relkind is 'm' for order_totals, a materialized view, which cannot have a primary key", numbers: { canHavePrimaryKey: 0 } } },
+    ],
+    "Postgres refuses a primary key on either, so neither is missing one; order_totals was never refreshed, and the catalog answers all the same",
+  );
+  assert.equal(code, 0, "no finding: the run exits 0, where a key that cannot exist made it exit 2");
+  const tableFile = (name: string) => readFileSync(join(cwd, "context", "tables", `${name}.md`), "utf8");
+  assert.deepEqual(
+    ["shipped_orders", "order_totals"].map((name) => tableFile(name).includes("missing_key")),
+    [false, false],
+    "a rejected suspicion appears in neither relation's file",
+  );
+  assert.ok(performance.now() - started < 60_000);
 });
 
 const liveKey = process.env.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_AUTH_TOKEN;

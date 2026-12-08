@@ -413,9 +413,9 @@ test("check --json prints the report alone on stdout, and --markdown writes the 
   assert.deepEqual(CheckReportSchema.parse(report), report);
   assert.deepEqual([report.claims.map((c) => c.class).sort(), report.relations], [["regression", ...Array<string>(11).fill("unchanged")], []]);
   assert.equal(stderr, [SCHEMA_CHANGED, "regression relationship:order_items.order_id->orders.id: confirmed 100.0% -> broken 80.0%", `check ${copy.name}: 1 regression, 11 unchanged`, FIX, ""].join("\n"));
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const section = /^## Keeping context true: dbtruth check$([\s\S]*?)^## /m.exec(readme)?.[1] ?? "";
-  assert.equal(readFileSync(join(cwd, "comment.md"), "utf8"), /^```markdown\n([\s\S]*?)^```$/m.exec(section)?.[1], "the README's example comment");
+  const page = readFileSync(new URL("../docs/check-and-ci.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const section = /^## Keeping context true: dbtruth check$([\s\S]*?)^## /m.exec(page)?.[1] ?? "";
+  assert.equal(readFileSync(join(cwd, "comment.md"), "utf8"), /^```markdown\n([\s\S]*?)^```$/m.exec(section)?.[1], "the example comment of docs/check-and-ci.md");
 
   // A check that cannot run writes no comment, and prints nothing on stdout.
   const failed = await command(["check", "--url", copy.url, "--snapshot", "missing.json", "--json", "--markdown", "other.md"], cwd);

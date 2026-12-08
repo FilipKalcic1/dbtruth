@@ -3,7 +3,7 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## 0.4.5 (not released yet)
+## 0.4.5 (2026-12-08)
 
 - A schema too large for the model's input loses its least joined tables
   first, by how many foreign keys each declares or is pointed at by, where it
@@ -15,6 +15,35 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   508 ms under an English ICU collation). More large tables fit a time
   budget. A column whose own collation is nondeterministic is counted as
   before.
+- The README is the short version: what dbtruth does, the three steps, a
+  quick start and what leaves your machine. Everything else moved, word for
+  word, to pages under `docs/` (setup, commands and troubleshooting; agents;
+  check and CI; what it sends; how it works) and to `CONTRIBUTING.md`, and
+  the README links each. A link to a section of the README, such as
+  `#troubleshooting`, now finds it on its page.
+- A missing primary key is no longer reported of a view or a materialized
+  view, which Postgres refuses a key on: the suspicion is rejected from the
+  catalog, where it was confirmed and made the run exit 2. A table,
+  partitioned or not, is measured as before. A snapshot that holds such a
+  claim confirmed reads it as improved on its next `check`.
+- A schema has one fingerprint on every Postgres from 12 to 18, so `check`
+  no longer notes "the schema changed since the snapshot" after an upgrade
+  of Postgres, or between a snapshot written on one major version and the
+  same migrations run on another (but for two rare cases `NOTES.md` names),
+  when nothing changed. Before 16, Postgres prints a view or materialized
+  view that reads one relation with each column qualified (`SELECT orders.id
+  FROM orders`), and 16 does not; the fingerprint now takes each definition
+  as 16 and later print it. A view redefined with the same columns still
+  changes it.
+- Once, on Postgres 12 to 15: a snapshot of a database with such a view
+  gets a new fingerprint, so the first `check` with this version notes that
+  the schema changed. Notes never fail a build; run `npx dbtruth` and
+  commit `context/` to write the new one. A snapshot written on Postgres 16
+  or later keeps its fingerprint.
+- A run whose connection the server ends while a statement runs, as a
+  restart or an administrator does, stops with the server's reason,
+  `database connection lost: terminating connection due to administrator
+  command`, where it said `Connection terminated unexpectedly`.
 
 ## 0.4.4 (2026-11-14)
 

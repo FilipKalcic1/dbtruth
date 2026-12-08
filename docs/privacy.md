@@ -1,0 +1,70 @@
+# What it sends, and what it never does
+
+Part of dbtruth's documentation: [the README](../README.md) is the short version, and [the rest of the documentation](README.md) lists every page.
+
+## What it sends, and what it never does
+
+**Database.** `DATABASE_URL` comes from the environment, `.env`, or `--url`; it
+is never printed and never written anywhere. Nothing is set on the session:
+every statement runs in a transaction of its own, opened read-only with a
+statement timeout and rolled back at once, so nothing dbtruth does stays on a
+connection a pooler shares. The timeout bounds connecting too. Before doing
+anything else, dbtruth attempts a trivial write inside such a transaction and
+checks that the server refuses it; if the server does not, it warns loudly
+and continues. Every query goes through one module, `safety.ts`, which only
+issues `SELECT`, one statement at a time (a text with a semicolon in it is
+never sent, so no statement can end the transaction it runs in), enforces a
+time budget and a per-query timeout, and turns a timeout into a skipped
+measurement rather than a crash. A statement that fails on a value in the data, such as a view's cast,
+is reported by its SQLSTATE alone, since the server's message would quote the
+value. Nothing else in the code can reach the database.
+
+**Value visibility, the mechanism that replaces PII lists.** A column's values
+are shown to the model only if it is categorical, whatever its type: at most
+50 distinct values, none longer than 30 characters, and values that repeat in
+earnest, at least one of them more than once and at least two non-null rows
+per distinct value on average (`--categorical-min-rows-per-value`), all
+measured on a sample. The one exception is a declared
+non-text key, a primary key or foreign key column, which is an identifier by
+declaration. Everything else is sent as `"[hidden]"`, and the hidden values
+are never even read out of the database: the sample rows shown to the model
+select only the visible columns. The model keeps the column's name, type,
+null rate, distinct count, longest value, and for dates the years of its
+oldest and newest value. Names, emails, addresses, tokens, free text, and
+also national ids stored as numbers, phone numbers, birth dates and salaries,
+fall out of the gate when every value is different, on a 40-row table as much
+as on a 40-million-row one, because a column where every row is different is
+an identifier whatever its count; a constant secret such as a shared password
+hash is low-cardinality but long, and stays hidden too. There is no
+column-name matching anywhere in the code, so it does not depend on anyone
+having guessed your naming convention.
+
+**Small tables.** Repeating in earnest is what keeps a small table's per-row
+values out. Until 0.4.3 one repeat was enough: in a table of 25 employees
+where two shared a first name, every first name was shown, and every salary
+if one salary repeated. Now a column needs at least two rows per distinct
+value on average, so 25 names with one repeat stay hidden, and so do the
+salaries, while a column of three statuses over those 25 rows is still shown.
+The rule is an average, not a proof: a column whose values happen to cluster
+can still pass it. On tables that hold personal data, `--no-samples` still
+sends no values at all.
+
+Escape hatches, explicit: `--reveal table.column` shows one column;
+`--no-samples` sends schema and statistics only (contextualize gets weaker;
+verify does not).
+
+**Disclosure.** Before the first API call the CLI prints one line stating what
+is being sent: the model and effort, the number of relations, rows per table,
+that high-cardinality columns are hidden, and the two flags above. No
+telemetry, no other network.
+
+**Agents (MCP).** `dbtruth mcp` connects to the database and to nothing else,
+and calls no model: it answers the agent that started it, and the agent passes
+the answers to its own model. An answer holds names, types, counts, rates, the
+values of categorical columns and queries, never a hidden value or a sample
+row, and a name the agent sends is only looked up in the catalog, never run as
+SQL. `context` returns the files in `context/` as they are, so what a
+`--reveal` run wrote there goes too. A condition on a categorical column
+counts the rows that hold one of its values, and a value that one row alone
+holds narrows a join to that row: give the server a role that reads only what
+an agent may learn.

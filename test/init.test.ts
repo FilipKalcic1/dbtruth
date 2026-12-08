@@ -12,9 +12,12 @@ import { writeUnreadable } from "./unreadable.js";
 
 const TSX = import.meta.resolve("tsx");
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const README = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-const QUICK_START = /^## Quick start$([\s\S]*?)^## /m.exec(README)?.[1] ?? "";
-const AGENT = /^## Giving it to your agent$([\s\S]*?)^## /m.exec(README)?.[1] ?? "";
+// The quick start in detail and the agent's setup, where the README's short version sends the reader (T9.2). A section
+// runs to the next of its level, or to the end of its page.
+const SETUP = readFileSync(new URL("../docs/setup.md", import.meta.url), "utf8");
+const AGENTS = readFileSync(new URL("../docs/agents.md", import.meta.url), "utf8");
+const QUICK_START = /^## Quick start$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(SETUP)?.[1] ?? "";
+const AGENT = /^## Giving it to your agent$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(AGENTS)?.[1] ?? "";
 
 /** The next steps as the quick start shows them: the fenced block that opens with "next steps:". */
 const NEXT = (/^```\r?\n(next steps:\r?\n[\s\S]*?)^```/m.exec(QUICK_START)?.[1] ?? "").trimEnd().split(/\r?\n/);
@@ -30,7 +33,7 @@ const WINDOWS_NEXT = [...NEXT.slice(0, -1), NEXT.at(-1)!.replace(/claude mcp add
 /** The next steps init prints as a command on this machine, which passes it process.platform. */
 const HERE = process.platform === "win32" ? WINDOWS_NEXT : NEXT;
 /** The line for CLAUDE.md under "Giving it to your agent", unwrapped. */
-const CLAUDE_LINE = /^- \*\*Claude Code\*\*: one line in `CLAUDE\.md`\. \*([^*]+)\*/m.exec(README)?.[1]?.replace(/\s+/g, " ");
+const CLAUDE_LINE = /^- \*\*Claude Code\*\*: one line in `CLAUDE\.md`\. \*([^*]+)\*/m.exec(AGENT)?.[1]?.replace(/\s+/g, " ");
 /** Where init --skill installs the skill, from the repository root, and the file the package ships. */
 const SKILL = join(".claude", "skills", "dbtruth", "SKILL.md");
 const SHIPPED = readFileSync(new URL("../skills/dbtruth/SKILL.md", import.meta.url));

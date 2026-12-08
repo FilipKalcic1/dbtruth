@@ -3177,7 +3177,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** Fetching the tarball by its URL in place of
     `npx`: the step is there to run the package as a user gets it.
 
-## 0.4.5 (not released yet)
+## 0.4.5 (2026-12-08)
 
 - **What follows 0.4.4 in small pieces.** The efficiency review of
   2026-11-13 (`PROGRESS.md`) measured where a run's time and tokens go. Its
@@ -3240,6 +3240,271 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     visibility rule in SQL, in the code that keeps hidden values in the
     database, for a sixth of the time.
 
+- **T9.1: accuracy measured against answer keys.** `eval/` holds an answer
+  key for each of `fixture`, `clean`, `polymorph` and Pagila;
+  `scripts/eval.mjs` (`npm run eval`) scores runs against one;
+  `scripts/load-pagila.mjs` loads Pagila at the commit its key pins.
+  - **Why.** Of the 370 tests before this task, two meet the model; the
+    others need none or replace it with `test/canned.ts`, claims written by
+    someone who knew the seeded problems, so they test everything after the
+    model and nothing of it. The two live tests check
+    words, recall only. No release could say how much of what it stated was
+    true, or what it missed, as a number the next could be compared by.
+  - **Keys are proven, not believed.** Every problem, fact, trap and premise
+    carries a query written without dbtruth's code, returning one boolean,
+    and the scorer runs them all before it scores; one that fails stops it.
+    The tests run them on every Postgres CI runs, and check that the tool,
+    given the key's own claims, measures every problem and fact at the key's
+    status and states every trap (a trap the data rejects would test
+    nothing). The fixture, clean and polymorph keys are `complete`: any
+    finding they do not list is false. Pagila's is not: it lists one
+    problem, 22 facts (the 18 declared keys, `payment`'s three keys that only
+    its partitions declare, and `film.original_language_id`, which measures
+    `empty`: all 1,000 rows are NULL) and two traps, where store and staff
+    ids are both 1 and 2.
+  - **What writing the keys measured about the tool**, each left as found:
+    - `missing_key` on a view (`shipped_orders`) or a materialized view
+      (`order_totals`) is measured `confirmed`: a finding, exit 2, for a
+      relation that cannot have a key. The fixture key scores it false.
+      Fixed by T9.3: rejected, from the catalog.
+    - The schema fingerprint is not the same on every major version: from
+      Postgres 16 `pg_get_viewdef` leaves the table off a single-table view's
+      columns. A key lists one fingerprint per version it was proven on, and
+      `check` after a major upgrade says the schema changed when it did not.
+      Fixed by T9.4, below.
+    - Weak evidence does not tell a trap from a fact on Pagila: the true
+      `payment.staff_id -> staff.staff_id` fits 11 other columns, as the trap
+      `-> store.store_id` does. A false `broken` carries no hedge at all.
+    - The fixture's `events` is dead by the calendar since 2026-01-26 (its
+      last date is 2025-10-28): a `dead_table` claim on it measures
+      differently by the date of the run, so the key leaves it neutral.
+  - **Pagila, pinned.** Commit `fc7a867` of `xzilla/pagila`, both files
+    checked against their sha256, loaded into a new database. The dump needs
+    Postgres 17 for three objects none of which a run reads (left out before
+    17), and 18 for a virtual generated column (`STORED` before 18). It
+    assigns its objects to a role `postgres`; where there is none the loader
+    creates it without login and not a superuser, so the login event trigger
+    `welcome_message`, which an event trigger's owner must be a superuser to
+    hold, stays with whoever loads it. On Postgres 17 and later that trigger
+    prints a notice on every connection to the database.
+  - **Deliberately not done.** No threshold: a gate needs a baseline, and
+    the baseline needs runs with a model, which this environment has no key
+    for; no number of the model's accuracy is claimed until then. The prose
+    of `context/README.md` and `ENTITIES.md`, where the audits found the
+    false statements, is not scored: the scorer reads verdicts only. The
+    live tests are unchanged. Every key but Pagila's is of a database the
+    prompts were written against, and Pagila's lists one problem, so a
+    finding it does not name is unjudged, not false. The scorer refuses a
+    snapshot of another database, schema or major version, but cannot prove
+    a run was of the very rows the proofs read: score a run where it was
+    taken, soon after.
+
+- **T9.2: the README is the short version; the rest is in `docs/`.** The
+  README went from 900 lines to 135.
+  - **Why.** It held setup in detail, 65 lines of error messages, the agent
+    setup for three editors, CI, the Team tier, privacy, how it works, a full
+    run's output and the development notes, all on the page a newcomer meets
+    first and npm shows. What a newcomer needs, what it is, how to start and
+    whether it is safe for their database, was there but under everything
+    else.
+  - **What the README keeps.** The title, badge and what it does; right
+    after, in bold, that this is the short version and that everything else
+    is in `docs/`, linked; the demo; the three steps, shorter; a quick start
+    (the `.env`, `doctor` and the run, what it writes, the exit codes, that
+    the model's summary can misstate the verdicts); what leaves the machine,
+    in four points; a table of the pages; the license. Its links are absolute
+    GitHub links, since npm shows the README without `docs/`.
+  - **Where each section went.** Whole, in its order, its text unchanged:
+    `docs/setup.md` (Quick start, Troubleshooting, Commands),
+    `docs/agents.md` (Giving it to your agent), `docs/check-and-ci.md`
+    (Keeping context true, CI, Team tier), `docs/privacy.md` (What it sends,
+    and what it never does), `docs/how-it-works.md` (How it works, Output on
+    the fixture, Tuning, What it does not do), `CONTRIBUTING.md`
+    (Development); `docs/README.md` lists them. Four references to a section
+    now on another page became links: "(next section)" under Giving it to
+    your agent, "as under Giving it to your agent" in the quick start, and
+    "(see How it works)" and "(see Giving it to your agent)" in two rows of
+    the troubleshooting table. The license's link is absolute.
+  - **Checks and tests that read the moved text.** Each reads the page its
+    section moved to, with the same pattern (section 4.4 forbids rewriting a
+    test unless a task changes what it tests; this one moves it). 49
+    acceptance checks of 20 tasks read another file; 14 of them also lost the
+    end of their pattern, a heading that is now on another page
+    (`^## Giving it to your agent$` after Commands, for one): the section now
+    ends its page, so the pattern allows less than it did. T9.1's README
+    check lost `^## License` the same way. T8.1's and T8.4's README checks
+    each spanned two pages, the quick start and a later section, and are now
+    two checks each, the pattern cut where the second page begins
+    (`readme-privacy`, `readme-limits`). The badge and T3.2's and T5.1's
+    whole-file negatives (nothing "coming in 0.3.0" or "0.4.0") stay on the
+    README; a test now applies them, with T7.1's (no 0.2.0 or 0.3.0) and
+    "next release", to every page. In the tests, the troubleshooting table,
+    the commands, the Team tier and How it works are read on their pages;
+    the quick start's `.env` both in the README and in `docs/setup.md`;
+    `init`'s next steps in `docs/setup.md`, the agent's setup in
+    `docs/agents.md`, `check`'s example comment in `docs/check-and-ci.md`.
+    Two tests were renamed for what they now read, and the seven checks of
+    T1.4, T1.5, T5.1, T5.2 and T8.4 that name them name them anew: "every
+    error the CLI can print has a row in the troubleshooting table of
+    docs/setup.md", and "no page promises anything for a release it does not
+    name, or for one already out", which now also ignores case: its sabotage
+    wrote "Coming in 0.4.0" at the start of a sentence, and the
+    case-sensitive pattern of T3.2 and T5.1 let it through.
+  - **Deliberately not done.** No text was rewritten to be shorter on its
+    page: the sections moved as they were, so nothing a check pinned
+    changed, and each page can be edited on its own later. The links from
+    elsewhere to a section of the README, such as the Action's, are not
+    redirected; GitHub has no redirect for an anchor. The pages are not in
+    the npm package, which ships the README alone.
+- **T9.3: no key is missing where none can be.** A `missing_key` suspicion
+  on a view or a materialized view is measured from the catalog as
+  `canHavePrimaryKey 0`, its query naming the relation's `relkind`, and
+  rejected. It was measured `hasPrimaryKey 0` and confirmed. A table,
+  partitioned or not, is measured as before.
+  - **Why.** The first finding of T9.1's keys. `measureMissingKey` read only
+    whether the relation had a primary key, and a view or a materialized
+    view never has one, because Postgres refuses it: on a copy of the
+    fixture, `ALTER TABLE shipped_orders ADD PRIMARY KEY (id)` fails with
+    "ALTER action ADD CONSTRAINT cannot be performed on relation", and so
+    does the same on `order_totals`. A model that proposed the suspicion of
+    either got a finding, and exit 2, for a key that cannot exist. Scored
+    against `eval/fixture.json`, which lists every problem, the canned run
+    with both claims added stated 9 as fact, 2 of them false (precision
+    77.8%); now 7, none false (100.0%). The run with only the two claims
+    exited 2 and now exits 0.
+  - **Rejected, not unverifiable.** Prompt A defines the kind as "a table
+    with no primary key". The catalog shows the relation is not a table
+    (`pg_class.relkind` `v` or `m`) and cannot be given a key, so the
+    measurement was taken, from what the extract read of the catalog and
+    with no statement of its own, and it disproves the claim. That is what
+    `rejected` says, as two views with different definitions are rejected
+    as duplicates from the catalog. `unverifiable` says a measurement could not
+    be taken (a timeout, the budget, an unknown name, no way to measure),
+    and it would keep the claim in front of every reader: a relation's file
+    prints a suspicion that is not rejected as "(inferred, not measured:
+    ...)", prompt B lists the unverifiable suspicions among the README's
+    open questions for a human, and `check` would report the claim "not
+    measured" on every run, though no answer anyone gives could change it.
+    A rejected suspicion is left out of the relation's file and of prompt
+    B's files. The number is `canHavePrimaryKey`, not `hasPrimaryKey 0`
+    beside a rejection, which would read as a key missing and not found
+    missing.
+  - **What `check` says of a snapshot from before.** A claim confirmed then
+    and rejected now reads as improved on the first check after the
+    upgrade. That fails only `--fail-on change`; the next full run writes
+    the new verdict into the snapshot.
+  - **Deliberately not done.** Prompt A is unchanged: the code measures,
+    and a change to a prompt can be judged only by runs with a model, which
+    this environment has no key for. Whether a view's rows are unique on
+    some columns is not measured: the claim is of a key, and a key of the
+    rows a view reads is a claim about the tables it reads. The other
+    suspicions of a view are as they were: a dead view, a duplicate and
+    inconsistent values are measured on its rows or its definition. The
+    answer keys are unchanged; they already scored the claim false.
+- **T9.4: view definitions fingerprinted as Postgres 16 prints them.**
+  `schemaOf` hashes each view's and materialized view's definition through
+  `printedSince16` in `snapshot.ts`, so a schema has one fingerprint on
+  every major version from 12 to 18, and an upgrade of Postgres is not a
+  change of schema.
+  - **Why.** T9.1 found the fixture's fingerprint `sha256:1048d047...` on 12
+    and 14 and `sha256:743c7029...` on 16 and 18. Before 16 a view's stored
+    query held two placeholder relations, OLD and NEW, beside what it reads,
+    and `pg_get_viewdef` qualified every column at its top level, even where
+    it reads one relation: `SELECT orders.id ... FROM orders`, where 16
+    prints `SELECT id ... FROM orders`. The placeholders show themselves: a
+    table named `new`, read by a view made on 14, is printed `FROM new
+    new_1`. After an upgrade `check` noted "the schema changed since the
+    snapshot" when nothing had; a snapshot written against one version
+    noted it on every check against another (a developer's 16 and a CI
+    service's 14); and a key listed one fingerprint per version.
+  - **Measured** on 12.22, 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7, on 49
+    view shapes, the fixture and Pagila (`test/fixtures/viewdefs.json` holds
+    what 12, 14, 16 and 18 printed). 40 shapes print otherwise on 14 than on
+    16, every one whose top level reads one relation: a table, a view, a
+    subquery, a function, a VALUES list, a common table expression, with or
+    without an alias. Joins, comma joins, LATERAL, set operations and a view
+    with no FROM print alike on all seven. 13 prints as 12 but for
+    `SIMILAR TO`, 15 as 14, and 16, 17 and 18 alike. A view carried over by
+    a dump of 12 or 14 into 16, as `pg_upgrade` carries it, prints as 16
+    prints its own but for an alias the dump keeps. Of Pagila's 11 views the
+    3 that read one relation differ.
+  - **Rewritten, not left out, and not left to `check`.** On a copy of the
+    fixture on 14 and on 16, `shipped_orders` redefined from `'shipped'` to
+    `'pending'` with the same columns: rewritten, one fingerprint on both
+    versions and a new one for the redefined view; left out, one fingerprint
+    on both and the same one after the redefinition, so `check` would never
+    note a view whose meaning changed under the same columns; `check`
+    naming the version change would keep two fingerprints, and a note on
+    every check across two majors, not once after an upgrade.
+  - **The rewrite.** Where the top level reads one relation and is no set
+    operation, that relation's name, or its alias, is dropped before each
+    column at the top level. Nested queries are left alone: every version
+    qualifies inside them. So is a name before a function, a type or a
+    collation, and whatever a literal or a quoted name holds. What 16 and
+    later print comes back unchanged, which the test checks on every text
+    of the measurement, so a fingerprint taken there does not move. Only
+    the fingerprint's copy is rewritten: the model reads the definition as
+    the server prints it, and the extract's size is counted on that.
+  - **Once.** A snapshot written on Postgres 12 to 15 of a database with a
+    view whose top level reads one relation gets a new fingerprint: the
+    first `check` notes the schema changed, until `npx dbtruth` writes
+    `context/` again. Measured with the fixture: 0.4.4's snapshot on 14,
+    checked on 14 with this code, notes it; one written on 16 does not.
+    `eval/fixture.json` keeps the fingerprint it listed for 16 and 18, now
+    for all four versions CI runs, and Pagila's first holds on 12 and 14 too
+    (its 25 proofs hold there).
+  - **What stays different,** and neither comes from an upgrade: databases
+    built apart from the same SQL on 12 or 13 and on 14 or later, where 14
+    keeps the SQL-standard syntax of `TRIM`, `SUBSTRING`, `POSITION`,
+    `OVERLAY`, `AT TIME ZONE` and `EXTRACT` (and from 14 `EXTRACT` is
+    another function, returning `numeric` where `date_part` returns `double
+    precision`, a column type the fingerprint reads anyway), and where 12
+    calls another function than 13 and later for `SIMILAR TO`; and a table
+    named `old` or `new` that a view made before 16 reads as `old_1` or
+    `new_1`. Both are left: the first is a different stored view, not a
+    different printing, and the second a name no one should need.
+  - **Deliberately not done.** No version in the note: after an upgrade
+    nothing is left to name, and what remains between databases built apart
+    is not a printing difference. No rewrite of the SQL-standard syntax,
+    which would need a list of functions per version and would equate
+    `EXTRACT` with `date_part`, which differ. The snapshot's format is
+    unchanged: the fingerprint is still a string over the same schema.
+- **T9.5: a session the server ends mid-statement is reported in the
+  server's words.** No `ROLLBACK` follows a statement the server answered by
+  ending the session, and `lost()` keeps the server's reason.
+  - **Why.** Integrating T9.3 and T9.4, a full acceptance run failed every
+    T3.1 check and the next failed the `verify` gate of every task, each on
+    T5.1's "a connection the server closes while the model answers stops the
+    run with database connection lost": expected `terminating connection due
+    to administrator command`, got `Connection terminated unexpectedly`. It
+    is the T5.1 failure T9.2 recorded without a cause: the same test, in
+    every one of those files. `pg_terminate_backend` returns before the
+    server has ended the session. Ended while the client idles, the
+    listener T5.1 added keeps the server's reason and the next statement
+    throws it. Ended while the next statement already runs, the server's
+    reason goes to that statement, and its `catch` sent `ROLLBACK` over the
+    connection the server had just closed; the rollback failed in the
+    driver's words, and those were thrown. Which of the two happens depends
+    on the load of the machine, so the test passed alone and failed in a
+    full run.
+  - **Reproduced** without timing: a statement running `pg_sleep(30)`,
+    ended by `pg_terminate_backend` from a second session once
+    `pg_stat_activity` shows it active, failed 5 of 5 runs with the driver's
+    words, without and with a bind parameter.
+  - **The fix.** `endedSession(e)`: the statement's error carries a SQLSTATE
+    of class `08` or `57`, not `57014`. Postgres ends the session with every
+    one of those, so no transaction is left to roll back, and none is sent,
+    in a statement's own transaction and in one with bind parameters alike.
+    The statement's error is thrown, and `lost()` takes its reason over the
+    driver's words for the socket closed after it, which the listener may
+    have heard first. Green on Postgres 12, 14, 16 and 18.
+  - **Deliberately not done.** The rollback's own failure is not caught:
+    rule 4.4 forbids catching an error and dropping it, and a rollback that
+    fails on a session the server did not end still says why. A driver
+    error, with no SQLSTATE, still gets its rollback: the connection may be
+    open, and its transaction with it. T5.1's test is unchanged: it was
+    right, and it now passes under load.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values
@@ -3255,6 +3520,12 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   where a join's orphans fall. It also picks the joins that are weighed
   against other keys, and those keys.
 - `write.ts` normalises output paths into `context/`.
+- `printedSince16` in `snapshot.ts` reads a view's definition as
+  `pg_get_viewdef` prints it, by its tokens (words, quoted names, literals,
+  parentheses) and the clause words around a FROM list, to drop the
+  qualification Postgres before 16 printed and 16 does not. It changes only
+  the text the fingerprint is taken over, and decides nothing about what a
+  column means.
 - `closest` in `mcp.ts` suggests the spellings nearest to a name the catalog,
   or `context/tables/`, does not have. It decides nothing: the name is refused
   whatever the suggestion.

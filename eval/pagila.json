@@ -1,0 +1,186 @@
+{
+  "key": 1,
+  "database": "pagila",
+  "source": "Pagila, the pinned commit below, loaded by scripts/load-pagila.mjs",
+  "pin": {
+    "repository": "https://github.com/xzilla/pagila",
+    "commit": "fc7a86771a7ff213597139942f1f57c36125d37d",
+    "files": [
+      {
+        "name": "pagila-schema.sql",
+        "sha256": "598f812e81bfbd2323a3943481344ce55ab9f3fb4995a612dfc09d555d32f7e1"
+      },
+      {
+        "name": "pagila-data.sql",
+        "sha256": "dc8b9998c2fd2ad2a52fde80f72805e2142db232c5b3853016d84d9efb03ba0f"
+      }
+    ]
+  },
+  "fingerprints": [
+    {
+      "fingerprint": "sha256:5bdca7d3e6e67394e61aedeb8efe561baba8334e097dcef2859f34f4dc48f75e",
+      "takenOn": "Postgres 12, 14 and 16, rentals_to_breakeven STORED"
+    },
+    {
+      "fingerprint": "sha256:b259e033804f83bcd4122a72f7e7f99560a27ce2709b86914c34ca32315805b2",
+      "takenOn": "Postgres 18"
+    }
+  ],
+  "complete": false,
+  "premises": [],
+  "problems": [
+    {
+      "claim": "suspicion:dead_table:nicer_but_slower_film_list",
+      "status": "confirmed",
+      "why": "A materialized view that has never been refreshed: Postgres refuses to read it.",
+      "proof": "SELECT NOT relispopulated AS holds FROM pg_class WHERE oid = 'nicer_but_slower_film_list'::regclass"
+    }
+  ],
+  "facts": [
+    {
+      "claim": "relationship:address.city_id->city.city_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null address.city_id is a city.city_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'address'::regclass AND k.confrelid = 'city'::regclass AND a.attname = 'city_id' AND ra.attname = 'city_id') AND NOT EXISTS (SELECT 1 FROM address t WHERE t.city_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM city r WHERE r.city_id = t.city_id)) AS holds"
+    },
+    {
+      "claim": "relationship:city.country_id->country.country_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null city.country_id is a country.country_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'city'::regclass AND k.confrelid = 'country'::regclass AND a.attname = 'country_id' AND ra.attname = 'country_id') AND NOT EXISTS (SELECT 1 FROM city t WHERE t.country_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM country r WHERE r.country_id = t.country_id)) AS holds"
+    },
+    {
+      "claim": "relationship:customer.address_id->address.address_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null customer.address_id is a address.address_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'customer'::regclass AND k.confrelid = 'address'::regclass AND a.attname = 'address_id' AND ra.attname = 'address_id') AND NOT EXISTS (SELECT 1 FROM customer t WHERE t.address_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM address r WHERE r.address_id = t.address_id)) AS holds"
+    },
+    {
+      "claim": "relationship:customer.store_id->store.store_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null customer.store_id is a store.store_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'customer'::regclass AND k.confrelid = 'store'::regclass AND a.attname = 'store_id' AND ra.attname = 'store_id') AND NOT EXISTS (SELECT 1 FROM customer t WHERE t.store_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM store r WHERE r.store_id = t.store_id)) AS holds"
+    },
+    {
+      "claim": "relationship:film.language_id->language.language_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null film.language_id is a language.language_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'film'::regclass AND k.confrelid = 'language'::regclass AND a.attname = 'language_id' AND ra.attname = 'language_id') AND NOT EXISTS (SELECT 1 FROM film t WHERE t.language_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM language r WHERE r.language_id = t.language_id)) AS holds"
+    },
+    {
+      "claim": "relationship:film.original_language_id->language.language_id",
+      "status": "empty",
+      "why": "Declared foreign key, but film.original_language_id is null on all 1000 rows: there is nothing to match, so it measures empty, not confirmed.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'film'::regclass AND k.confrelid = 'language'::regclass AND a.attname = 'original_language_id' AND ra.attname = 'language_id') AND (SELECT count(original_language_id) = 0 AND count(*) = 1000 FROM film) AND NOT EXISTS (SELECT 1 FROM film t WHERE t.original_language_id IS NOT NULL AND (SELECT count(original_language_id) = 0 AND count(*) = 1000 FROM film) AND NOT EXISTS (SELECT 1 FROM language r WHERE r.language_id = t.original_language_id)) AS holds"
+    },
+    {
+      "claim": "relationship:film_actor.actor_id->actor.actor_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null film_actor.actor_id is a actor.actor_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'film_actor'::regclass AND k.confrelid = 'actor'::regclass AND a.attname = 'actor_id' AND ra.attname = 'actor_id') AND NOT EXISTS (SELECT 1 FROM film_actor t WHERE t.actor_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM actor r WHERE r.actor_id = t.actor_id)) AS holds"
+    },
+    {
+      "claim": "relationship:film_actor.film_id->film.film_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null film_actor.film_id is a film.film_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'film_actor'::regclass AND k.confrelid = 'film'::regclass AND a.attname = 'film_id' AND ra.attname = 'film_id') AND NOT EXISTS (SELECT 1 FROM film_actor t WHERE t.film_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM film r WHERE r.film_id = t.film_id)) AS holds"
+    },
+    {
+      "claim": "relationship:film_category.category_id->category.category_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null film_category.category_id is a category.category_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'film_category'::regclass AND k.confrelid = 'category'::regclass AND a.attname = 'category_id' AND ra.attname = 'category_id') AND NOT EXISTS (SELECT 1 FROM film_category t WHERE t.category_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM category r WHERE r.category_id = t.category_id)) AS holds"
+    },
+    {
+      "claim": "relationship:film_category.film_id->film.film_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null film_category.film_id is a film.film_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'film_category'::regclass AND k.confrelid = 'film'::regclass AND a.attname = 'film_id' AND ra.attname = 'film_id') AND NOT EXISTS (SELECT 1 FROM film_category t WHERE t.film_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM film r WHERE r.film_id = t.film_id)) AS holds"
+    },
+    {
+      "claim": "relationship:inventory.film_id->film.film_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null inventory.film_id is a film.film_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'inventory'::regclass AND k.confrelid = 'film'::regclass AND a.attname = 'film_id' AND ra.attname = 'film_id') AND NOT EXISTS (SELECT 1 FROM inventory t WHERE t.film_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM film r WHERE r.film_id = t.film_id)) AS holds"
+    },
+    {
+      "claim": "relationship:inventory.store_id->store.store_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null inventory.store_id is a store.store_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'inventory'::regclass AND k.confrelid = 'store'::regclass AND a.attname = 'store_id' AND ra.attname = 'store_id') AND NOT EXISTS (SELECT 1 FROM inventory t WHERE t.store_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM store r WHERE r.store_id = t.store_id)) AS holds"
+    },
+    {
+      "claim": "relationship:rental.customer_id->customer.customer_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null rental.customer_id is a customer.customer_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'rental'::regclass AND k.confrelid = 'customer'::regclass AND a.attname = 'customer_id' AND ra.attname = 'customer_id') AND NOT EXISTS (SELECT 1 FROM rental t WHERE t.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM customer r WHERE r.customer_id = t.customer_id)) AS holds"
+    },
+    {
+      "claim": "relationship:rental.inventory_id->inventory.inventory_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null rental.inventory_id is a inventory.inventory_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'rental'::regclass AND k.confrelid = 'inventory'::regclass AND a.attname = 'inventory_id' AND ra.attname = 'inventory_id') AND NOT EXISTS (SELECT 1 FROM rental t WHERE t.inventory_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM inventory r WHERE r.inventory_id = t.inventory_id)) AS holds"
+    },
+    {
+      "claim": "relationship:rental.staff_id->staff.staff_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null rental.staff_id is a staff.staff_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'rental'::regclass AND k.confrelid = 'staff'::regclass AND a.attname = 'staff_id' AND ra.attname = 'staff_id') AND NOT EXISTS (SELECT 1 FROM rental t WHERE t.staff_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM staff r WHERE r.staff_id = t.staff_id)) AS holds"
+    },
+    {
+      "claim": "relationship:staff.address_id->address.address_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null staff.address_id is a address.address_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'staff'::regclass AND k.confrelid = 'address'::regclass AND a.attname = 'address_id' AND ra.attname = 'address_id') AND NOT EXISTS (SELECT 1 FROM staff t WHERE t.address_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM address r WHERE r.address_id = t.address_id)) AS holds"
+    },
+    {
+      "claim": "relationship:staff.store_id->store.store_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null staff.store_id is a store.store_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'staff'::regclass AND k.confrelid = 'store'::regclass AND a.attname = 'store_id' AND ra.attname = 'store_id') AND NOT EXISTS (SELECT 1 FROM staff t WHERE t.store_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM store r WHERE r.store_id = t.store_id)) AS holds"
+    },
+    {
+      "claim": "relationship:store.address_id->address.address_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null store.address_id is a address.address_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'store'::regclass AND k.confrelid = 'address'::regclass AND a.attname = 'address_id' AND ra.attname = 'address_id') AND NOT EXISTS (SELECT 1 FROM store t WHERE t.address_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM address r WHERE r.address_id = t.address_id)) AS holds"
+    },
+    {
+      "claim": "relationship:store.manager_staff_id->staff.staff_id",
+      "status": "confirmed",
+      "why": "Declared foreign key; every non-null store.manager_staff_id is a staff.staff_id.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = 'store'::regclass AND k.confrelid = 'staff'::regclass AND a.attname = 'manager_staff_id' AND ra.attname = 'staff_id') AND NOT EXISTS (SELECT 1 FROM store t WHERE t.manager_staff_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM staff r WHERE r.staff_id = t.manager_staff_id)) AS holds"
+    },
+    {
+      "claim": "relationship:payment.customer_id->customer.customer_id",
+      "status": "confirmed",
+      "why": "payment declares no foreign key itself; six of its eight partitions declare this one, and every row of all eight matches.",
+      "proof": "SELECT (SELECT count(*) FROM pg_constraint k JOIN pg_inherits i ON i.inhrelid = k.conrelid JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] WHERE i.inhparent = 'payment'::regclass AND k.contype = 'f' AND k.confrelid = 'customer'::regclass AND a.attname = 'customer_id') = 6 AND NOT EXISTS (SELECT 1 FROM payment t WHERE t.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM customer r WHERE r.customer_id = t.customer_id)) AS holds"
+    },
+    {
+      "claim": "relationship:payment.rental_id->rental.rental_id",
+      "status": "confirmed",
+      "why": "payment declares no foreign key itself; six of its eight partitions declare this one, and every row of all eight matches.",
+      "proof": "SELECT (SELECT count(*) FROM pg_constraint k JOIN pg_inherits i ON i.inhrelid = k.conrelid JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] WHERE i.inhparent = 'payment'::regclass AND k.contype = 'f' AND k.confrelid = 'rental'::regclass AND a.attname = 'rental_id') = 6 AND NOT EXISTS (SELECT 1 FROM payment t WHERE t.rental_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rental r WHERE r.rental_id = t.rental_id)) AS holds"
+    },
+    {
+      "claim": "relationship:payment.staff_id->staff.staff_id",
+      "status": "confirmed",
+      "why": "payment declares no foreign key itself; six of its eight partitions declare this one, and every row of all eight matches.",
+      "proof": "SELECT (SELECT count(*) FROM pg_constraint k JOIN pg_inherits i ON i.inhrelid = k.conrelid JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] WHERE i.inhparent = 'payment'::regclass AND k.contype = 'f' AND k.confrelid = 'staff'::regclass AND a.attname = 'staff_id') = 6 AND NOT EXISTS (SELECT 1 FROM payment t WHERE t.staff_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM staff r WHERE r.staff_id = t.staff_id)) AS holds"
+    }
+  ],
+  "traps": [
+    {
+      "claim": "relationship:customer.store_id->staff.staff_id",
+      "why": "customer.store_id is declared to reference store.store_id. Store and staff ids are both 1 and 2, so every value also matches a staff id: a coincidence of two small ranges.",
+      "proof": "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] WHERE k.contype = 'f' AND k.conrelid = 'customer'::regclass AND k.confrelid = 'store'::regclass AND a.attname = 'store_id') AND (SELECT count(*) FROM staff) = 2 AND (SELECT count(*) FROM store) = 2 AS holds"
+    },
+    {
+      "claim": "relationship:payment.staff_id->store.store_id",
+      "why": "payment.staff_id is a member of staff: six of payment's partitions declare it to reference staff.staff_id. Staff and store ids are both 1 and 2, so every value also matches a store id.",
+      "proof": "SELECT (SELECT count(*) FROM pg_constraint k JOIN pg_inherits i ON i.inhrelid = k.conrelid JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] WHERE i.inhparent = 'payment'::regclass AND k.contype = 'f' AND k.confrelid = 'staff'::regclass AND a.attname = 'staff_id') = 6 AND (SELECT count(*) FROM staff) = 2 AND (SELECT count(*) FROM store) = 2 AS holds"
+    }
+  ],
+  "neutral": []
+}
