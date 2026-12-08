@@ -7004,3 +7004,8 @@ of each lost point, in the format of section 4.7 of the plan.
   with no checks (not built); overall 90 over 31 tasks.
 - Commit: T9.5: A session the server ends mid-statement is reported in the
   server's words (score 100)
+- Afterwards, under load: T5.1's test alone, 80 runs, 4 at a time, beside 4
+  busy processes on 4 CPUs. The code before this task (36a158b): 77 pass, 3
+  fail with `database connection lost: Connection terminated
+  unexpectedly`. This task's (9921287): 80 pass. Alone the 3 in 80 would
+  not prove much; the proof is the test above, red 5 of 5 before the fix.
