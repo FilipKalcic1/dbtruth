@@ -361,6 +361,9 @@ Overview:
 | T9.3 | No key missing where none can be: a view or a materialized view | P0 |
 | T9.4 | View definitions fingerprinted as Postgres 16 prints them | P1 |
 | T9.5 | A session the server ends mid-statement is reported in the server's words | P1 |
+| T9.6 | A connection that crosses the network in plain text is named | P0 |
+| T9.7 | The MCP SDK and zod at versions without known advisories | P0 |
+| T9.8 | Text read from the database is data, never instructions | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2068,6 +2071,64 @@ same: a restart, an administrator, a database dropped with `FORCE`.
 **Docs.** `docs/setup.md`, the troubleshooting row of `database connection
 lost`: the reason is the server's when it gave one. NOTES entry; CHANGELOG.
 
+#### T9.6 A connection that crosses the network in plain text is named (P0)
+
+**Why.** The security review of 2026-12-13. `pg` encrypts a connection only
+when the URL or `PGSSLMODE` asks for it; `psql` tries TLS first. The URL the
+README and `docs/setup.md` show has no `sslmode`, and nothing says so: to a
+server that admits a plain connection (self-hosted, a VM, a container with a
+published port) the password and every sampled row cross the network as
+plain text, and `doctor` reports every check ok. Hosted Postgres usually
+refuses a plain connection, and the `could not connect` row already says to
+add `sslmode=verify-full`.
+
+**Build.**
+- After connecting, `connect()` asks whether the connection is plain text
+  across a network: the client asked for no TLS (a connection that asked for
+  it and could not have it fails before this, `pg` falls back to nothing),
+  the server's host is not this machine (not `localhost`, not an address in
+  `127.0.0.0/8`, not `::1`, not a Unix socket's directory), and neither the
+  URL's `sslmode` nor `PGSSLMODE` is `disable`, which says a plain connection
+  is meant. Then it warns, once per connection.
+- The warning: `the connection is not encrypted, and the server is not on
+  this machine: the password and the rows dbtruth reads cross the network as
+  plain text. End the URL with ?sslmode=verify-full, or with
+  ?sslmode=disable if a plain connection is meant`. It names no host, user
+  or database.
+- `dbtruth`, `check` and `mcp` print it on stderr as `WARNING: ...` and go
+  on: nothing is refused that ran before. `doctor` prints it as a `FAIL`
+  line after `connected to` and exits 1: it is the check that says what to
+  fix.
+
+**Tests.**
+- `test/safety.test.ts`: the decision, as a function: a remote host without
+  TLS warns; `localhost`, `127.0.0.1`, another address in `127.0.0.0/8`,
+  `::1` and a socket directory do not; TLS does not; `sslmode=disable` in the
+  URL and `PGSSLMODE=disable` do not; `sslmode=disable` in another
+  parameter's value does.
+- `test/wire.ts`: the proxy listens on an address it is given. Through one
+  on this machine's own outward IPv4 address: `connect()` warns once with the
+  message; with `sslmode=disable` it does not; `doctor` prints the `FAIL`
+  line and returns false; `check` prints the `WARNING` line on stderr, its
+  stdout and exit code those of a check on `localhost`. Every existing test,
+  on `localhost`, sees no warning.
+- Canary: through the outward address, with the canary in the user and the
+  database name, no line printed holds it.
+- Sabotage: the host test inverted; the warning never sent; `doctor` ignoring
+  it.
+
+**Acceptance.**
+- A1 A plain connection to a server not on this machine warns, once, with the
+  message; `doctor` prints it as `FAIL` and fails.
+- A2 `sslmode=disable` in the URL or `PGSSLMODE=disable` silences it; a
+  server on this machine and an encrypted connection never warn.
+- A3 The warning names no part of the URL.
+- A4 `check` prints it on stderr and changes neither its stdout nor its exit
+  code.
+
+**Docs.** `docs/setup.md`: the quick start says when to add `sslmode`, and
+the troubleshooting table has the warning's row. NOTES, CHANGELOG.
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -2100,6 +2161,7 @@ lost`: the reason is the server's when it gave one. NOTES entry; CHANGELOG.
 | `README.md`, `docs/*.md`, `CONTRIBUTING.md`, `test/readme.test.ts` | T9.2 |
 | `src/snapshot.ts` (`printedSince16`), `test/fixtures/viewdefs.json`, `test/viewdefs.ts`, `eval/fixture.json`, `eval/pagila.json` | T9.4 |
 | `src/safety.ts` (no rollback after a session the server ended) | T9.5 |
+| `src/safety.ts` (`plainTextAcrossNetwork`), `src/doctor.ts`, `test/wire.ts` | T9.6 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 

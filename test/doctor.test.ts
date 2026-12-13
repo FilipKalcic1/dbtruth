@@ -10,6 +10,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { doctor, type DoctorDeps, type DoctorOptions } from "../src/doctor.js";
+import { PLAIN_TEXT_ACROSS_NETWORK } from "../src/safety.js";
+import { countingProxy, outwardAddress } from "./wire.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
 const TSX = import.meta.resolve("tsx");
@@ -129,6 +131,20 @@ test("on the fixture every check is ok, as the owner and as a role that may only
       "ok ANTHROPIC_API_KEY works with claude-sonnet-5",
     ]);
   }
+});
+
+test("a plain connection to a server that is not on this machine is a FAIL line after connected, and the setup is not ready", { timeout: 20_000 }, async (t) => {
+  const through = await countingProxy(t, FIXTURE_URL, outwardAddress());
+  const { ready, lines } = await diagnose({ url: through.url, env: { ANTHROPIC_API_KEY: "sk-test" } }, { preflight: async () => {} });
+  assert.equal(ready, false, lines.join("\n"));
+  assert.deepEqual(lines.slice(3, 5), ["ok connected to fixture", `FAIL ${PLAIN_TEXT_ACROSS_NETWORK}`]);
+  assert.match(lines[5]!, /^ok Postgres \d+$/);
+  assert.deepEqual(lines.slice(6), ["ok read-only session proven", "ok 11 relations readable, 0 not", "ok ANTHROPIC_API_KEY works with claude-sonnet-5"], "every other check runs as before");
+  const disabled = new URL(through.url);
+  disabled.searchParams.set("sslmode", "disable");
+  const meant = await diagnose({ url: disabled.toString(), env: { ANTHROPIC_API_KEY: "sk-test" } }, { preflight: async () => {} });
+  assert.equal(meant.ready, true, meant.lines.join("\n"));
+  assert.ok(!meant.lines.some((line) => line.includes(PLAIN_TEXT_ACROSS_NETWORK)));
 });
 
 test("a role that can read some relations is told how many it cannot, and its password, which a URL must escape, is never printed", { timeout: 20_000 }, async () => {

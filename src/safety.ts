@@ -212,6 +212,8 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
   } catch (e) {
     throw new Error(connectFailure(e, opts.statementTimeoutSeconds));
   }
+  // Before anything is read: the password has crossed already, and the rows would follow it.
+  if (plainTextAcrossNetwork(client.host, Boolean(client.ssl), url, process.env.PGSSLMODE)) opts.warn?.(PLAIN_TEXT_ACROSS_NETWORK);
 
   // What opens the transaction every statement runs in. A pooler in transaction mode keeps one server connection for
   // a whole transaction, so both settings hold for the statement, and neither outlives it.
@@ -414,6 +416,34 @@ function connectFailure(e: unknown, timeoutSeconds: number): string {
 function endedSession(e: unknown): boolean {
   const state = sqlState(e);
   return state !== undefined && isConnectionLoss(state);
+}
+
+/** What connect warns of a connection that crosses a network in plain text. It names no host, user or database. */
+export const PLAIN_TEXT_ACROSS_NETWORK =
+  "the connection is not encrypted, and the server is not on this machine: the password and the rows dbtruth reads cross the network as plain text. End the URL with ?sslmode=verify-full, or with ?sslmode=disable if a plain connection is meant";
+
+/** The sslmode that says a plain connection is meant, in the URL or in PGSSLMODE, as libpq and pg read it. */
+const SSLMODE_DISABLE = "disable";
+
+/**
+ * Whether the connection crosses a network in plain text without having been asked to. pg encrypts a connection only
+ * when the URL or PGSSLMODE asks it to, and one that asked and could not have it fails to connect: pg falls back to
+ * nothing. So a connection made without TLS is plain text, and it crosses a network unless the server is on this
+ * machine: localhost, an address in 127.0.0.0/8, ::1, or a Unix socket's directory. sslmode=disable, in the URL's own
+ * parameter or in PGSSLMODE, says plain text is meant. A URL the URL parser cannot read names no sslmode here, so such a
+ * connection is warned of.
+ */
+export function plainTextAcrossNetwork(host: string, encrypted: boolean, url: string, pgsslmode: string | undefined): boolean {
+  if (encrypted || onThisMachine(host)) return false;
+  const sslmode = URL.canParse(url) ? new URL(url).searchParams.get("sslmode") : null;
+  return sslmode !== SSLMODE_DISABLE && pgsslmode !== SSLMODE_DISABLE;
+}
+
+/** A host that names this machine: a Unix socket's directory, localhost, an address in 127.0.0.0/8, or ::1. */
+function onThisMachine(host: string): boolean {
+  if (host.startsWith("/")) return true;
+  const bare = host.replace(/^\[(.*)\]$/, "$1");
+  return bare === "localhost" || bare === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bare);
 }
 
 /** A client-side failure (no SQLSTATE), a class 08 connection exception, or a class 57 shutdown. */

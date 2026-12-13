@@ -3505,6 +3505,48 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     open, and its transaction with it. T5.1's test is unchanged: it was
     right, and it now passes under load.
 
+## 0.4.6 (not released yet)
+
+- **T9.6: a connection that crosses the network in plain text is named.**
+  `connect()` warns when the connection is not encrypted, the server is not
+  on this machine, and nothing said a plain connection is meant; `doctor`
+  fails it.
+  - **Why.** The security review of 2026-12-13. `pg` encrypts only when the
+    URL or `PGSSLMODE` asks it to (`psql` tries TLS first), the URL the README
+    shows has no `sslmode`, and nothing said so: to a server that admits a
+    plain connection, the password and every sampled row crossed the network
+    as plain text while `doctor` printed every check ok. Measured with pg
+    8.23: a URL without `sslmode` and no `PGSSLMODE` leaves `client.ssl`
+    false, and a connection that asked for TLS from a server without it fails
+    with `The server does not support SSL connections`: pg never falls back,
+    `sslmode=prefer` included (it is an alias of `verify-full` in pg 8, and
+    with `uselibpqcompat` it still requires TLS). So `client.ssl` after a
+    successful connect says whether the connection is encrypted.
+  - **The rule.** `plainTextAcrossNetwork(host, encrypted, url, pgsslmode)`:
+    not encrypted; the host not this machine (`localhost`, `127.0.0.0/8`,
+    `::1` with or without brackets, a Unix socket's directory); and neither
+    the URL's own `sslmode` parameter nor `PGSSLMODE` is `disable`. A URL the
+    WHATWG parser cannot read names no `sslmode`, so such a connection is
+    warned of: the safe side. The host is matched as syntax, a hostname or an
+    address, never as a meaning.
+  - **What each command does.** `dbtruth`, `check` and `mcp` print
+    `WARNING: ...` on stderr, before anything is read, and go on: a setup
+    that ran before still runs. `doctor` prints it as `FAIL` after `connected
+    to` and exits 1, since it is the check that says what to fix. The message
+    names no host, user or database. The Action runs `check`, so a job is
+    warned and not failed.
+  - **Tested** through `test/wire.ts`' proxy listening on this machine's own
+    outward IPv4 address, which the client cannot tell from a server
+    elsewhere; every existing test, on `localhost`, sees no warning. The test
+    database's published port did not answer on that address in this
+    container, the proxy's listener did.
+  - **Deliberately not done.** Nothing is refused: a plain connection on a
+    private network is a choice, and `sslmode=disable` states it. The
+    certificate is not checked beyond what pg does for the `sslmode` given:
+    `no-verify` is encrypted, and not warned of. Before connecting nothing can
+    be told, since the driver decides from the URL and `PGSSLMODE`, so the
+    password of a warned connection has crossed already; the warning says so.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

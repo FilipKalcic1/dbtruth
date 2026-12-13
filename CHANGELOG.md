@@ -3,6 +3,15 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## 0.4.6 (not released yet)
+
+- A connection that is not encrypted, to a server that is not on your
+  machine, is named: `dbtruth`, `check` and `mcp` warn of it on stderr, and
+  `doctor` fails it. The Postgres driver encrypts only when the URL asks for
+  it, so end such a URL with `?sslmode=verify-full`, or with
+  `?sslmode=disable` if a plain connection is meant. Nothing that ran before
+  is refused.
+
 ## 0.4.5 (2026-12-08)
 
 - A schema too large for the model's input loses its least joined tables

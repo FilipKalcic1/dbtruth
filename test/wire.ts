@@ -3,6 +3,7 @@
 // parameters. It reads message frames, not chunks, so how TCP cuts the stream does not change the count.
 
 import { connect as tcpConnect, createServer, type Socket } from "node:net";
+import { networkInterfaces } from "node:os";
 import type { TestContext } from "node:test";
 
 const QUERY = 0x51; // 'Q'
@@ -11,8 +12,20 @@ const PROTOCOL_3 = 196608;
 /** A message's length field: four bytes, counting itself and not the type byte before it. */
 const LENGTH_BYTES = 4;
 
-/** Starts the proxy in front of the database of url; returns the URL through it and the round trips counted so far. */
-export async function countingProxy(t: TestContext, url: string): Promise<{ url: string; roundTrips: () => number }> {
+/** This machine's first IPv4 address that is not loopback: a host the client cannot tell from a server elsewhere. */
+export function outwardAddress(): string {
+  const found = Object.values(networkInterfaces())
+    .flat()
+    .find((address) => address !== undefined && address.family === "IPv4" && !address.internal);
+  if (found === undefined) throw new Error("this machine has no IPv4 address but loopback, so no host the client takes for another");
+  return found.address;
+}
+
+/**
+ * Starts the proxy in front of the database of url, listening on host; returns the URL through it, whose host is that
+ * address, and the round trips counted so far.
+ */
+export async function countingProxy(t: TestContext, url: string, host = "127.0.0.1"): Promise<{ url: string; roundTrips: () => number }> {
   const target = new URL(url);
   let roundTrips = 0;
   const sockets = new Set<Socket>();
@@ -44,7 +57,7 @@ export async function countingProxy(t: TestContext, url: string): Promise<{ url:
     client.on("end", () => upstream.end());
     upstream.on("end", () => client.end());
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   t.after(() => {
     for (const socket of sockets) socket.destroy();
     server.close();
@@ -52,7 +65,7 @@ export async function countingProxy(t: TestContext, url: string): Promise<{ url:
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("the proxy has no port");
   const through = new URL(url);
-  through.hostname = "127.0.0.1";
+  through.hostname = host;
   through.port = String(address.port);
   return { url: through.toString(), roundTrips: () => roundTrips };
 }

@@ -9,7 +9,7 @@
 
 import { resolveConfig, type Config, type Overrides } from "./config.js";
 import { createModel, DEFAULT_MODEL } from "./model.js";
-import { connect, DESCRIBED_RELATIONS, errorMessage, readSettings, resolveDatabaseUrl, type Db } from "./safety.js";
+import { connect, DESCRIBED_RELATIONS, errorMessage, PLAIN_TEXT_ACROSS_NETWORK, readSettings, resolveDatabaseUrl, type Db } from "./safety.js";
 
 // The oldest versions dbtruth supports, as README.md states and CI tests.
 const NODE_MINIMUM = 20;
@@ -77,19 +77,22 @@ export async function doctor(opts: DoctorOptions, deps: DoctorDeps = {}): Promis
   return nodeReady && databaseReady;
 }
 
-/** Checks 4 to 7, the ones that hold the connection; true when 4 to 6 pass. */
+/** Checks 4 to 7, the ones that hold the connection; true when 4 to 6 pass and the connection is not plain text across a network. */
 async function checkDatabase(url: string, cfg: Config, err: (line: string) => void): Promise<boolean> {
-  // 4. Connected, the session read-only and the proof taken, or one sentence on why not.
+  // 4. Connected, the session read-only and the proof taken, or one sentence on why not; and whether the connection
+  // crosses a network in plain text, which the full run only warns of and this check fails, since it says what to fix.
   let unproven = "";
+  let plainText = false;
   let db: Db;
   try {
-    db = await connect(url, { ...cfg, warn: (message) => (unproven = message) });
+    db = await connect(url, { ...cfg, warn: (message) => (message === PLAIN_TEXT_ACROSS_NETWORK ? (plainText = true) : (unproven = message)) });
   } catch (e) {
     err(`FAIL ${errorMessage(e)}`);
     return false;
   }
   try {
     err(`ok connected to ${db.database}`);
+    if (plainText) err(`FAIL ${PLAIN_TEXT_ACROSS_NETWORK}`);
     // 5. The statement guard admits SELECT and WITH only, so SHOW would be refused.
     const version = await db.catalog("SELECT current_setting('server_version_num')::int / 10000 AS major");
     if (!version.ok) throw new Error(`could not read the server version: ${version.message}`);
@@ -116,7 +119,7 @@ async function checkDatabase(url: string, cfg: Config, err: (line: string) => vo
     const { readable, unreadable } = r.rows[0]!;
     if (Number(unreadable) > 0) err(`note ${readable} relations readable, ${unreadable} not: measurements on those will be skipped`);
     else err(`ok ${readable} relations readable, ${unreadable} not`);
-    return db.readOnlyProven;
+    return db.readOnlyProven && !plainText;
   } finally {
     await db.close();
   }

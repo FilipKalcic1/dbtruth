@@ -77,6 +77,10 @@ DATABASE_URL=postgres://user:password@host:5432/dbname
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
+For a server that is not on your machine, end the URL with
+`?sslmode=verify-full`: without it the connection is not encrypted, and
+dbtruth warns.
+
 Then check the setup, and run it:
 
 ```bash

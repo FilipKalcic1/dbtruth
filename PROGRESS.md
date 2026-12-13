@@ -7054,3 +7054,39 @@ of each lost point, in the format of section 4.7 of the plan.
 - Steps 5 and 9 need `ANTHROPIC_API_KEY`: not done, as for 0.4.2, 0.4.3 and
   0.4.4. The model's accuracy stays unmeasured; T9.1's answer keys are
   ready for the first run with a key.
+
+## T9.6 A connection that crosses the network in plain text is named
+### Iteration 1: 100/100
+- From the security review of 2026-12-13 (asked for by the maintainer):
+  `pg` encrypts only when the URL or `PGSSLMODE` asks, the README's URL has
+  no `sslmode`, and `doctor` said every check ok over a plain connection.
+  Read in pg 8.23 and pg-connection-string: a URL without `sslmode` and no
+  `PGSSLMODE` leaves `client.ssl` false; a connection that asked for TLS
+  fails when the server answers `N`, `prefer` included, so `client.ssl`
+  after a successful connect says whether it is encrypted.
+- A remote host for the tests: the test database's port did not answer on
+  this container's outward address (192.0.2.2), a listener in the test did.
+  So `test/wire.ts`' proxy now takes the address it listens on, and
+  `outwardAddress()` gives the machine's first IPv4 that is not loopback.
+- Tests first, against stubs (the message `''`, the decision always false):
+  four red. The decision test: the message `''`; connect through the
+  outward address: warnings `[]`; `doctor`: every check ok, ready; `check`
+  as a process: the warning 0 times where 1 was expected. A first red run
+  failed instead on `could not connect`: the Docker daemon had stopped
+  again, restarted, and the second run was red for the reasons above.
+- Built: `plainTextAcrossNetwork` and `PLAIN_TEXT_ACROSS_NETWORK` in
+  `src/safety.ts`, the warning sent right after connecting; `doctor` prints
+  it as `FAIL` after `connected to` and fails. `URL.canParse` rather than a
+  caught parse error, which rule 4.4 forbids.
+- Full suite as root: 402 tests, 396 pass, 2 skipped, 4 fail, the four that
+  need a non-root user (the unreadable `.env`), as before.
+- Docs: `docs/setup.md`, a quick start paragraph and the warning's
+  troubleshooting row; one sentence under the README's `.env` block; NOTES
+  and CHANGELOG under a new 0.4.6 section.
+- Sabotage, three, each restored byte for byte: see `acceptance/manual.json`.
+- As root, `npm run acceptance -- --task T9.6` gave 40: the verify gate and
+  the three checks on `test/safety.test.ts` fail on the unreadable `.env`
+  test, which root reads. As the user ubuntu: 100/100, 13 checks and the
+  sabotage item.
+- Commit: T9.6: A connection that crosses the network in plain text is
+  named (score 100)
