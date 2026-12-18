@@ -2129,6 +2129,46 @@ add `sslmode=verify-full`.
 **Docs.** `docs/setup.md`: the quick start says when to add `sslmode`, and
 the troubleshooting table has the warning's row. NOTES, CHANGELOG.
 
+#### T9.7 The MCP SDK and zod at versions without known advisories (P0)
+
+**Why.** The security review of 2026-12-13: `npm audit --omit=dev` reports
+2 high. `@modelcontextprotocol/server` is pinned at exactly 2.1.0, inside
+three advisories for 2.0.0 to 2.2.x (GHSA-jm63-cq47-j5jp, one HTTP client's
+messages delivered to another; GHSA-46jr-4wx8-v453, one HTTP request
+exhausting memory during validation; GHSA-rvq5-wwqv-78pq, bearer tokens for
+another service accepted). All three are in the HTTP transport and its
+authentication; dbtruth serves only on stdio, so none is reachable the way
+it runs. But the exact pin gives every user 2.1.0, and `npm audit` in their
+project reports it as high, for a tool whose case is trust. `zod` below
+4.6.6 can exhaust memory validating an oversized constrained collection
+(GHSA-mrhx-c7xc-m3w5); `^4.5.4` already resolves to a fixed release on a
+fresh install, but not in this repository's lock, and not where a user's
+tree holds an older 4.x to share.
+
+**Build.**
+- `@modelcontextprotocol/server` and, for the tests, `@modelcontextprotocol/
+  client` at exactly 2.5.0, still exact, as T5.1 set; `zod` at `^4.6.6`;
+  the lock refreshed for them.
+- Nothing in `src/` changes unless the new SDK needs it.
+
+**Tests.**
+- `test/structure.test.ts`: the server SDK is at 2.3.0 or later, the client
+  at the server's version, and `zod`'s range starts at 4.6.6 or later, in
+  `package.json` and in the lock.
+- The MCP tests and the package smoke test, unchanged, pass on 2.5.0.
+- Sabotage: the server back at 2.1.0 in `package.json`; `zod`'s floor back
+  at 4.5.4.
+
+**Acceptance.**
+- A1 The pins are outside the advisories, in `package.json` and the lock.
+- A2 `npm audit --omit=dev` reports no vulnerability (manual: its output in
+  `PROGRESS.md`; the advisory database changes, so it is not a scored
+  command).
+- A3 Every MCP test and the package smoke test pass.
+
+**Docs.** NOTES, with the three advisories and why none was reachable;
+CHANGELOG.
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -2162,6 +2202,7 @@ the troubleshooting table has the warning's row. NOTES, CHANGELOG.
 | `src/snapshot.ts` (`printedSince16`), `test/fixtures/viewdefs.json`, `test/viewdefs.ts`, `eval/fixture.json`, `eval/pagila.json` | T9.4 |
 | `src/safety.ts` (no rollback after a session the server ended) | T9.5 |
 | `src/safety.ts` (`plainTextAcrossNetwork`), `src/doctor.ts`, `test/wire.ts` | T9.6 |
+| `package.json`, `package-lock.json` (MCP SDK 2.5.0, `zod` ^4.6.6) | T9.7 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 
