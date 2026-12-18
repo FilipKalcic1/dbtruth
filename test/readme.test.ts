@@ -4,11 +4,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { readEnvFile } from "../src/safety.js";
+import { config } from "../src/config.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 /** The README and every page of the documentation, by their path from the repository root. */
-const PAGES = ["README.md", "CONTRIBUTING.md", ...readdirSync(new URL("../docs/", import.meta.url)).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];
+const PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", ...readdirSync(new URL("../docs/", import.meta.url)).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];
 /** Where the README's links to the rest of the documentation point: npm shows the README without docs/. */
 const REPOSITORY = "https://github.com/FilipKalcic1/dbtruth";
 
@@ -225,4 +226,17 @@ test("docs/README.md and the README's table link every page of the documentation
     assert.ok(index.includes(`](${fromDocs})`), `docs/README.md does not link ${page}`);
     assert.ok(readme.includes(`](${REPOSITORY}/blob/main/${page})`), `the README's Documentation section does not link ${page}`);
   }
+});
+
+// ---------- SECURITY.md (T10.5) ----------
+
+test("SECURITY.md gives the runtime dependencies, the packages they install and the limits as the package and config.ts have them", () => {
+  const security = read("SECURITY.md").replace(/\s+/g, " ");
+  const lock = JSON.parse(read("package-lock.json")) as { packages: Record<string, { dev?: boolean; devOptional?: boolean; hasInstallScript?: boolean }> };
+  const installed = Object.entries(lock.packages).filter(([path, p]) => path !== "" && !p.dev && !p.devOptional);
+  for (const name of Object.keys(JSON.parse(read("package.json")).dependencies)) assert.ok(security.includes(`\`${name}\``), name);
+  assert.ok(security.includes(`; ${installed.length} packages with theirs`), `${installed.length} packages`);
+  assert.deepEqual(installed.filter(([, p]) => p.hasInstallScript).map(([path]) => path), [], "no install script");
+  assert.ok(security.includes(`at most ${config.categoricalMaxDistinct} distinct values, none longer than ${config.categoricalMaxValueLength} characters`));
+  assert.ok(security.includes(`and ${config.sampleRowsShown} sample rows per relation`));
 });

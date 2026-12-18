@@ -5,9 +5,12 @@ Part of dbtruth's documentation: [the README](../README.md) is the short version
 ## Quick start
 
 You need Node 20 or newer, a Postgres 12 or newer database you can read, and
-an Anthropic API key (create one at console.anthropic.com). Measured on
-schemas of up to 30 tables, one run costs between $0.10 and $0.25 of that key
-and takes one to two minutes, almost all of it waiting for the model.
+for all of `context/` an Anthropic API key (create one at
+console.anthropic.com). Measured on schemas of up to 30 tables, one run costs
+between $0.10 and $0.25 of that key and takes one to two minutes, almost all
+of it waiting for the model. Without a key a run calls no model and writes
+the rest: the per-table files and the snapshot, with the joins the schema's
+foreign keys declare measured.
 
 Put two settings in a `.env` file at the root of your repository, and add
 `.env` to `.gitignore` (create that file if the project has none): it holds a
@@ -47,7 +50,8 @@ dbtruth does not tell that from the data yet (planned for 0.5.0). Until it
 does, run dbtruth on a copy, as a role that bypasses it (the tables' owner, or
 a role with `BYPASSRLS`).
 
-No key yet? Leave its line out: `doctor` checks everything else without one.
+No key yet? Leave its line out: `doctor` checks everything else without one,
+and a run writes what needs no model.
 A third line, `ANTHROPIC_MODEL=<model id>`, picks the model; any Claude model
 id works. The default, `claude-sonnet-5`, is the current Sonnet-class model; a
 larger model costs more per run and, on the schemas measured so far, found the

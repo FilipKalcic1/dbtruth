@@ -3507,6 +3507,38 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
 
 ## 0.5.0 (not released yet)
 
+- **T10.5: `SECURITY.md`, the README, and trying it without a database.**
+  - **`SECURITY.md`**, each statement checked against the code: what the
+    first request carries by default (the extract without samples, field by
+    field) and with `--with-samples` (the limits in `config.ts`), what the
+    second carries, the headers the SDK adds, what is never sent; no
+    telemetry (no `fetch` or HTTP client in `src/`, the two imports
+    `test/structure.test.ts` pins); no install script among the 25 packages
+    the lockfile installs at run time; provenance, seen on 0.4.5 with
+    `npm view dbtruth@0.4.5 dist.attestations`; the read-only guarantees.
+    `test/readme.test.ts` pins the dependency names, the package count, the
+    absence of install scripts and the limits to `package.json`,
+    `package-lock.json` and `config.ts`, and checks its links as it does
+    every page's.
+  - **The README.** The box under the demo replaces the section "What
+    leaves your machine" further down, and adds `--dry-run` and the run
+    without a key. The key is no longer a need in the three steps. The
+    paragraph on Windows, Git Bash, Cursor and VS Code is one line with a
+    link; what was only in it (approving the server, how to see it works)
+    moved to `docs/agents.md`. "Try it without your own database": clone,
+    `docker compose up -d --wait`, `npx -y dbtruth@latest` on the fixture.
+  - **The three commands, run by hand** from a fresh clone: the compose
+    file came up healthy in 7 s; `npx -y dbtruth@latest` inside the clone
+    ran the package from the registry, not the clone (0.4.5, which stops
+    for the key: the section describes 0.5.0); the packed package without a
+    key wrote the 11 table files and exited 0, and its `--dry-run` file holds
+    no `canary-pii`.
+  - **Deliberately not done.** No `dbtruth demo` command: proposed, not
+    built, since it needs Docker as the three commands do. The section does
+    not promise the fixture's planted problems without a key: none is a
+    declared join. The reporting address is a placeholder,
+    `security-contact@example.com`, for the maintainer to replace.
+
 - **T10.4: a role that can only read.** `docs/setup.md` gains "A role that
   can only read", SQL to paste, and the read-only warning ends with a link
   to it.

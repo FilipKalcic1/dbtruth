@@ -7205,3 +7205,35 @@ of each lost point, in the format of section 4.7 of the plan.
 - `npm run verify` as ubuntu: green, 412 tests, 410 pass, 2 skipped.
 - Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
 - Commit: T10.4: A role that can only read (score 100)
+
+## T10.5 `SECURITY.md`, the README, and trying it without a database
+### Iteration 1: 100/100
+- `SECURITY.md` written, then each statement checked against the code:
+  the fields `extract()` keeps without samples (`years` only for a time
+  column the rule would hide), the limits in `config.ts` (50, 30, 2 rows
+  per value, 15 rows), what `write()` hands the second request, the SDK's
+  headers, `BEGIN`/`ROLLBACK` and the write test besides `SELECT`/`WITH`,
+  `doctor`'s request for the model by name. Provenance seen with
+  `npm view dbtruth@0.4.5 dist.attestations` (SLSA provenance v1); the
+  lockfile's 25 run-time packages, none with an install script.
+- Tests first for what can drift: `test/readme.test.ts` checks the
+  dependency names, the package count, no install script and the limits
+  against `package.json`, `package-lock.json` and `config.ts`, and
+  `SECURITY.md` joins the pages whose links are checked. Red before the
+  page existed.
+- README: the box under the demo (the default, `--dry-run`, no key, no
+  model calls in `check`, the Action and MCP, read-only, the role), the key
+  optional in step 1, the agent paragraph cut to a line (the rest moved to
+  `docs/agents.md`), "Try it without your own database", a row for
+  `SECURITY.md` in both indexes. 163 lines.
+- The three commands by hand, from `git clone --depth 1` of the branch into
+  an empty directory, the repository's container stopped for the port:
+  `docker compose up -d --wait` healthy in 7 s; `npx -y dbtruth@latest`
+  there ran 0.4.5 from the registry (stops for the key, as 0.4.5 does);
+  `npx -y --package=<packed tarball> dbtruth --url .../fixture` without a
+  key: 11 table files and the snapshot, 3 declared joins confirmed, the
+  three lines on what needs a model, exit 0; with `--dry-run`, 0
+  `canary-pii` in the file. `docker compose down -v`, container restarted.
+- `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.5: `SECURITY.md`, the README, and trying it without a database (score 100)

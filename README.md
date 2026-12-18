@@ -13,6 +13,28 @@ agents, CI, what is sent and what never is, and how it works.**
 
 ![An agent writes an inner join and loses 60 orders; dbtruth runs; the agent reads context/README.md and writes a left join](https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/demo.gif)
 
+> **What leaves your machine.** All of it, as the code does it, is in
+> [SECURITY.md](https://github.com/FilipKalcic1/dbtruth/blob/main/SECURITY.md).
+>
+> - **No values by default.** A run sends the schema (names, types, keys,
+>   comments, view definitions) and per-column statistics (counts, null
+>   rates) to the Anthropic API, with your key. No row and no list of values:
+>   `--with-samples` adds those, and even then a column with many distinct
+>   values is sent as `"[hidden]"` and never read out of the database.
+> - **See it first.** `npx dbtruth --dry-run` writes the request a run would
+>   send to `context/dry-run-payload.json`, and sends nothing. It needs no key.
+> - **No key, no model.** Without `ANTHROPIC_API_KEY` a run sends nothing but
+>   its queries to your database: it measures the joins your foreign keys
+>   declare, and writes `context/tables/`.
+> - **`check`, the GitHub Action and the MCP server make no model calls.**
+>   The MCP server answers your agent, which passes the answers to its model:
+>   names, counts, rates and the values of categorical columns, never a
+>   hidden value.
+> - **Nothing is written to your database.** Every statement runs read-only
+>   and is rolled back at once. Better still, connect as
+>   [a role that can only read](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#a-role-that-can-only-read).
+> - No telemetry, and no server of ours.
+
 ## In three steps
 
 dbtruth is one tool in three parts. Each step works on its own, and each one
@@ -20,14 +42,15 @@ builds on the one before.
 
 | Step | You need | It costs |
 |---|---|---|
-| 1. Measure | Node 20 or newer, a Postgres 12 or newer database you can read, and an Anthropic API key from [console.anthropic.com](https://console.anthropic.com). A Claude Pro or Max subscription does not include one. | about $0.10 to $0.25 of that key per run |
+| 1. Measure | Node 20 or newer and a Postgres 12 or newer database you can read; for all of `context/`, an Anthropic API key from [console.anthropic.com](https://console.anthropic.com). A Claude Pro or Max subscription does not include one. | nothing without a key; with one, about $0.10 to $0.25 of it per run |
 | 2. Give it to your agent | Claude Code, and the `.env` from step 1: the server reads the database URL there | nothing more: the server calls no model |
 | 3. Keep it true | a GitHub repository, and a database GitHub's runners can reach | nothing more: no model, no key |
 
 **1. Measure your database.** In a minute or two you get `context/`: what
 each table holds, and every join and suspicion measured on the data, with the
-query that measured it. Commit it, except the `.env`. See the
-[Quick start](#quick-start) below.
+query that measured it. Without a key you get the per-table files and the
+joins your foreign keys declare, measured. Commit it, except the `.env`. See
+the [Quick start](#quick-start) below.
 
 ![context/tables/orders.md from a real run on the test fixture](https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/steps/1-measure.png)
 
@@ -40,14 +63,10 @@ npx dbtruth init --skill
 claude mcp add --transport stdio dbtruth -- npx -y dbtruth mcp
 ```
 
-On native Windows, in Git Bash and in Cursor the server is added differently:
+On native Windows, in Git Bash, in Cursor, or with no `claude` command (the
+VS Code extension), the server is added differently:
 [Giving it to your agent](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#measuring-while-it-writes-dbtruth-mcp)
-shows each. With no `claude` command, as in the VS Code extension, put the
-server in `.mcp.json` at the root of the project, as that page shows, and
-approve it when Claude Code asks. The skill is enough to make Claude use it;
-the line `init` suggests for `CLAUDE.md` is optional. To see that it works,
-ask Claude to write a query on two of your tables: before it answers, it
-reads `context/` or calls a dbtruth tool.
+shows each, and how to see that it works.
 
 ![A real Claude Code session: the skill, context/ and the dbtruth tools before the join](https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/steps/2-agent.png)
 
@@ -66,11 +85,30 @@ this is the step that runs the check:
 
 ![The Action's comment on a pull request that broke a join](https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/steps/3-ci.png)
 
+## Try it without your own database
+
+With Node 20 and Docker. A clone of this repository holds the database it is
+tested on: a small shop with made-up data and six problems planted in it,
+listed at the top of [test/fixtures/seed.sql](https://github.com/FilipKalcic1/dbtruth/blob/main/test/fixtures/seed.sql).
+
+```bash
+git clone --depth 1 https://github.com/FilipKalcic1/dbtruth && cd dbtruth
+docker compose up -d --wait
+npx -y dbtruth@latest --url postgres://dbtruth:dbtruth@localhost:54329/fixture
+```
+
+Without a key this writes `context/tables/` and measures the three joins the
+schema declares, none of them a planted problem. Run it again with
+`--dry-run` to see what a run with a key sends (none of the fake personal
+data in it, marked `canary-pii`), or with `ANTHROPIC_API_KEY` set for the
+rest. `docker compose down -v` removes the database.
+
 ## Quick start
 
 Put two settings in a `.env` file at the root of your repository, and add
-`.env` to `.gitignore`: it holds a password and a key. `npx dbtruth init`
-writes the file for you, with its lines commented out.
+`.env` to `.gitignore`: it holds a password and a key. Without a key, leave
+its line out. `npx dbtruth init` writes the file for you, with its lines
+commented out.
 
 ```
 DATABASE_URL=postgres://user:password@host:5432/dbname
@@ -104,21 +142,6 @@ the model: read [the quick start in detail](https://github.com/FilipKalcic1/dbtr
 first. If a command stops with a message, its cause and fix are in
 [Troubleshooting](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#troubleshooting).
 
-## What leaves your machine
-
-- **Nothing is written to your database.** Every statement runs in a
-  read-only transaction that is rolled back at once, and before anything else
-  dbtruth checks that the server refuses a write.
-- **The model sees no values unless you ask.** A full run sends the schema
-  and per-column statistics to the Anthropic API with your key, and no row
-  values. `--with-samples` adds sample rows and the values of categorical
-  columns, a few short values that repeat; every other value is sent as
-  `"[hidden]"` and is never read out of the database.
-- **`check`, the GitHub Action and the MCP server call no model.**
-- No telemetry, and no database content passes through a server of ours.
-
-In full: [What it sends, and what it never does](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/privacy.md).
-
 ## Documentation
 
 | Page | What is in it |
@@ -126,6 +149,7 @@ In full: [What it sends, and what it never does](https://github.com/FilipKalcic1
 | [Setup, commands and troubleshooting](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md) | the quick start in detail (poolers, row level security, the model, `init`, `doctor`, monorepos), every command, and every message dbtruth prints with its cause and fix |
 | [Giving it to your agent](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md) | `CLAUDE.md`, Cursor and other agents, the MCP server and its four tools, the skill |
 | [Keeping context true: check and CI](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/check-and-ci.md) | `dbtruth check`, the GitHub Action and its workflow, the Team tier |
+| [Security](https://github.com/FilipKalcic1/dbtruth/blob/main/SECURITY.md) | what is sent, by default and with `--with-samples`, and what never is; no telemetry; installing it; the read-only guarantees; reporting a vulnerability |
 | [What it sends, and what it never does](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/privacy.md) | the read-only guarantees, which values the model may see, the line printed before the first call, what an agent gets |
 | [How it works](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/how-it-works.md) | the pipeline, how a join and a suspicion are measured, a real run's output, tuning, what it does not do |
 | [Contributing](https://github.com/FilipKalcic1/dbtruth/blob/main/CONTRIBUTING.md) | the test databases, the tests and gates, scoring a task and a run's accuracy |

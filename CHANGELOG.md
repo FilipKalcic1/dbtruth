@@ -31,6 +31,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   not even the key check, so it needs no key. The file is exactly what the
   Anthropic SDK is handed. A run's second request is written from the
   model's reply to the first, so it cannot be shown in advance.
+- `SECURITY.md`: what a run sends, by default and with `--with-samples`,
+  and what it never does; no telemetry; no install scripts, provenance and
+  the runtime dependencies; the read-only guarantees; how to report a
+  vulnerability. The README opens with what leaves your machine, and shows
+  how to try dbtruth on its test database in three commands.
 - A connection that is not encrypted, to a server that is not on your
   machine, is named: `dbtruth`, `check` and `mcp` warn of it on stderr, and
   `doctor` fails it. The Postgres driver encrypts only when the URL asks for
