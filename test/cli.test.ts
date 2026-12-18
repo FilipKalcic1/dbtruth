@@ -110,12 +110,13 @@ test("--dotenv reads the file it names, and a missing one exits 1 with one line 
   const { root, api } = repository();
   mkdirSync(join(root, "settings"));
   writeFileSync(join(root, "settings", "db.env"), "DATABASE_URL=postgres://nobody:pw@localhost:1/none\n");
-  // The URL is only in the named file, so the run gets past it and stops for want of a key, before any network.
+  // The URL is only in the named file, so the run gets past it and, with no key to stop for, fails on the database the
+  // URL names, where nothing listens.
   const file = join("..", "..", "settings", "db.env");
   const named = cli(["--dotenv", file], api);
   assert.equal(named.status, 1);
   assert.equal(named.stderr.split("\n")[0], `reading settings from ${file}`);
-  assert.match(named.stderr, /^dbtruth: no API key found\. /m);
+  assert.match(named.stderr, /^dbtruth: could not connect to the database: nothing is listening at the host and port in the URL/m);
 
   const missing = cli(["--dotenv", "nope.env"], api);
   assert.equal(missing.status, 1);

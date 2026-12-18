@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import pg from "pg";
+import { copyOfFixture } from "./copies.js";
 import { command, fakeApi, type ApiRequest } from "./local.js";
 import type { Extract } from "../src/schemas.js";
 
@@ -136,4 +138,62 @@ test("--dry-run=<file> writes there, and with --with-samples the file holds the 
   const sent = JSON.parse(written(cwd, "out/payload.json").messages[0]!.content) as Extract;
   assert.ok(sampleRows(sent) > 0 && valueLists(sent).length > 0);
   assert.doesNotMatch(text, CANARY);
+});
+
+const CLEAN_URL = FIXTURE_URL.replace(/\/fixture$/, "/clean");
+const NO_KEY_LINE = "no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare";
+const noKeyLines = (joins: number) => [
+  `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
+  "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+  "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
+];
+
+/** Every join the catalog's foreign keys declare, one per column pair, as a relationship's id spells it. */
+async function declaredJoins(url: string): Promise<string[]> {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT format('relationship:%s.%s->%s.%s', c.conrelid::regclass, a.attname, c.confrelid::regclass, b.attname) AS id
+         FROM pg_constraint c, unnest(c.conkey, c.confkey) AS k(f, t), pg_attribute a, pg_attribute b
+        WHERE c.contype = 'f' AND a.attrelid = c.conrelid AND a.attnum = k.f AND b.attrelid = c.confrelid AND b.attnum = k.t`,
+    );
+    return rows.map((r) => r.id).sort();
+  } finally {
+    await client.end();
+  }
+}
+
+test("without a key a run makes no request, measures every declared join, writes the per-table files and the snapshot, and exits 0 when nothing is found", { timeout: 60_000 }, async () => {
+  const api = await fakeApi();
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
+    const run = await command(["--url", CLEAN_URL], { ANTHROPIC_BASE_URL: api.baseUrl }, cwd);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(api.requests, [], "no request of any kind");
+    const joins = await declaredJoins(CLEAN_URL);
+    assert.ok(joins.length > 0);
+    const lines = run.stderr.trimEnd().split("\n");
+    assert.ok(lines.includes(NO_KEY_LINE), run.stderr);
+    assert.deepEqual(lines.slice(-3), noKeyLines(joins.length));
+    assert.equal(run.stdout, "");
+    const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
+    assert.deepEqual(Object.keys(snapshot.verdicts).sort(), joins);
+    assert.ok(Object.values(snapshot.verdicts).every((v) => v.status === "confirmed"), JSON.stringify(snapshot.verdicts));
+    assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["snapshot.json", "tables"]);
+    assert.equal(readdirSync(join(cwd, "context", "tables")).length, 10, "one file per relation of clean");
+  } finally {
+    api.stop();
+  }
+});
+
+test("without a key a declared join with orphans is broken, and the run exits 2, never 1", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  // The fixture's undeclared join that misses 12% of its rows, now declared, and not checked against the rows there.
+  await copy.sql("ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID");
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
+  const run = await command(["--url", copy.url], {}, cwd);
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /^  orders\.customer_id->customers\.id  hit rate 88\.0%$/m);
+  assert.deepEqual(run.stderr.trimEnd().split("\n").slice(-3), noKeyLines((await declaredJoins(copy.url)).length));
 });

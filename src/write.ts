@@ -1,6 +1,6 @@
 // write.ts: Verified -> Files, and Files -> disk. README and ENTITIES from one call, prompt B,
-// validated, and sent no more than the model's input ceiling; one file per relation rendered
-// from the measurements, no call at all.
+// validated, and sent no more than the model's input ceiling, and not at all without a model; one
+// file per relation rendered from the measurements, no call at all.
 //
 // This module owns the output directory. Paths are confined to context/ and made
 // safe for every filesystem, files from a previous run that this one does not write
@@ -17,13 +17,14 @@ export const OUTPUT_DIR = "context";
 export const SNAPSHOT_FILE = "snapshot.json";
 
 /**
- * The files of a run: README and ENTITIES from prompt B, sent Verified as fitForWriter holds it, and one file per
- * relation rendered from Verified whole, which wins over a file of the same name. The note says what prompt B was not
- * sent.
+ * The files of a run: README and ENTITIES from prompt B, sent Verified as fitForWriter holds it, when there is a model,
+ * and one file per relation rendered from Verified whole, which wins over a file of the same name. The note says what
+ * prompt B was not sent.
  */
-export async function write(model: Model, verified: Verified, limits: { modelMaxInputTokens: number; charsPerToken: number }, options?: AskOptions): Promise<{ files: Files; reduced?: string }> {
-  const { verified: sent, reduced } = fitForWriter(verified, limits);
-  const written: Files = sent ? await model.ask("write", sent, FilesSchema, options) : {};
+export async function write(model: Model | undefined, verified: Verified, limits: { modelMaxInputTokens: number; charsPerToken: number }, options?: AskOptions): Promise<{ files: Files; reduced?: string }> {
+  const fit: ReturnType<typeof fitForWriter> = model ? fitForWriter(verified, limits) : {};
+  const { verified: sent, reduced } = fit;
+  const written: Files = model && sent ? await model.ask("write", sent, FilesSchema, options) : {};
   const rendered = Object.fromEntries(verified.tables.map((t) => [tableFileName(t.name), tableFile(verified, t)]));
   const out: Files = {};
   const taken = new Set<string>();

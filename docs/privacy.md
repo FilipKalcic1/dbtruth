@@ -62,6 +62,13 @@ which value of a type column selects which table, so it proposes less, and
 verify measures what it proposes as before. `--no-samples`, which asked for
 today's default before 0.5.0, is still accepted and changes nothing.
 
+**Without a key nothing is sent.** With no `ANTHROPIC_API_KEY`, a run makes
+no request to the API at all. It reads the database as any run does,
+measures the joins the schema's foreign keys declare, and writes
+`context/tables/` and `context/snapshot.json`; what needs the model,
+`context/README.md`, `context/ENTITIES.md`, what each table is for, the joins
+no key declares and the suspicions, is not written, and the run says so.
+
 **See it before it is sent.** `npx dbtruth --dry-run` does everything a run
 does up to its first request, then writes that request's body to
 `context/dry-run-payload.json` (or `--dry-run=<file>`) and sends nothing: no

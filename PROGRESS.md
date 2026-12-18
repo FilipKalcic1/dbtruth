@@ -7155,3 +7155,32 @@ of each lost point, in the format of section 4.7 of the plan.
 - Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
 - Commit: T10.2: `--dry-run`: the request, written, and nothing sent (score
   100)
+
+## T10.3 A run without an API key
+### Iteration 1: 100/100
+- Tests first, two in `test/sent.test.ts`: with no key and the stand-in API
+  catching any request, a run on `clean` makes none, exits 0, writes
+  `context/snapshot.json` whose verdicts are exactly the joins the catalog's
+  foreign keys declare (read in the test with its own query on
+  `pg_constraint`), all confirmed, and one file per relation, no README.md
+  or ENTITIES.md, and ends with the three lines; on a copy of
+  `fixture_template` where `orders.customer_id` gets a `NOT VALID` foreign
+  key over its 12% orphans, exit 2 and the broken line. Red, both: exit 1,
+  no API key found.
+- Built: `declaredClaims()` in `src/contextualize.ts`; `write()` takes an
+  optional model; in `src/cli.ts` a run is keyless when no key is in the
+  settings and no transport is injected, is not trimmed to the model's
+  input, prints its line in place of the disclosure, and `withoutModel()`'s
+  three lines after the summary. `doctor`'s note changed with it.
+- Changed with the behavior, named in NOTES: the integration test that
+  expected exit 1 for a missing key before the database was touched (now:
+  the run goes on and fails on the database), and `--dotenv`'s test in
+  `test/cli.test.ts`, which stopped for want of a key (now: on the URL).
+- Seen by hand on `clean`: the line, the progress lines with
+  `contextualize: 0 tables described, 11 claims to test`, the summary, the
+  three lines, exit 0; `context/tables/posts.md` lists its five declared
+  joins, confirmed.
+- `npm run verify` as ubuntu: green, 410 tests, 408 pass, 2 skipped. As
+  root the two `.env`-unreadable tests fail as always.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.3: A run without an API key (score 100)

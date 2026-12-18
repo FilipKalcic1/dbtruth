@@ -14,7 +14,7 @@ import { countingProxy, outwardAddress } from "./wire.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
 const CANARY = /canary-pii/;
-const NO_KEY = "note no API key: a full run needs ANTHROPIC_API_KEY; doctor, check and mcp do not";
+const NO_KEY = "note no API key: a run measures the declared joins without a model, and writes no README.md or ENTITIES.md; doctor, check and mcp need none";
 
 /** The fixture URL as another user, percent-encoded as a URL must be. */
 function fixtureAs(user: string, password: string): string {

@@ -14,6 +14,13 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   whether any value is sent. Without values the model cannot tell
   `'Pending'` from `'pending'`, or which value of a type column selects
   which table, so it proposes less: add `--with-samples` for that.
+- A run without `ANTHROPIC_API_KEY` no longer stops. It sends nothing to a
+  model, measures the joins the schema's foreign keys declare, writes
+  `context/tables/` and `context/snapshot.json` as any run does, and says
+  what it did not write and why: `context/README.md`, `context/ENTITIES.md`,
+  what each table is for, the joins no key declares, and the suspicions,
+  which need the model. The exit code keeps its meaning (2 when a declared
+  join is broken); a missing key is never 1.
 - `--dry-run` shows what a run sends before anything is: it reads the
   database as a run does, writes the body of the first request to
   `context/dry-run-payload.json` (or `--dry-run=<file>`), and sends nothing,

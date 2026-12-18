@@ -3507,6 +3507,44 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
 
 ## 0.5.0 (not released yet)
 
+- **T10.3: a run without an API key.** With no `ANTHROPIC_API_KEY` in the
+  settings, as `doctor` judges it, and no injected transport, the run makes
+  no request and does not stop.
+  - **Why.** A paid key was the price of seeing anything at all, and of a
+    snapshot for `check`, which itself needs none.
+  - **What it measures.** `declaredClaims()` in `contextualize.ts`: every
+    join a declared foreign key makes, basis `stated`, confidence 1, as
+    prompt A is told to propose them, through `claimsSchema` like a model's
+    reply. Verify, the verdicts, the per-table files and the snapshot are
+    any run's. `write()` takes no model and renders only the per-table
+    files. The extract is not trimmed to the model's input, since nothing is
+    sent: a schema over the ceiling keeps every relation.
+  - **What it cannot.** Prompt A is where joins come from: a join the schema
+    does not declare, the main thing dbtruth finds, a suspicion, an entity,
+    and what a table is for need the model. Said on stderr before measuring,
+    and in three lines after the summary: written, not written and why, how
+    to get the rest.
+  - **Exit codes.** Unchanged in meaning: 2 when a measured join is broken
+    (a `NOT VALID` foreign key with orphans, in the tests), 0 otherwise, 1
+    only when the run could not run. A key that is set and rejected is still
+    1: it is a setup to fix, not a missing key.
+  - **Tests changed with this behavior.** `test/integration.test.ts`, "the
+    CLI exits 1 with a clear message when no API key can be resolved, before
+    touching the database", is now "the CLI with no API key does not stop for
+    it": the same setup, a URL where nothing listens, and the run fails on
+    the database instead. `test/cli.test.ts`, "--dotenv reads the file it
+    names", expected the run to stop for want of a key; it now stops on that
+    URL. `doctor`'s note for a missing key says what a run does without one.
+  - **Deliberately not done.** A run with only `ANTHROPIC_AUTH_TOKEN` set,
+    which the SDK would have used and dbtruth never documented, now runs
+    without a model; `doctor` already said `no API key` for it. A keyless
+    run in a repository whose `context/` came from a run with a key
+    replaces it with the smaller one and removes `README.md` and
+    `ENTITIES.md`, as any run removes what it does not write again; it is
+    not refused, and git shows the change before it is committed. Composite
+    foreign keys are claimed one column pair at a time, as the extract lists
+    them and as a model's claims are measured (T8.2 is not built).
+
 - **T10.2: `--dry-run`, the request written and nothing sent.** It runs as
   a run does up to the first request, writes that request's body as JSON
   and returns 0.

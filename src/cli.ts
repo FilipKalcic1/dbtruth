@@ -11,7 +11,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } from "./check.js";
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
-import { contextualize } from "./contextualize.js";
+import { contextualize, declaredClaims } from "./contextualize.js";
 import { doctor } from "./doctor.js";
 import { extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
@@ -58,10 +58,11 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
   const { env, cfg, url } = found;
 
   // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id. A dry
-  // run sends nothing at all.
+  // run sends nothing at all, and nor does a run without a key: it measures what the schema declares.
   const model = env.ANTHROPIC_MODEL || DEFAULT_MODEL;
+  const keyless = opts.dryRun === undefined && !env.ANTHROPIC_API_KEY && !deps.transport;
   const ai =
-    opts.dryRun === undefined
+    opts.dryRun === undefined && !keyless
       ? createModel({
           rawDir: join(opts.cwd, OUTPUT_DIR),
           model,
@@ -82,11 +83,13 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const serverVersionNum = Number(version.rows[0]!.num);
     const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal) });
     for (const miss of raw.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
-    const { extract: extracted, reduced } = fitToContext(raw, cfg);
+    // Trimmed to the model's input only where there is one to send it to.
+    const { extract: extracted, reduced } = keyless ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
     const effort = effortFor(extracted.schemaTokens, cfg);
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
-    opts.err(
+    if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare");
+    else opts.err(
       `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
         `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
         (extracted.skipped.length ? ` (${extracted.skipped.length} skipped)` : "") +
@@ -96,11 +99,11 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
-    if (!ai) return dryRun(opts, opts.dryRun ?? DRY_RUN, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
+    if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
 
     // 6. Contextualize. 7. Verify. 8. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
-    const claims = await contextualize(ai, extracted, { effort });
+    const claims = ai ? await contextualize(ai, extracted, { effort }) : declaredClaims(extracted);
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
     const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog));
@@ -117,13 +120,23 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
     if (opts.json) opts.out(JSON.stringify(verified, null, 2));
     for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped)) opts.err(line);
-    const used = ai.usage();
-    if (used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
-    if (used.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
+    const used = ai?.usage();
+    if (used && used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
+    if (used?.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
+    if (keyless) for (const line of withoutModel(claims.relationships.length)) opts.err(line);
     return exitCode(verified);
   } finally {
     await db.close();
   }
+}
+
+/** What a run without a key wrote, what it did not and why, and how to get the rest. */
+function withoutModel(joins: number): string[] {
+  return [
+    `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
+    "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+    "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
+  ];
 }
 
 /** Writes the body of the request a run sends first to file, relative to cwd, and says so: 0, or 1 when it cannot be written. */

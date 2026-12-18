@@ -207,20 +207,18 @@ test("a connection the server closes while the model answers stops the run with 
   assert.equal(model.requests.length, 1, "stopped at the first statement after the model's answer");
 });
 
-test("the CLI exits 1 with a clear message when no API key can be resolved, before touching the database", () => {
-  // Empty ANTHROPIC_API_KEY makes the SDK fail credential resolution client-side, so this needs no network.
-  // The bad database URL proves the order: the API is checked first, so "could not connect" never appears.
+test("the CLI with no API key does not stop for it: it goes on to the database, which here fails, and exits 1 for that", () => {
+  // Since 0.5.0 a missing key is not an error: the run measures without a model. The bad database URL is what fails.
   const result = spawnSync(process.execPath, ["--import", TSX, fileURLToPath(CLI), "--url", "postgres://nobody:pw@localhost:1/none"], {
     cwd: mkdtempSync(join(tmpdir(), "dbtruth-it-")),
     encoding: "utf8",
     env: { ...process.env, ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", DATABASE_URL: "" },
   });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /no API key found/);
-  assert.match(result.stderr, /ANTHROPIC_API_KEY/);
+  assert.match(result.stderr, /could not connect/);
+  assert.doesNotMatch(result.stderr, /no API key found/);
   assert.doesNotMatch(result.stderr, /Could not resolve authentication method/, "the SDK's own sentence, which names ways to sign in dbtruth does not use");
-  assert.doesNotMatch(result.stderr, /could not connect/, "the database must not be touched before the API check");
-  assert.doesNotMatch(result.stdout, /Sending to/);
+  assert.doesNotMatch(result.stdout + result.stderr, /Sending to/);
 });
 
 test("the CLI exits 1 when no URL is configured", () => {

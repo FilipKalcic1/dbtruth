@@ -2,8 +2,8 @@
 //
 // Eight checks in order, one line each on stderr: "ok <what>", "FAIL <what>: <fix>", or "note <what>" for what is
 // neither; stdout stays empty. The setup is ready when the first six pass. The last two only inform: relations the role
-// cannot read are a note, since a role may be meant to read part of a database, and so is a missing API key, which only
-// a full run needs; a key the API rejects fails, and the setup is still ready. A check that needs an earlier one that
+// cannot read are a note, since a role may be meant to read part of a database, and so is a missing API key, without
+// which a run measures less; a key the API rejects fails, and the setup is still ready. A check that needs an earlier one that
 // failed is not run: after a failed connection only the key is checked. A .env that could not be read on the way is
 // named on a line of its own, as in a full run.
 
@@ -64,7 +64,7 @@ export async function doctor(opts: DoctorOptions, deps: DoctorDeps = {}): Promis
 
   // 8. The key, by the one request that sends nothing but the model id.
   const apiKey = settings.env.ANTHROPIC_API_KEY;
-  if (!apiKey) opts.err("note no API key: a full run needs ANTHROPIC_API_KEY; doctor, check and mcp do not");
+  if (!apiKey) opts.err("note no API key: a run measures the declared joins without a model, and writes no README.md or ENTITIES.md; doctor, check and mcp need none");
   else {
     const model = settings.env.ANTHROPIC_MODEL || DEFAULT_MODEL;
     try {
