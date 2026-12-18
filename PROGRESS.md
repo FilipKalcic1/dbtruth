@@ -7035,3 +7035,229 @@ of each lost point, in the format of section 4.7 of the plan.
   ready for the first run with a key.
 - Steps 6 to 8 are the release workflow's, which the maintainer starts
   once the pull request is merged.
+
+## Release 0.4.5: published (T7.1's checklist, steps 6 to 8)
+- Run 48129362209 of `release.yml`, started by the maintainer on `main` at
+  754710e: success, every step, the last included. Two later runs the
+  maintainer started by hand refused at the first check (`dbtruth@0.4.5 is
+  on npm already` / `v0.4.5 is tagged already`): the workflow guarding
+  against a double publish, nothing wrong. An earlier pair failed the same
+  check because the version was typed `v0.4.5`, not `0.4.5`; nothing was
+  published then.
+- Step 7: `npm view dbtruth dist-tags` gives `latest` 0.4.5.
+- Step 6: tag `v0.4.5` on 754710e; GitHub release "dbtruth 0.4.5".
+- Step 8, here, against the published package in an empty directory, with
+  the snapshot made by `scripts/make-fixture-snapshot.mjs` on the local
+  fixture (Postgres 16): `npx -y --prefer-online dbtruth@0.4.5 --version`
+  0.4.5; `doctor` every check ok (11 relations readable, the no-key note),
+  exit 0; `check` "check fixture: 12 unchanged", exit 0.
+- Steps 5 and 9 need `ANTHROPIC_API_KEY`: not done, as for 0.4.2, 0.4.3 and
+  0.4.4. The model's accuracy stays unmeasured; T9.1's answer keys are
+  ready for the first run with a key.
+
+## T9.6 A connection that crosses the network in plain text is named
+### Iteration 1: 100/100
+- From the security review of 2026-12-13 (asked for by the maintainer):
+  `pg` encrypts only when the URL or `PGSSLMODE` asks, the README's URL has
+  no `sslmode`, and `doctor` said every check ok over a plain connection.
+  Read in pg 8.23 and pg-connection-string: a URL without `sslmode` and no
+  `PGSSLMODE` leaves `client.ssl` false; a connection that asked for TLS
+  fails when the server answers `N`, `prefer` included, so `client.ssl`
+  after a successful connect says whether it is encrypted.
+- A remote host for the tests: the test database's port did not answer on
+  this container's outward address (192.0.2.2), a listener in the test did.
+  So `test/wire.ts`' proxy now takes the address it listens on, and
+  `outwardAddress()` gives the machine's first IPv4 that is not loopback.
+- Tests first, against stubs (the message `''`, the decision always false):
+  four red. The decision test: the message `''`; connect through the
+  outward address: warnings `[]`; `doctor`: every check ok, ready; `check`
+  as a process: the warning 0 times where 1 was expected. A first red run
+  failed instead on `could not connect`: the Docker daemon had stopped
+  again, restarted, and the second run was red for the reasons above.
+- Built: `plainTextAcrossNetwork` and `PLAIN_TEXT_ACROSS_NETWORK` in
+  `src/safety.ts`, the warning sent right after connecting; `doctor` prints
+  it as `FAIL` after `connected to` and fails. `URL.canParse` rather than a
+  caught parse error, which rule 4.4 forbids.
+- Full suite as root: 402 tests, 396 pass, 2 skipped, 4 fail, the four that
+  need a non-root user (the unreadable `.env`), as before.
+- Docs: `docs/setup.md`, a quick start paragraph and the warning's
+  troubleshooting row; one sentence under the README's `.env` block; NOTES
+  and CHANGELOG under a new 0.4.6 section.
+- Sabotage, three, each restored byte for byte: see `acceptance/manual.json`.
+- As root, `npm run acceptance -- --task T9.6` gave 40: the verify gate and
+  the three checks on `test/safety.test.ts` fail on the unreadable `.env`
+  test, which root reads. As the user ubuntu: 100/100, 13 checks and the
+  sabotage item.
+- Commit: T9.6: A connection that crosses the network in plain text is
+  named (score 100)
+
+## Phase 10: the maintainer's request of 2026-12-18
+- Asked for: make dbtruth easier to trust and to try, as 0.5.0, on a branch
+  `trust-v0.5`, without removing a command, flag or feature, without a new
+  runtime dependency, and without publishing, pushing, tagging or
+  releasing. Written into `BUILD_PLAN.md` as T10.1 to T10.6, with what
+  cannot be done said first: without a model the only claims are the
+  declared foreign keys, and only the first of a run's two requests can be
+  shown before anything is sent.
+- Baseline on the branch before any change: typecheck ok; `test:unit` as
+  root 235 of 237, the two that need a non-root user failing as always;
+  `npm run verify` as the user ubuntu green, 402 tests, 400 pass, 2 skipped
+  (the live tests, no key).
+- The unreleased 0.4.6 sections of `NOTES.md` and `CHANGELOG.md` are now
+  0.5.0's, and T9.6's two checks that named 0.4.6 name 0.5.0.
+
+## T10.1 No values sent unless asked for
+### Iteration 1: 80/100
+- Tests first, in a new `test/sent.test.ts`: the CLI as a user runs it,
+  against `fakeApi()` in a new `test/local.ts`, a stand-in for the API that
+  records each request and answers a message with 401, which the SDK does
+  not retry. `command()` and `listen()` moved there from
+  `test/doctor.test.ts`, unchanged but for a `cwd` parameter. Red, three of
+  three: the default's line ended `no sample rows (--no-samples on, --reveal
+  ignored)` only with `--no-samples`, and without it the request carried
+  sample rows; `--with-samples` was an unknown option; no note.
+- Built in `src/cli.ts`: the default `samples: Boolean(o.withSamples)`,
+  `--with-samples` declared to conflict with `--no-samples`, the note, and
+  the disclosure line in two forms. Docs: `docs/privacy.md`,
+  `docs/setup.md` (command list, two troubleshooting rows), a sentence in
+  `docs/how-it-works.md` beside 0.4.0's output, which is left as it ran, the
+  README's bullet; NOTES, CHANGELOG as a behavior change.
+- `npm run verify` as ubuntu: green, 405 tests, 403 pass, 2 skipped.
+- Lost Tests (-20): every check passed, but the tests part had no check of
+  its own beside the sabotage record. Added two: the troubleshooting-rows
+  test, which holds the note's row, and the existing run test for
+  `--no-samples`, which calls `run()` and must be unchanged.
+### Iteration 2: 100/100
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.1: No values sent unless asked for (score 100)
+
+## T10.2 `--dry-run`: the request, written, and nothing sent
+### Iteration 1: 100/100
+- Tests first, three in `test/sent.test.ts`: with a key and with none, the
+  stand-in API sees no request of any kind and the file holds prompt A and
+  the extract; the file equals the body a real run sends the stand-in, but
+  for `"stream": true`; `--dry-run=<file>` with `--with-samples` writes
+  there, with values, and no canary. Red, three of three: unknown option
+  `--dry-run`.
+- Built: `requestBody()` in `src/model.ts` over `body()` and
+  `firstMessages()`, which the SDK transport and `ask()` now use too; in
+  `src/cli.ts` no model is created for a dry run, the disclosure line says
+  `Would send to`, and `dryRun()` writes the file and the line naming it.
+  An empty `--dry-run=` is a dry run to the default file. The SDK's headers
+  read in its source for `docs/privacy.md`: the key, `anthropic-version`,
+  the user agent, and `X-Stainless-*` (SDK version, OS, architecture, Node
+  version, retry count, timeout).
+- Docs: `docs/privacy.md` (what the file holds, what the second request
+  carries), `docs/setup.md` (command list, one troubleshooting row for both
+  lines, which `test/readme.test.ts` asked for once the line no longer
+  started with the words `Sending to`), NOTES, CHANGELOG.
+- `npm run verify` as ubuntu: green, 408 tests, 406 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.2: `--dry-run`: the request, written, and nothing sent (score
+  100)
+
+## T10.3 A run without an API key
+### Iteration 1: 100/100
+- Tests first, two in `test/sent.test.ts`: with no key and the stand-in API
+  catching any request, a run on `clean` makes none, exits 0, writes
+  `context/snapshot.json` whose verdicts are exactly the joins the catalog's
+  foreign keys declare (read in the test with its own query on
+  `pg_constraint`), all confirmed, and one file per relation, no README.md
+  or ENTITIES.md, and ends with the three lines; on a copy of
+  `fixture_template` where `orders.customer_id` gets a `NOT VALID` foreign
+  key over its 12% orphans, exit 2 and the broken line. Red, both: exit 1,
+  no API key found.
+- Built: `declaredClaims()` in `src/contextualize.ts`; `write()` takes an
+  optional model; in `src/cli.ts` a run is keyless when no key is in the
+  settings and no transport is injected, is not trimmed to the model's
+  input, prints its line in place of the disclosure, and `withoutModel()`'s
+  three lines after the summary. `doctor`'s note changed with it.
+- Changed with the behavior, named in NOTES: the integration test that
+  expected exit 1 for a missing key before the database was touched (now:
+  the run goes on and fails on the database), and `--dotenv`'s test in
+  `test/cli.test.ts`, which stopped for want of a key (now: on the URL).
+- Seen by hand on `clean`: the line, the progress lines with
+  `contextualize: 0 tables described, 11 claims to test`, the summary, the
+  three lines, exit 0; `context/tables/posts.md` lists its five declared
+  joins, confirmed.
+- `npm run verify` as ubuntu: green, 410 tests, 408 pass, 2 skipped. As
+  root the two `.env`-unreadable tests fail as always.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.3: A run without an API key (score 100)
+
+## T10.4 A role that can only read
+### Iteration 1: 100/100
+- Tests first: `test/doctor.test.ts` reads the `sql` block under "### A
+  role that can only read" in `docs/setup.md`, runs it on a copy of
+  `fixture_template` with a role name of its own, the copy's name for
+  `mydb` and the fixture's owner for `app_owner`, and runs `doctor` as that
+  role; a table the owner creates after it must be readable too. The
+  unproven-session doctor test expects the warning with the link.
+  `test/readme.test.ts` gains a check that every documentation link `src/`
+  prints names a heading of the page. Red, three: no section, no link, the
+  old warning.
+- Built: the section (SQL, the URL, schemas besides `public`, Postgres 14's
+  `public` rights, a replica or a staging copy), a pointer to it after the
+  quick start's `.env` block, the warning's link as a constant in
+  `src/safety.ts`, and the troubleshooting row.
+- The role is dropped in an `after` hook registered after the copy's, and
+  `pg_roles` held no `ro_` role after the run.
+- `npm run verify` as ubuntu: green, 412 tests, 410 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.4: A role that can only read (score 100)
+
+## T10.5 `SECURITY.md`, the README, and trying it without a database
+### Iteration 1: 100/100
+- `SECURITY.md` written, then each statement checked against the code:
+  the fields `extract()` keeps without samples (`years` only for a time
+  column the rule would hide), the limits in `config.ts` (50, 30, 2 rows
+  per value, 15 rows), what `write()` hands the second request, the SDK's
+  headers, `BEGIN`/`ROLLBACK` and the write test besides `SELECT`/`WITH`,
+  `doctor`'s request for the model by name. Provenance seen with
+  `npm view dbtruth@0.4.5 dist.attestations` (SLSA provenance v1); the
+  lockfile's 25 run-time packages, none with an install script.
+- Tests first for what can drift: `test/readme.test.ts` checks the
+  dependency names, the package count, no install script and the limits
+  against `package.json`, `package-lock.json` and `config.ts`, and
+  `SECURITY.md` joins the pages whose links are checked. Red before the
+  page existed.
+- README: the box under the demo (the default, `--dry-run`, no key, no
+  model calls in `check`, the Action and MCP, read-only, the role), the key
+  optional in step 1, the agent paragraph cut to a line (the rest moved to
+  `docs/agents.md`), "Try it without your own database", a row for
+  `SECURITY.md` in both indexes. 163 lines.
+- The three commands by hand, from `git clone --depth 1` of the branch into
+  an empty directory, the repository's container stopped for the port:
+  `docker compose up -d --wait` healthy in 7 s; `npx -y dbtruth@latest`
+  there ran 0.4.5 from the registry (stops for the key, as 0.4.5 does);
+  `npx -y --package=<packed tarball> dbtruth --url .../fixture` without a
+  key: 11 table files and the snapshot, 3 declared joins confirmed, the
+  three lines on what needs a model, exit 0; with `--dry-run`, 0
+  `canary-pii` in the file. `docker compose down -v`, container restarted.
+- `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.5: `SECURITY.md`, the README, and trying it without a database (score 100)
+
+## T10.6 Release 0.5.0 prepared
+### Iteration 1: 100/100
+- `npm version 0.5.0 --no-git-tag-version`: `package.json` and the lock,
+  no tag. CHANGELOG and NOTES headings dated 2026-12-18.
+- The two pages that said "planned for 0.5.0" (row level security,
+  composite keys) now say "planned, not built"; the two T8.4 checks follow
+  them; the CHANGELOG says what is not in this release; BUILD_PLAN's Phase 8
+  says T8.2 and T8.3 wait.
+- `docs/release-0.5.0.md` written. `test/readme.test.ts` checks its links
+  and promises, and no longer asks the indexes to list a release's notes.
+- License: `LICENSE`, `package.json`, the lock, the README and `NOTICE`
+  agree; nothing changed.
+- The first whole acceptance run as ubuntu: 32 tasks at 100, and three
+  below, all from this phase: T7.1 (its checks pinned `0.4.x`), T3.2 (the
+  missing-key row's 0.4.x words, which T10.3 made untrue), T1.5 (the order
+  of the commands block, broken in T10.1 and T10.2 and not seen, since
+  those were scored alone). Fixed: NOTES, 0.5.0, T10.6. Lesson: a task that
+  edits a page others pin runs the whole acceptance, not its own.
+- The second whole run: 35 tasks at 100/100, no FAIL; T6.2, T8.2, T8.3,
+  T9.7 and T9.8 have no checks, not being built.
+- `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.6: Release 0.5.0 prepared (score 100)

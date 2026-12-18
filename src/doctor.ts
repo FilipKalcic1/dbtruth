@@ -2,14 +2,14 @@
 //
 // Eight checks in order, one line each on stderr: "ok <what>", "FAIL <what>: <fix>", or "note <what>" for what is
 // neither; stdout stays empty. The setup is ready when the first six pass. The last two only inform: relations the role
-// cannot read are a note, since a role may be meant to read part of a database, and so is a missing API key, which only
-// a full run needs; a key the API rejects fails, and the setup is still ready. A check that needs an earlier one that
+// cannot read are a note, since a role may be meant to read part of a database, and so is a missing API key, without
+// which a run measures less; a key the API rejects fails, and the setup is still ready. A check that needs an earlier one that
 // failed is not run: after a failed connection only the key is checked. A .env that could not be read on the way is
 // named on a line of its own, as in a full run.
 
 import { resolveConfig, type Config, type Overrides } from "./config.js";
 import { createModel, DEFAULT_MODEL } from "./model.js";
-import { connect, DESCRIBED_RELATIONS, errorMessage, readSettings, resolveDatabaseUrl, type Db } from "./safety.js";
+import { connect, DESCRIBED_RELATIONS, errorMessage, PLAIN_TEXT_ACROSS_NETWORK, readSettings, resolveDatabaseUrl, type Db } from "./safety.js";
 
 // The oldest versions dbtruth supports, as README.md states and CI tests.
 const NODE_MINIMUM = 20;
@@ -64,7 +64,7 @@ export async function doctor(opts: DoctorOptions, deps: DoctorDeps = {}): Promis
 
   // 8. The key, by the one request that sends nothing but the model id.
   const apiKey = settings.env.ANTHROPIC_API_KEY;
-  if (!apiKey) opts.err("note no API key: a full run needs ANTHROPIC_API_KEY; doctor, check and mcp do not");
+  if (!apiKey) opts.err("note no API key: a run measures the declared joins without a model, and writes no README.md or ENTITIES.md; doctor, check and mcp need none");
   else {
     const model = settings.env.ANTHROPIC_MODEL || DEFAULT_MODEL;
     try {
@@ -77,19 +77,22 @@ export async function doctor(opts: DoctorOptions, deps: DoctorDeps = {}): Promis
   return nodeReady && databaseReady;
 }
 
-/** Checks 4 to 7, the ones that hold the connection; true when 4 to 6 pass. */
+/** Checks 4 to 7, the ones that hold the connection; true when 4 to 6 pass and the connection is not plain text across a network. */
 async function checkDatabase(url: string, cfg: Config, err: (line: string) => void): Promise<boolean> {
-  // 4. Connected, the session read-only and the proof taken, or one sentence on why not.
+  // 4. Connected, the session read-only and the proof taken, or one sentence on why not; and whether the connection
+  // crosses a network in plain text, which the full run only warns of and this check fails, since it says what to fix.
   let unproven = "";
+  let plainText = false;
   let db: Db;
   try {
-    db = await connect(url, { ...cfg, warn: (message) => (unproven = message) });
+    db = await connect(url, { ...cfg, warn: (message) => (message === PLAIN_TEXT_ACROSS_NETWORK ? (plainText = true) : (unproven = message)) });
   } catch (e) {
     err(`FAIL ${errorMessage(e)}`);
     return false;
   }
   try {
     err(`ok connected to ${db.database}`);
+    if (plainText) err(`FAIL ${PLAIN_TEXT_ACROSS_NETWORK}`);
     // 5. The statement guard admits SELECT and WITH only, so SHOW would be refused.
     const version = await db.catalog("SELECT current_setting('server_version_num')::int / 10000 AS major");
     if (!version.ok) throw new Error(`could not read the server version: ${version.message}`);
@@ -116,7 +119,7 @@ async function checkDatabase(url: string, cfg: Config, err: (line: string) => vo
     const { readable, unreadable } = r.rows[0]!;
     if (Number(unreadable) > 0) err(`note ${readable} relations readable, ${unreadable} not: measurements on those will be skipped`);
     else err(`ok ${readable} relations readable, ${unreadable} not`);
-    return db.readOnlyProven;
+    return db.readOnlyProven && !plainText;
   } finally {
     await db.close();
   }

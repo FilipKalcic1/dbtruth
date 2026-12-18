@@ -3505,6 +3505,230 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     open, and its transaction with it. T5.1's test is unchanged: it was
     right, and it now passes under load.
 
+## 0.5.0 (2026-12-18)
+
+- **T10.6: release 0.5.0 prepared.** Version 0.5.0 in `package.json` and
+  the lock (`npm version 0.5.0 --no-git-tag-version`: no tag). This section
+  and the CHANGELOG's are dated the day they were prepared; the release
+  workflow finds the section by `## 0.5.0 `, so a later release day only
+  needs the date changed.
+  - **What 0.5.0 was to be.** Phase 8 planned T8.2 (composite keys measured
+    whole) and T8.3 (row level security detected) as 0.5.0, and two pages
+    said "planned for 0.5.0". 0.5.0 is Phase 10 instead. The pages now say
+    "planned, not built", the two T8.4 checks that pinned the old words
+    follow them, and the CHANGELOG says what is not in this release.
+  - **`docs/release-0.5.0.md`**, the draft of the release's notes: the
+    behavior change and what to do about it first, then what is new, what
+    is unchanged, upgrading, and what is not in it. The workflow writes the
+    release from the CHANGELOG; the draft replaces that by an edit of the
+    release. `test/readme.test.ts` checks its links and promises as it does
+    every page's, but no longer asks the two indexes to list a release's
+    notes: they are not a page to look up.
+  - **Three older tasks, after the whole acceptance run.** T7.1's checks
+    pinned the version to `0.4.x`; they now take any version. T3.2's check
+    pinned the row for a missing key to its 0.4.x words ("because only a
+    full run needs one"), which T10.3 made untrue (a run needs no key now):
+    it now pins the new row's last sentence. T1.5 pins the order of the
+    commands block, which T10.1 and T10.2 had broken by putting the two new
+    lines second and third; they now come last, where it allows them.
+  - **The license, checked, unchanged.** `LICENSE` (PolyForm Shield
+    License 1.0.0), `package.json` and the lock (`PolyForm-Shield-1.0.0`),
+    the README (that license, and MIT up to and including 0.4.0) and
+    `NOTICE` (the MIT notice) agree.
+  - **Not done here.** Publishing, the tag and the release are the
+    maintainer's. Section 5.5's manual acceptance needs a key: no run of
+    0.5.0 has been made against the model, so how much less the default
+    finds without values is not measured.
+
+- **T10.5: `SECURITY.md`, the README, and trying it without a database.**
+  - **`SECURITY.md`**, each statement checked against the code: what the
+    first request carries by default (the extract without samples, field by
+    field) and with `--with-samples` (the limits in `config.ts`), what the
+    second carries, the headers the SDK adds, what is never sent; no
+    telemetry (no `fetch` or HTTP client in `src/`, the two imports
+    `test/structure.test.ts` pins); no install script among the 25 packages
+    the lockfile installs at run time; provenance, seen on 0.4.5 with
+    `npm view dbtruth@0.4.5 dist.attestations`; the read-only guarantees.
+    `test/readme.test.ts` pins the dependency names, the package count, the
+    absence of install scripts and the limits to `package.json`,
+    `package-lock.json` and `config.ts`, and checks its links as it does
+    every page's.
+  - **The README.** The box under the demo replaces the section "What
+    leaves your machine" further down, and adds `--dry-run` and the run
+    without a key. The key is no longer a need in the three steps. The
+    paragraph on Windows, Git Bash, Cursor and VS Code is one line with a
+    link; what was only in it (approving the server, how to see it works)
+    moved to `docs/agents.md`. "Try it without your own database": clone,
+    `docker compose up -d --wait`, `npx -y dbtruth@latest` on the fixture.
+  - **The three commands, run by hand** from a fresh clone: the compose
+    file came up healthy in 7 s; `npx -y dbtruth@latest` inside the clone
+    ran the package from the registry, not the clone (0.4.5, which stops
+    for the key: the section describes 0.5.0); the packed package without a
+    key wrote the 11 table files and exited 0, and its `--dry-run` file holds
+    no `canary-pii`.
+  - **Deliberately not done.** No `dbtruth demo` command: proposed, not
+    built, since it needs Docker as the three commands do. The section does
+    not promise the fixture's planted problems without a key: none is a
+    declared join. The reporting address is a placeholder,
+    `security-contact@example.com`, for the maintainer to replace.
+
+- **T10.4: a role that can only read.** `docs/setup.md` gains "A role that
+  can only read", SQL to paste, and the read-only warning ends with a link
+  to it.
+  - **Why.** The warning said what was wrong and, in words, what to do; a
+    newcomer needs the statements.
+  - **The SQL** creates `dbtruth_ro` with `LOGIN`, `CONNECT` on the
+    database, `USAGE` on `public`, `SELECT` on all its tables (views and
+    materialized views included) and the default privileges `FOR ROLE
+    app_owner`, since default privileges apply only to what the role named
+    creates. Tested as it stands in the page: `test/doctor.test.ts` reads the
+    block, runs it on a copy of `fixture_template` under a role name of its
+    own, and `doctor` as that role is ready, reads all 11 relations, and a
+    table the owner makes afterwards is the 12th readable. The role is
+    dropped after the copy, since roles belong to the server.
+  - **The link** is a constant in `safety.ts`, the only module that prints
+    the warning; `test/readme.test.ts` now checks that every documentation
+    link `src/` prints names a heading the page has.
+  - **Deliberately not done.** No `ALTER ROLE ... SET
+    default_transaction_read_only`: a session can set it back, so it adds no
+    guarantee beyond the grants. No `REVOKE CREATE ON SCHEMA public FROM
+    PUBLIC` in the block: it changes every role's rights on Postgres 14 and
+    older, so the page names it and leaves it to the reader.
+
+- **T10.3: a run without an API key.** With no `ANTHROPIC_API_KEY` in the
+  settings, as `doctor` judges it, and no injected transport, the run makes
+  no request and does not stop.
+  - **Why.** A paid key was the price of seeing anything at all, and of a
+    snapshot for `check`, which itself needs none.
+  - **What it measures.** `declaredClaims()` in `contextualize.ts`: every
+    join a declared foreign key makes, basis `stated`, confidence 1, as
+    prompt A is told to propose them, through `claimsSchema` like a model's
+    reply. Verify, the verdicts, the per-table files and the snapshot are
+    any run's. `write()` takes no model and renders only the per-table
+    files. The extract is not trimmed to the model's input, since nothing is
+    sent: a schema over the ceiling keeps every relation.
+  - **What it cannot.** Prompt A is where joins come from: a join the schema
+    does not declare, the main thing dbtruth finds, a suspicion, an entity,
+    and what a table is for need the model. Said on stderr before measuring,
+    and in three lines after the summary: written, not written and why, how
+    to get the rest.
+  - **Exit codes.** Unchanged in meaning: 2 when a measured join is broken
+    (a `NOT VALID` foreign key with orphans, in the tests), 0 otherwise, 1
+    only when the run could not run. A key that is set and rejected is still
+    1: it is a setup to fix, not a missing key.
+  - **Tests changed with this behavior.** `test/integration.test.ts`, "the
+    CLI exits 1 with a clear message when no API key can be resolved, before
+    touching the database", is now "the CLI with no API key does not stop for
+    it": the same setup, a URL where nothing listens, and the run fails on
+    the database instead. `test/cli.test.ts`, "--dotenv reads the file it
+    names", expected the run to stop for want of a key; it now stops on that
+    URL. `doctor`'s note for a missing key says what a run does without one.
+  - **Deliberately not done.** A run with only `ANTHROPIC_AUTH_TOKEN` set,
+    which the SDK would have used and dbtruth never documented, now runs
+    without a model; `doctor` already said `no API key` for it. A keyless
+    run in a repository whose `context/` came from a run with a key
+    replaces it with the smaller one and removes `README.md` and
+    `ENTITIES.md`, as any run removes what it does not write again; it is
+    not refused, and git shows the change before it is committed. Composite
+    foreign keys are claimed one column pair at a time, as the extract lists
+    them and as a model's claims are measured (T8.2 is not built).
+
+- **T10.2: `--dry-run`, the request written and nothing sent.** It runs as
+  a run does up to the first request, writes that request's body as JSON
+  and returns 0.
+  - **Why.** "What does it send?" is answered best by the thing itself, and
+    the person asking may not have a key yet.
+  - **One builder.** `requestBody()` in `model.ts` builds the body from the
+    prompt's name and its input with the same `body()` and `firstMessages()`
+    the SDK transport and `ask()` use, so the file cannot drift from what is
+    sent; `test/sent.test.ts` compares the file with the body the stand-in
+    API received from a real run, equal but for the SDK's `"stream": true`.
+    The SDK's headers are not in the file; `docs/privacy.md` names them, read
+    in the SDK's `detect-platform.js` and `client.js`.
+  - **What a dry run does not do.** No model is created, so no key check and
+    no key; it still connects, proves read-only and reads the database, since
+    the body describes it. It writes the one file and nothing under
+    `context/` else, prints the disclosure line with `Would send to`, and a
+    line naming the file. `--dry-run=` with an empty value is a dry run to
+    the default file, never a run that sends.
+  - **Deliberately not done.** The second request, prompt B's, is not
+    written: it is made from the model's reply to the first. `docs/privacy.md`
+    says what it carries instead, from `fitForWriter`'s input, `Verified`.
+    The file is not added to `persist`'s list of files a run clears, so a
+    later run leaves it: it is the user's, and `docs/setup.md` says not to
+    commit it.
+
+- **T10.1: no values sent unless asked for.** The full run's default is what
+  `--no-samples` was: schema and per-column statistics, no sample rows and
+  no value lists. `--with-samples` sends what the default sent.
+  - **Why.** The maintainer's request of 2026-12-18: the objection to trying
+    dbtruth is sending a database's data to a third party, and the safe
+    choice should be the one a person gets without reading anything.
+  - **What the flags do.** `--with-samples` reads the value lists and sample
+    rows as before; `--reveal` adds to what it sends, and without it the
+    disclosure line says `--reveal ignored`, as it did with `--no-samples`.
+    `--no-samples` is accepted and prints a note that it changes nothing;
+    given with `--with-samples` it is refused by commander as a
+    contradiction, before anything connects. The disclosure line now says
+    `no sample rows and no lists of values`, or names the values and rows
+    sent. `run()` still takes `samples` as a required option, so every test
+    that calls it states what it sends; only the command line has a default.
+  - **What it costs.** The model sees no values: no inconsistent spellings
+    (`inconsistent_values` suspicions), no branch values of a polymorphic
+    reference, no `when` conditions. What it proposes is measured as before.
+    Not measured with a model: no key was available (section 5.5's
+    acceptance for 0.5.0 is blocked for the same reason), so how much less a
+    default run finds on the answer keys of T9.1 is unknown until it runs.
+  - **Tested** in `test/sent.test.ts`, the CLI against a stand-in for the API
+    on a local port that records each request: the request itself carries no
+    `values` and no sample rows by default, both with `--with-samples`, and
+    the canary in none. Not in `run()`'s tests, which all pass `samples`.
+  - **Deliberately not done.** `--reveal` does not turn `--with-samples` on:
+    a flag that sends every table's sample rows should be given by name.
+    `years`, the years a hidden date column spans, is still sent by default:
+    it is a statistic the model was always given, and `docs/privacy.md` and
+    `SECURITY.md` name it.
+
+- **T9.6: a connection that crosses the network in plain text is named.**
+  `connect()` warns when the connection is not encrypted, the server is not
+  on this machine, and nothing said a plain connection is meant; `doctor`
+  fails it.
+  - **Why.** The security review of 2026-12-13. `pg` encrypts only when the
+    URL or `PGSSLMODE` asks it to (`psql` tries TLS first), the URL the README
+    shows has no `sslmode`, and nothing said so: to a server that admits a
+    plain connection, the password and every sampled row crossed the network
+    as plain text while `doctor` printed every check ok. Measured with pg
+    8.23: a URL without `sslmode` and no `PGSSLMODE` leaves `client.ssl`
+    false, and a connection that asked for TLS from a server without it fails
+    with `The server does not support SSL connections`: pg never falls back,
+    `sslmode=prefer` included (it is an alias of `verify-full` in pg 8, and
+    with `uselibpqcompat` it still requires TLS). So `client.ssl` after a
+    successful connect says whether the connection is encrypted.
+  - **The rule.** `plainTextAcrossNetwork(host, encrypted, url, pgsslmode)`:
+    not encrypted; the host not this machine (`localhost`, `127.0.0.0/8`,
+    `::1` with or without brackets, a Unix socket's directory); and neither
+    the URL's own `sslmode` parameter nor `PGSSLMODE` is `disable`. A URL the
+    WHATWG parser cannot read names no `sslmode`, so such a connection is
+    warned of: the safe side. The host is matched as syntax, a hostname or an
+    address, never as a meaning.
+  - **What each command does.** `dbtruth`, `check` and `mcp` print
+    `WARNING: ...` on stderr, before anything is read, and go on: a setup
+    that ran before still runs. `doctor` prints it as `FAIL` after `connected
+    to` and exits 1, since it is the check that says what to fix. The message
+    names no host, user or database. The Action runs `check`, so a job is
+    warned and not failed.
+  - **Tested** through `test/wire.ts`' proxy listening on this machine's own
+    outward IPv4 address, which the client cannot tell from a server
+    elsewhere; every existing test, on `localhost`, sees no warning. The test
+    database's published port did not answer on that address in this
+    container, the proxy's listener did.
+  - **Deliberately not done.** Nothing is refused: a plain connection on a
+    private network is a choice, and `sslmode=disable` states it. The
+    certificate is not checked beyond what pg does for the `sslmode` given:
+    `no-verify` is encrypted, and not warned of. Before connecting nothing can
+    be told, since the driver decides from the URL and `PGSSLMODE`, so the
+    password of a warned connection has crossed already; the warning says so.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

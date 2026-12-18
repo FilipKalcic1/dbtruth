@@ -5,9 +5,12 @@ Part of dbtruth's documentation: [the README](../README.md) is the short version
 ## Quick start
 
 You need Node 20 or newer, a Postgres 12 or newer database you can read, and
-an Anthropic API key (create one at console.anthropic.com). Measured on
-schemas of up to 30 tables, one run costs between $0.10 and $0.25 of that key
-and takes one to two minutes, almost all of it waiting for the model.
+for all of `context/` an Anthropic API key (create one at
+console.anthropic.com). Measured on schemas of up to 30 tables, one run costs
+between $0.10 and $0.25 of that key and takes one to two minutes, almost all
+of it waiting for the model. Without a key a run calls no model and writes
+the rest: the per-table files and the snapshot, with the joins the schema's
+foreign keys declare measured.
 
 Put two settings in a `.env` file at the root of your repository, and add
 `.env` to `.gitignore` (create that file if the project has none): it holds a
@@ -18,6 +21,17 @@ the directory you run dbtruth from.
 DATABASE_URL=postgres://user:password@host:5432/dbname
 ANTHROPIC_API_KEY=sk-ant-...
 ```
+
+Give it a role that can only read: [A role that can only read](#a-role-that-can-only-read)
+has the SQL to paste.
+
+**Encrypt a connection that leaves your machine.** dbtruth's driver encrypts
+the connection only when the URL asks for it: to a server that is not on your
+machine, end the URL with `?sslmode=verify-full`, or the password and the rows
+dbtruth reads cross the network as plain text. dbtruth warns of such a
+connection, and `doctor` fails it; end the URL with `?sslmode=disable` if a
+plain connection is meant, on a private network you trust. A server on your
+own machine (`localhost`, `127.0.0.1`, a Unix socket) needs neither.
 
 **A pooler is fine, in session or transaction mode.** `DATABASE_URL` can
 point at the database itself or at a pooler, in transaction mode too
@@ -32,11 +46,12 @@ dbtruth reads nothing outside one, so there it stops before reading.
 
 **Row level security.** A role that row level security filters sees only its
 own rows, so a full table can come out empty and a good join rejected, and
-dbtruth does not tell that from the data yet (planned for 0.5.0). Until it
+dbtruth does not tell that from the data yet (planned, not built). Until it
 does, run dbtruth on a copy, as a role that bypasses it (the tables' owner, or
 a role with `BYPASSRLS`).
 
-No key yet? Leave its line out: `doctor` checks everything else without one.
+No key yet? Leave its line out: `doctor` checks everything else without one,
+and a run writes what needs no model.
 A third line, `ANTHROPIC_MODEL=<model id>`, picks the model; any Claude model
 id works. The default, `claude-sonnet-5`, is the current Sonnet-class model; a
 larger model costs more per run and, on the schemas measured so far, found the
@@ -110,6 +125,37 @@ written in the directory you run from, wherever the `.env` was found: run
 dbtruth from the directory whose `context/` your agent should read, usually
 the repository root, and commit that one.
 
+### A role that can only read
+
+dbtruth only reads, and refuses to start a statement that is not a `SELECT`.
+A role that can do nothing else makes the database refuse every write as
+well, whatever a client sends. Run this as the owner of your tables, or a
+superuser, after choosing a password and putting your database's name in
+place of `mydb` and the role that creates your tables (the one your
+migrations run as) in place of `app_owner`:
+
+```sql
+CREATE ROLE dbtruth_ro LOGIN PASSWORD 'choose-a-password';
+GRANT CONNECT ON DATABASE mydb TO dbtruth_ro;
+GRANT USAGE ON SCHEMA public TO dbtruth_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO dbtruth_ro;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public GRANT SELECT ON TABLES TO dbtruth_ro;
+```
+
+`ON ALL TABLES` covers views and materialized views too, and the last line
+gives the same to the tables `app_owner` creates later. For each schema other
+than `public`, repeat the last three lines with its name. Then use
+`DATABASE_URL=postgres://dbtruth_ro:choose-a-password@host:5432/mydb`, with
+`?sslmode=verify-full` for a server that is not on your machine. On Postgres
+14 and older every role may create tables in `public` unless that was
+revoked (`REVOKE CREATE ON SCHEMA public FROM PUBLIC`, which Postgres 15 does
+by default); dbtruth's transactions are read-only all the same.
+
+Point it at a read replica or a staging copy when you can, rather than the
+primary: it reads a sample of every table, and a replica takes that load and
+refuses writes on its own. Under row level security, read the paragraph on it
+above first.
+
 ## Troubleshooting
 
 The first column holds every message dbtruth prints when something is wrong,
@@ -135,13 +181,15 @@ in its own words.
 | `could not connect to the database: the server did not answer within <n>s; check the host and port in the URL, and any firewall on the way` | Nothing answered within the statement timeout, which bounds connecting too: a firewall that drops packets, a wrong address, or a server slow or far away. Check the host, the port and the network; for a slow server, raise `--statement-timeout-seconds`. |
 | `could not connect to the database (<code>)`<br>`could not connect to the database` | A failure without a sentence of its own, named by its code or by none. `DEPTH_ZERO_SELF_SIGNED_CERT`, `SELF_SIGNED_CERT_IN_CHAIN` or another certificate code: the server's certificate cannot be verified; add `sslrootcert=<file>` with the server's CA certificate to the URL, or `sslmode=no-verify` to encrypt without verifying. `ERR_INVALID_URL`: the URL cannot be parsed, for example because of a `#` in the password. `ENOENT`: a file named by `sslrootcert`, `sslcert` or `sslkey` does not exist. No code: the server asks for a password the URL does not give, or `sslmode` is set for a server without SSL. |
 | `the server accepted the connection but refused to set up a read-only session (<code>)` | The server would not open a read-only transaction with a statement timeout (`BEGIN READ ONLY`, then `SET LOCAL statement_timeout`); the code is its SQLSTATE, and `42704` means it does not know the setting. A server that speaks the Postgres protocol without being Postgres can do this. So can a pooler in statement mode (PgBouncer with `pool_mode = statement`), which allows no transaction and closes the connection, so that no code follows. dbtruth disconnects: it reads nothing outside a read-only transaction. Point it at Postgres itself, 12 or newer, or at a pooler in session or transaction mode. |
-| `WARNING: the session asked for read-only mode but could not prove it: <detail>. dbtruth still issues only SELECT statements.` | The server accepted a `CREATE TABLE` inside what should have been a read-only transaction (dbtruth rolled it back at once), or did not report the transaction as read-only; the detail says which. A full run goes on, since it sends only `SELECT`; `doctor` counts it as a failure. Connect as a role that can only read (`GRANT SELECT` and nothing more), so the database refuses writes whatever the session says. |
+| `WARNING: the connection is not encrypted, and the server is not on this machine: the password and the rows dbtruth reads cross the network as plain text. End the URL with ?sslmode=verify-full, or with ?sslmode=disable if a plain connection is meant`<br>`FAIL the connection is not encrypted, ...` | The URL asks for no encryption, and the server is not `localhost`, an address in `127.0.0.0/8`, `::1` or a Unix socket. The run, `check` and `mcp` go on; `doctor` fails, since it is the check that says what to fix. End the URL with `?sslmode=verify-full` (with `sslrootcert=<file>` if the server's certificate is not signed by a public authority), or with `?sslmode=disable` if a plain connection is meant, on a private network you trust. `PGSSLMODE=disable` in the environment says the same. |
+| `WARNING: the session asked for read-only mode but could not prove it: <detail>. dbtruth still issues only SELECT statements. Connect as a role that can only read: <link>` | The server accepted a `CREATE TABLE` inside what should have been a read-only transaction (dbtruth rolled it back at once), or did not report the transaction as read-only; the detail says which. A full run goes on, since it sends only `SELECT`; `doctor` counts it as a failure. Connect as a role that can only read (`GRANT SELECT` and nothing more), so the database refuses writes whatever the session says: the link is to [A role that can only read](#a-role-that-can-only-read), which has the SQL to paste. |
 | `database connection lost: <message>` | The server or the network closed the connection in the middle of a run: a restart, an administrator ending the session, a dropped network, or a server that ends idle sessions while the model answers. `<message>` is the server's reason when it gave one, such as `terminating connection due to administrator command`. The run stops rather than report what it could not measure as nothing found. Run it again. From `mcp`, the call that lost it fails with this line and the next connects again; a connection closed while no call ran is replaced without a word. |
 | `could not list relations: <message>`<br>`could not list columns: <message>`<br>`could not list constraints: <message>`<br>`could not read the server version: <message>`<br>`could not read the catalog: <message>` | Reading the schema from the catalog failed; the server's words follow the colon. On a server older than Postgres 12 a catalog column the query reads does not exist; otherwise the statement timeout is shorter than the catalog read. `npx dbtruth doctor` prints the server's version; raise `--statement-timeout-seconds` for a slow server. |
 | `dbtruth sends one statement at a time, and this text holds a semicolon` | A table or a column has a semicolon in its name, so no statement that names it is sent: dbtruth sends no text with a semicolon in it, which is what keeps a statement from ending the read-only transaction it runs in. The relation is described from the catalog and reported unmeasured, a join over it unverifiable, and the rest of the run is as ever. Rename it, or read that one by hand. |
 | `the driver answered one statement with something other than one result` | A fault in dbtruth or in the database driver it uses, not in your database: nothing was written, and the run stops. Report it with the dbtruth version and the Postgres version. |
 | `a value could not be read (SQLSTATE <code>)` | A statement over a relation failed on a value, so nothing was measured there: most often a view whose expression fails on some row, such as a cast of text to a number or a date, or a function it calls that raises an error; else a condition's value the server cannot take, such as one holding a NUL byte (`22021`). It follows `not measured: ` in `context/tables/`, is the reason in `check`'s report, and from `mcp` is a relation's `unmeasured` or a verdict's `skipped`. The code is the server's SQLSTATE: class `22` for a value that does not fit its type, `P0` for an error a function raised. The server's own message is left out, since it quotes the value. To read it, run the verdict's query, or select from the relation, as a user who may see the data; then fix the row or the expression. |
-| `no API key found. Set ANTHROPIC_API_KEY ...` | `ANTHROPIC_API_KEY` is in neither the environment nor the `.env` that was read: add it to the `.env`. `doctor` reports a missing key on a `note` line, not as a failure, because only a full run needs one: `doctor` and `check` do not. |
+| `no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare`<br>`without a model: context/tables/ and context/snapshot.json written, with the <n> joins the schema's foreign keys declare measured`<br>`not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model`<br>`to add them: set ANTHROPIC_API_KEY ...` | `ANTHROPIC_API_KEY` is in neither the environment nor the `.env` that was read. Since 0.5.0 that is not an error: the run makes no request to the API, measures the joins the schema's foreign keys declare (the claims the model is told to make of them), and writes the per-table files and the snapshot as any run does, for `check`, the Action and the MCP server to use. What needs the model is not written: `context/README.md` and `context/ENTITIES.md` (a previous run's are removed, as for any file a run does not write again), what each table is for, the joins the schema does not declare, and the suspicions. The exit code means what it always does: 2 when a declared join is broken. For the rest, add the key to the `.env` and run again. `doctor` reports a missing key on a `note` line, not as a failure. |
+| `no API key found. Set ANTHROPIC_API_KEY ...` | Before 0.5.0, what a run without a key printed; a run without one now goes on without a model (the row above). It is left for a failure the Anthropic SDK raises before sending without saying why: check that `ANTHROPIC_API_KEY` holds the whole key, and run `npx dbtruth doctor`. |
 | `could not send a request to the Anthropic API: <reason>. Check the key in ANTHROPIC_API_KEY.` | Node refused to build the request. `Cannot convert argument to a ByteString` means the key holds a character an HTTP header cannot carry, such as a curly quote pasted with it: copy the key again. `Invalid URL` means `ANTHROPIC_BASE_URL` in the environment is not a URL. |
 | `the Anthropic API's reply broke off: <reason>. Run again.` | The connection dropped during the model's reply, after the line that starts `Sending to`; the reason is the SDK's, such as `terminated`. Run again. |
 | `the Anthropic API rejected the key. Set ANTHROPIC_API_KEY ...` | The key is wrong, revoked, or was cut short when it was copied. Copy it again, or create a new one at console.anthropic.com. |
@@ -149,10 +197,12 @@ in its own words.
 | `the Anthropic API is rate-limiting this key (429). Wait a minute and run again.`<br>`the Anthropic API returned <status>: <message>` | Too many requests for this key, or another refusal, which the API explains after the colon; a status of 500 or above (529 when it is overloaded) is a failure on its side. Wait, and run again. |
 | `the Anthropic API rejected the request (400): <message>` | The API refused the request itself, and says why after the colon; a credit balance too low is a common reason, settled at console.anthropic.com. During a run, a request refused this way is sent once more without the effort setting before this is printed. |
 | `could not reach the Anthropic API: <message>` | No answer from the API: no network, a proxy or a firewall in the way, or `ANTHROPIC_BASE_URL` set to an address that does not answer. Check the connection. |
-| `the model refused the request: <explanation>` | The model declined to answer; the explanation is there when the API gives one. Run again; if it repeats, `--no-samples` leaves the sample rows out of what is sent. |
+| `the model refused the request: <explanation>` | The model declined to answer; the explanation is there when the API gives one. Run again; if it repeats and the run had `--with-samples`, run without it, which leaves the sample rows and value lists out of what is sent. |
 | `the model's reply was cut off at <n> output tokens; raise DBTRUTH_MODEL_MAX_OUTPUT_TOKENS` | The reply reached the output ceiling, which only a very large schema reaches. Raise `DBTRUTH_MODEL_MAX_OUTPUT_TOKENS` or `--model-max-output-tokens`, up to what the model can produce. |
 | `the model's reply to "<prompt>" failed validation twice; raw replies saved to <path>` | The model answered twice with JSON that is not what dbtruth asked for. Both replies, and what was wrong with each, are in that file, `context/.raw-contextualize.json` or `context/.raw-write.json`; the next run that writes its files removes it. Run again: replies vary from run to run. |
 | `note: <model> did not accept the effort parameter; the calls ran at its default effort` | The model refused the reasoning effort setting, and each call was sent again without it. The run finished and nothing needs fixing; to choose the effort, use a model that takes it. |
+| `Would send to <model> at effort <effort> ...`<br>`dry run: nothing was sent; <file> holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.` | Printed by `--dry-run`, the first in place of the line that starts `Sending to`. Nothing was sent, not even the key check, and no key is needed; dbtruth read the database as a run does and wrote the body of the request a run sends first, as JSON, to `context/dry-run-payload.json` or the file given as `--dry-run=<file>`. It is exactly what the Anthropic SDK is handed, which adds `"stream": true`: the model, the output ceiling, prompt A as `system`, and the database as dbtruth describes it in `messages`. Run it again with `--with-samples` and another file to see what that flag adds. The file holds what would be sent: do not commit it. |
+| `note: --no-samples is the default since 0.5.0 and changes nothing; --with-samples sends sample rows and value lists`<br>`error: option '--with-samples' cannot be used with option '--no-samples'` | Since 0.5.0 a run sends no sample rows and no value lists unless `--with-samples` is given, so `--no-samples` asks for what happens anyway; it is kept so that scripts that pass it still run, and can be removed. Given with `--with-samples` it contradicts it, and the run stops before it connects: keep the one you mean. |
 | `--reveal <table.column>: no such column, nothing revealed` | The value of `--reveal` names no column of a relation dbtruth read, often a typo; the run goes on without revealing anything for it. Write it as `table.column`, or `schema.table.column`. |
 | `(<n> skipped)`<br>`relations: <kinds>, <n> not examined`<br>`not examined: <names>, and <n> more` | The first is part of the line that starts `Sending to`, the second and third of the summary, the third naming the first ten relations left out and counting the rest; `snapshot.json` marks every one. Some relations were not read: sampling used up its share of the time budget (`--extract-budget-share` of `--budget-seconds`) before it reached them, or they were dropped to fit the model's input (next row). Nothing is measured on them, and a measurement the budget cut off is marked `not measured: time budget exhausted` in `context/tables/`. Raise `--budget-seconds`. |
 | `sample rows dropped to fit the model's input limit`<br>`sample rows and value lists dropped to fit the model's input limit`<br>`sample rows, value lists and <n> tables dropped to fit the model's input limit` | Printed as part of the line that starts `Sending to`. The schema with its samples is larger than the model's input ceiling, `DBTRUTH_MODEL_MAX_INPUT_TOKENS`, so detail was dropped until it fit: sample rows first, then value lists, then whole tables, the least joined first (by how many foreign keys each declares or is pointed at by), so that what the model still sees is what the schema's keys tie together. The model sees less and proposes less; what it proposes is still measured on the database. Raise `--model-max-input-tokens` only for a model that takes more. |
@@ -179,7 +229,7 @@ in its own words.
 ## Commands
 
 ```bash
-npx dbtruth              # writes ./context/ and prints a summary
+npx dbtruth              # writes ./context/ and prints a summary; sends no row values
 npx dbtruth doctor       # checks the setup, one line per check, without spending a token
 npx dbtruth init         # writes a .env with placeholders at the repository root, and prints the next steps
 npx dbtruth init --skill # also installs the skill at .claude/skills/dbtruth/SKILL.md; --force replaces it
@@ -187,4 +237,6 @@ npx dbtruth check        # re-measures what context/ claims, without a model or 
 npx dbtruth mcp          # serves context/ and measurements to an agent over MCP, without a model or an API key
 npx dbtruth --version    # prints the version (also -v)
 npx dbtruth --help       # lists the options, among them a flag for every tunable
+npx dbtruth --with-samples # a run that also sends sample rows and the values of categorical columns
+npx dbtruth --dry-run    # writes the request a run sends first to context/dry-run-payload.json; sends nothing, needs no key
 ```

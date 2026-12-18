@@ -66,6 +66,9 @@ everyone who works on the project:
 }
 ```
 
+With no `claude` command, as in the VS Code extension, write that file
+yourself, and approve the server when Claude Code asks.
+
 In Cursor it goes in `.cursor/mcp.json`. Cursor does not document the
 directory it starts a server in, so the project is named with `--project`:
 
@@ -83,6 +86,9 @@ On native Windows (not WSL; Git Bash counts as native), start it through
 Git Bash, write `//c` for `/c`: Git Bash turns a lone `/c` into the path `C:/`
 before `claude` sees it, and the server does not start. In `.mcp.json` the
 command is then `cmd`, with `/c` before the arguments.
+
+To see that it works, ask Claude to write a query on two of your tables:
+before it answers, it reads `context/` or calls a dbtruth tool.
 
 The project is the directory `--project` names, else the one Claude Code sets
 in `CLAUDE_PROJECT_DIR` when it starts the server, else the directory the

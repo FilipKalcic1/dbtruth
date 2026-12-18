@@ -4,11 +4,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { readEnvFile } from "../src/safety.js";
+import { config } from "../src/config.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 /** The README and every page of the documentation, by their path from the repository root. */
-const PAGES = ["README.md", "CONTRIBUTING.md", ...readdirSync(new URL("../docs/", import.meta.url)).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];
+const PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", ...readdirSync(new URL("../docs/", import.meta.url)).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];
 /** Where the README's links to the rest of the documentation point: npm shows the README without docs/. */
 const REPOSITORY = "https://github.com/FilipKalcic1/dbtruth";
 
@@ -211,12 +212,32 @@ test("every link from the README and the pages to the repository resolves, to th
   assert.ok(checked > 20, `only ${checked} links checked`);
 });
 
+test("every link to the documentation that src/ prints resolves, to the section it names", () => {
+  const links = sources.flatMap((source) => [...source.matchAll(new RegExp(`${REPOSITORY}/blob/main/([^\\s#"\x60]+)#([\\w-]+)`, "g"))]);
+  assert.ok(links.length > 0, "src/ prints no link to the documentation");
+  for (const [link, file, anchor] of links) assert.ok(anchors(read(file!)).has(anchor!), `src/ prints ${link}: ${file} has no section #${anchor}`);
+});
+
 test("docs/README.md and the README's table link every page of the documentation", () => {
   const index = read("docs/README.md");
   const readme = section("README.md", "## Documentation");
-  for (const page of PAGES.filter((p) => p !== "README.md" && p !== "docs/README.md")) {
+  // A release's notes are a draft for GitHub's release page, not a page of the documentation to look up.
+  for (const page of PAGES.filter((p) => p !== "README.md" && p !== "docs/README.md" && !p.startsWith("docs/release-"))) {
     const fromDocs = page.startsWith("docs/") ? page.slice("docs/".length) : `../${page}`;
     assert.ok(index.includes(`](${fromDocs})`), `docs/README.md does not link ${page}`);
     assert.ok(readme.includes(`](${REPOSITORY}/blob/main/${page})`), `the README's Documentation section does not link ${page}`);
   }
+});
+
+// ---------- SECURITY.md (T10.5) ----------
+
+test("SECURITY.md gives the runtime dependencies, the packages they install and the limits as the package and config.ts have them", () => {
+  const security = read("SECURITY.md").replace(/\s+/g, " ");
+  const lock = JSON.parse(read("package-lock.json")) as { packages: Record<string, { dev?: boolean; devOptional?: boolean; hasInstallScript?: boolean }> };
+  const installed = Object.entries(lock.packages).filter(([path, p]) => path !== "" && !p.dev && !p.devOptional);
+  for (const name of Object.keys(JSON.parse(read("package.json")).dependencies)) assert.ok(security.includes(`\`${name}\``), name);
+  assert.ok(security.includes(`; ${installed.length} packages with theirs`), `${installed.length} packages`);
+  assert.deepEqual(installed.filter(([, p]) => p.hasInstallScript).map(([path]) => path), [], "no install script");
+  assert.ok(security.includes(`at most ${config.categoricalMaxDistinct} distinct values, none longer than ${config.categoricalMaxValueLength} characters`));
+  assert.ok(security.includes(`and ${config.sampleRowsShown} sample rows per relation`));
 });

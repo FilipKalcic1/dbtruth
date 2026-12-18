@@ -3,6 +3,49 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## 0.5.0 (2026-12-18)
+
+- **Behavior change: a run sends no row values unless you ask.** By default
+  a full run now sends the schema and per-column statistics only, what
+  `--no-samples` did: no sample rows and no lists of values. The new
+  `--with-samples` sends what the default sent before, and `--reveal` shows
+  a column only with it. `--no-samples` is still accepted; it changes
+  nothing, and says so. The line printed before the first request says
+  whether any value is sent. Without values the model cannot tell
+  `'Pending'` from `'pending'`, or which value of a type column selects
+  which table, so it proposes less: add `--with-samples` for that.
+- A run without `ANTHROPIC_API_KEY` no longer stops. It sends nothing to a
+  model, measures the joins the schema's foreign keys declare, writes
+  `context/tables/` and `context/snapshot.json` as any run does, and says
+  what it did not write and why: `context/README.md`, `context/ENTITIES.md`,
+  what each table is for, the joins no foreign key declares, and the
+  suspicions, which need the model. The exit code keeps its meaning (2 when
+  a declared join is broken); a missing key is never 1.
+- `docs/setup.md` has the SQL for a role that can only read, with the
+  default privileges for tables made later, and advises a read replica or a
+  staging copy; the warning for a server that accepted the write test links
+  to it.
+- `--dry-run` shows what a run sends before anything is: it reads the
+  database as a run does, writes the body of the first request to
+  `context/dry-run-payload.json` (or `--dry-run=<file>`), and sends nothing,
+  not even the key check, so it needs no key. The file is exactly what the
+  Anthropic SDK is handed. A run's second request is written from the
+  model's reply to the first, so it cannot be shown in advance.
+- `SECURITY.md`: what a run sends, by default and with `--with-samples`,
+  and what it never does; no telemetry; no install scripts, provenance and
+  the runtime dependencies; the read-only guarantees; how to report a
+  vulnerability. The README opens with what leaves your machine, and shows
+  how to try dbtruth on its test database in three commands.
+- A connection that is not encrypted, to a server that is not on your
+  machine, is named: `dbtruth`, `check` and `mcp` warn of it on stderr, and
+  `doctor` fails it. The Postgres driver encrypts only when the URL asks for
+  it, so end such a URL with `?sslmode=verify-full`, or with
+  `?sslmode=disable` if a plain connection is meant. Nothing that ran before
+  is refused.
+- Not in this release, though the documentation named 0.5.0 for them:
+  composite foreign keys measured whole, and row level security detected.
+  Both are still planned; the pages no longer name a release.
+
 ## 0.4.5 (2026-12-08)
 
 - A schema too large for the model's input loses its least joined tables

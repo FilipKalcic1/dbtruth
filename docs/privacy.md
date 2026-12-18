@@ -19,8 +19,14 @@ measurement rather than a crash. A statement that fails on a value in the data, 
 is reported by its SQLSTATE alone, since the server's message would quote the
 value. Nothing else in the code can reach the database.
 
-**Value visibility, the mechanism that replaces PII lists.** A column's values
-are shown to the model only if it is categorical, whatever its type: at most
+**What a run sends by default.** Since 0.5.0, a full run sends the schema and
+per-column statistics, and no value from any row: no sample rows and no lists
+of values. `--with-samples` also sends the values of categorical columns and a
+few sample rows per table; which values it may send is decided by the rule
+below.
+
+**Value visibility with `--with-samples`, the mechanism that replaces PII
+lists.** A column's values are shown to the model only if it is categorical, whatever its type: at most
 50 distinct values, none longer than 30 characters, and values that repeat in
 earnest, at least one of them more than once and at least two non-null rows
 per distinct value on average (`--categorical-min-rows-per-value`), all
@@ -46,17 +52,44 @@ if one salary repeated. Now a column needs at least two rows per distinct
 value on average, so 25 names with one repeat stay hidden, and so do the
 salaries, while a column of three statuses over those 25 rows is still shown.
 The rule is an average, not a proof: a column whose values happen to cluster
-can still pass it. On tables that hold personal data, `--no-samples` still
-sends no values at all.
+can still pass it. On tables that hold personal data, leave `--with-samples`
+off: the default sends no values at all.
 
-Escape hatches, explicit: `--reveal table.column` shows one column;
-`--no-samples` sends schema and statistics only (contextualize gets weaker;
-verify does not).
+Opting in, explicitly: `--with-samples` sends the visible values and sample
+rows, and with it `--reveal table.column` shows one hidden column too. Without
+them the model sees less: it cannot tell `'Pending'` from `'pending'`, or
+which value of a type column selects which table, so it proposes less, and
+verify measures what it proposes as before. `--no-samples`, which asked for
+today's default before 0.5.0, is still accepted and changes nothing.
+
+**Without a key nothing is sent.** With no `ANTHROPIC_API_KEY`, a run makes
+no request to the API at all. It reads the database as any run does,
+measures the joins the schema's foreign keys declare, and writes
+`context/tables/` and `context/snapshot.json`; what needs the model,
+`context/README.md`, `context/ENTITIES.md`, what each table is for, the joins
+no key declares and the suspicions, is not written, and the run says so.
+
+**See it before it is sent.** `npx dbtruth --dry-run` does everything a run
+does up to its first request, then writes that request's body to
+`context/dry-run-payload.json` (or `--dry-run=<file>`) and sends nothing: no
+request of any kind reaches the API, and no key is needed. The body is built
+by the same function the real request is, so the file is exactly what the
+Anthropic SDK is handed; the SDK adds `"stream": true`, and its headers carry
+the key and its own version, the operating system, the CPU architecture and
+the Node version. Add `--with-samples` to see what that flag adds. A run sends
+a second request, to write `context/README.md` and `context/ENTITIES.md`,
+which is made from the model's reply to the first and so cannot be shown
+before it: it carries what the model claimed, each claim's verdict with its
+numbers (counts, rates, and for a table suspected dead the age in days of its
+newest row) and the query that measured it, and each relation's name, kind,
+comment, size, primary key and the value lists the first request carried. No
+sample row, and no value the first request did not carry.
 
 **Disclosure.** Before the first API call the CLI prints one line stating what
-is being sent: the model and effort, the number of relations, rows per table,
-that high-cardinality columns are hidden, and the two flags above. No
-telemetry, no other network.
+is being sent: the model and effort, the number of relations, and whether any
+value is sent: `no sample rows and no lists of values`, or, with
+`--with-samples`, the sample rows per table, that high-cardinality columns are
+hidden, and the `--reveal` columns. No telemetry, no other network.
 
 **Agents (MCP).** `dbtruth mcp` connects to the database and to nothing else,
 and calls no model: it answers the agent that started it, and the agent passes

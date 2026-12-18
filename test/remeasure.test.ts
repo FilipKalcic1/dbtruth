@@ -12,11 +12,12 @@ import { fileURLToPath } from "node:url";
 import { COMMENT_MARKER, remeasure, type FailOn } from "../src/check.js";
 import { run, runCheck, type RunOptions } from "../src/cli.js";
 import { config, type Overrides } from "../src/config.js";
-import { connect, type Db } from "../src/safety.js";
+import { connect, PLAIN_TEXT_ACROSS_NETWORK, type Db } from "../src/safety.js";
 import { CheckReportSchema, relationshipId, suspicionId, type CheckReport, type Snapshot } from "../src/schemas.js";
 import { readSnapshot, serialize } from "../src/snapshot.js";
 import { cannedClaims, fakeModel } from "./canned.js";
 import { copyOfFixture } from "./copies.js";
+import { countingProxy, outwardAddress } from "./wire.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
 const TSX = import.meta.resolve("tsx");
@@ -464,3 +465,18 @@ test("the fixture snapshot script fails when the run does, and says why", async 
   const reason = "no database URL: DATABASE_URL is not in the environment or in a .env";
   assert.deepEqual([status, stderr.split("\n")[0]], [1, reason], "the script exits 1 as the run did, with the run's reason on stderr");
 });
+
+test("check through a plain connection to a server that is not on this machine prints the warning on stderr, and its stdout and exit code are a local check's", LIMIT, async (t) => {
+  const cwd = await fullRun(FIXTURE_URL);
+  const through = await countingProxy(t, FIXTURE_URL, outwardAddress());
+  const local = await command(["check", "--url", FIXTURE_URL], cwd);
+  const remote = await command(["check", "--url", through.url], cwd);
+  assert.equal(local.status, 0, local.stderr);
+  const warning = `WARNING: ${PLAIN_TEXT_ACROSS_NETWORK}\n`;
+  assert.equal(remote.stderr.split(warning).length - 1, 1, `the warning once:\n${remote.stderr}`);
+  assert.equal(remote.stderr.replace(warning, ""), local.stderr);
+  assert.equal(remote.stdout, local.stdout);
+  assert.equal(remote.status, local.status);
+  assert.ok(!local.stderr.includes(PLAIN_TEXT_ACROSS_NETWORK));
+});
+

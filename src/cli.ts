@@ -11,11 +11,11 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } from "./check.js";
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
-import { contextualize } from "./contextualize.js";
+import { contextualize, declaredClaims } from "./contextualize.js";
 import { doctor } from "./doctor.js";
 import { extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
-import { createModel, DEFAULT_MODEL, type Transport } from "./model.js";
+import { createModel, DEFAULT_MODEL, requestBody, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
 import type { Verified } from "./schemas.js";
 import { readSnapshot, serialize, toSnapshot } from "./snapshot.js";
@@ -26,6 +26,7 @@ import { OUTPUT_DIR, persist, SNAPSHOT_FILE, write } from "./write.js";
 // package.json is one level up from both src/ under tsx and dist/ once installed.
 const VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const SNAPSHOT = `${OUTPUT_DIR}/${SNAPSHOT_FILE}`;
+const DRY_RUN = `${OUTPUT_DIR}/dry-run-payload.json`;
 // The skill, beside package.json in the package, and in .claude/ at the repository root once init --skill installs it.
 const SKILL = "skills/dbtruth/SKILL.md";
 
@@ -36,6 +37,8 @@ export type RunOptions = {
   samples: boolean;
   reveal: string[];
   json: boolean;
+  /** The file, relative to cwd, to write the first request's body to in place of sending anything. */
+  dryRun?: string;
   flags: Overrides;
   cwd: string;
   env: Record<string, string | undefined>;
@@ -54,16 +57,21 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
   if (!found) return EXIT_FAILURE;
   const { env, cfg, url } = found;
 
-  // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id.
+  // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id. A dry
+  // run sends nothing at all, and nor does a run without a key: it measures what the schema declares.
   const model = env.ANTHROPIC_MODEL || DEFAULT_MODEL;
-  const ai = createModel({
-    rawDir: join(opts.cwd, OUTPUT_DIR),
-    model,
-    maxOutputTokens: cfg.modelMaxOutputTokens,
-    ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
-    ...(deps.transport ? { transport: deps.transport } : {}),
-  });
-  await ai.preflight();
+  const keyless = opts.dryRun === undefined && !env.ANTHROPIC_API_KEY && !deps.transport;
+  const ai =
+    opts.dryRun === undefined && !keyless
+      ? createModel({
+          rawDir: join(opts.cwd, OUTPUT_DIR),
+          model,
+          maxOutputTokens: cfg.modelMaxOutputTokens,
+          ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
+          ...(deps.transport ? { transport: deps.transport } : {}),
+        })
+      : undefined;
+  await ai?.preflight();
 
   // 3. Connect through safety, prove read-only.
   const db = await connect(url, { ...cfg, warn: (message) => opts.err(`WARNING: ${message}`) });
@@ -75,25 +83,27 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const serverVersionNum = Number(version.rows[0]!.num);
     const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal) });
     for (const miss of raw.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
-    const { extract: extracted, reduced } = fitToContext(raw, cfg);
+    // Trimmed to the model's input only where there is one to send it to.
+    const { extract: extracted, reduced } = keyless ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
     const effort = effortFor(extracted.schemaTokens, cfg);
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
-    opts.err(
-      `Sending to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
+    if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare");
+    else opts.err(
+      `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
         `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
         (extracted.skipped.length ? ` (${extracted.skipped.length} skipped)` : "") +
-        `, schema and per-column statistics, ` +
         (opts.samples
-          ? `${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--no-samples off, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
-          : `no sample rows (--no-samples on, --reveal ignored)`) +
+          ? `, schema, per-column statistics, the values of categorical columns and ${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--with-samples on, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
+          : `, schema and per-column statistics; no sample rows and no lists of values (--with-samples off, --reveal ignored)`) +
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
+    if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
 
     // 6. Contextualize. 7. Verify. 8. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
-    const claims = await contextualize(ai, extracted, { effort });
+    const claims = ai ? await contextualize(ai, extracted, { effort }) : declaredClaims(extracted);
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
     const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog));
@@ -110,13 +120,37 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
     if (opts.json) opts.out(JSON.stringify(verified, null, 2));
     for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped)) opts.err(line);
-    const used = ai.usage();
-    if (used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
-    if (used.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
+    const used = ai?.usage();
+    if (used && used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
+    if (used?.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
+    if (keyless) for (const line of withoutModel(claims.relationships.length)) opts.err(line);
     return exitCode(verified);
   } finally {
     await db.close();
   }
+}
+
+/** What a run without a key wrote, what it did not and why, and how to get the rest. */
+function withoutModel(joins: number): string[] {
+  return [
+    `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
+    "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+    "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
+  ];
+}
+
+/** Writes the body of the request a run sends first to file, relative to cwd, and says so: 0, or 1 when it cannot be written. */
+function dryRun(opts: Pick<RunOptions, "cwd" | "err">, file: string, body: object): number {
+  try {
+    const path = resolve(opts.cwd, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(body, null, 2) + "\n");
+  } catch (e) {
+    opts.err(`could not write ${file}: ${errorMessage(e)}`);
+    return EXIT_FAILURE;
+  }
+  opts.err(`dry run: nothing was sent; ${file} holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.`);
+  return EXIT_OK;
 }
 
 export type CheckOptions = {
@@ -404,18 +438,23 @@ export async function main(argv: string[]): Promise<number> {
     // Options after a subcommand's name are its own, so doctor's --url is not taken for the full run's.
     .enablePositionalOptions();
   withDatabaseOptions(program)
-    .option("--reveal <table.column>", "show one hidden column's values to the model (repeatable)", collect)
-    .option("--no-samples", "send schema and statistics only, no sample rows")
+    .option("--reveal <table.column>", "with --with-samples, show one hidden column's values to the model (repeatable)", collect)
+    .addOption(new Option("--with-samples", "also send the values of categorical columns and a few sample rows, other columns hidden").conflicts("samples"))
+    .option("--no-samples", "the default since 0.5.0, kept so that scripts using it still run: schema and statistics only")
     .option("--json", "print the Verified object as JSON to stdout")
+    .option("--dry-run [file]", `write the request a run sends first to this file (default ${DRY_RUN}) and send nothing; no API key needed`)
     .option(`--${EFFORT_FLAG} <level>`, `auto, low, medium, high, xhigh or max (env ${EFFORT_ENV})`);
   withTunables(program);
   program.action(async (o) => {
+    if (o.samples === false) err("note: --no-samples is the default since 0.5.0 and changes nothing; --with-samples sends sample rows and value lists");
     code = await run({
       url: o.url,
       dotenv: o.dotenv,
-      samples: o.samples !== false,
+      samples: Boolean(o.withSamples),
       reveal: o.reveal ?? [],
       json: Boolean(o.json),
+      // --dry-run= with no file is a dry run too, never a run that sends.
+      ...(o.dryRun !== undefined ? { dryRun: typeof o.dryRun === "string" && o.dryRun !== "" ? o.dryRun : DRY_RUN } : {}),
       flags: overrides(o),
       cwd: process.cwd(),
       env: process.env,

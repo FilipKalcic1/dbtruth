@@ -1,0 +1,199 @@
+// What a full run sends to the Anthropic API, read where it arrives: the CLI run as a user runs it, against a stand-in
+// for the API on a local port that records every request. Needs the fixture database.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import pg from "pg";
+import { copyOfFixture } from "./copies.js";
+import { command, fakeApi, type ApiRequest } from "./local.js";
+import type { Extract } from "../src/schemas.js";
+
+const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
+const CANARY = /canary-pii/;
+const DEFAULT_LINE = "schema and per-column statistics; no sample rows and no lists of values (--with-samples off, --reveal ignored). Nothing else leaves this machine.";
+const SAMPLES_LINE = "schema, per-column statistics, the values of categorical columns and 15 sample rows per table with high-cardinality columns hidden (--with-samples on, --reveal: none). Nothing else leaves this machine.";
+const NO_SAMPLES_NOTE = "note: --no-samples is the default since 0.5.0 and changes nothing; --with-samples sends sample rows and value lists";
+
+/** A run on the fixture with a key, against the stand-in API: what it printed, and every request it made. */
+async function runAgainstApi(args: string[]): Promise<{ status: number | null; stdout: string; stderr: string; requests: ApiRequest[] }> {
+  const api = await fakeApi();
+  try {
+    const result = await command(["--url", FIXTURE_URL, ...args], { ANTHROPIC_API_KEY: "sk-test", ANTHROPIC_BASE_URL: api.baseUrl });
+    return { ...result, requests: api.requests };
+  } finally {
+    api.stop();
+  }
+}
+
+/** The extract a request to prompt A carries: its one user message. */
+function extractOf(request: ApiRequest): Extract {
+  const body = JSON.parse(request.body) as { messages: { content: string }[] };
+  return JSON.parse(body.messages[0]!.content) as Extract;
+}
+
+/** The first message request a run made: prompt A's. */
+function firstMessage(requests: ApiRequest[]): ApiRequest {
+  const found = requests.find((r) => r.method === "POST" && r.url === "/v1/messages");
+  assert.ok(found, `no message request among ${requests.map((r) => `${r.method} ${r.url}`).join(", ")}`);
+  return found;
+}
+
+/** The line printed before the first request. */
+function disclosure(stderr: string): string {
+  const line = stderr.split("\n").find((l) => l.startsWith("Sending to "));
+  assert.ok(line, stderr);
+  return line;
+}
+
+const sampleRows = (e: Extract) => e.tables.reduce((n, t) => n + t.samples.length, 0);
+const valueLists = (e: Extract) => e.tables.flatMap((t) => t.columns.filter((c) => c.values !== undefined));
+
+test("by default a run sends no sample row and no value list, and the line before the first request says so", { timeout: 60_000 }, async () => {
+  const run = await runAgainstApi([]);
+  assert.match(disclosure(run.stderr), /^Sending to claude-sonnet-5 at effort \w+.*: 11 relations /);
+  assert.ok(disclosure(run.stderr).endsWith(`, ${DEFAULT_LINE}`), run.stderr);
+  const sent = extractOf(firstMessage(run.requests));
+  assert.equal(sent.tables.length, 11, "every relation of the fixture is described");
+  assert.equal(sampleRows(sent), 0, "no sample row");
+  assert.deepEqual(valueLists(sent), [], "no value list");
+  assert.ok(run.requests.every((r) => !CANARY.test(r.body)));
+});
+
+test("--with-samples sends sample rows and value lists, with hidden columns still hidden", { timeout: 60_000 }, async () => {
+  const run = await runAgainstApi(["--with-samples"]);
+  assert.ok(disclosure(run.stderr).endsWith(`, ${SAMPLES_LINE}`), run.stderr);
+  const sent = extractOf(firstMessage(run.requests));
+  assert.ok(sampleRows(sent) > 0, "sample rows are sent");
+  assert.ok(valueLists(sent).length > 0, "value lists are sent");
+  assert.ok(run.requests.every((r) => !CANARY.test(r.body)), "a hidden value is never sent");
+});
+
+test("--no-samples is accepted, changes nothing, and says so; with --with-samples it is refused before any request", { timeout: 60_000 }, async () => {
+  const run = await runAgainstApi(["--no-samples"]);
+  assert.equal(run.stderr.split("\n")[0], NO_SAMPLES_NOTE);
+  assert.ok(disclosure(run.stderr).endsWith(`, ${DEFAULT_LINE}`), run.stderr);
+  const sent = extractOf(firstMessage(run.requests));
+  assert.equal(sampleRows(sent), 0);
+  assert.deepEqual(valueLists(sent), []);
+
+  const both = await runAgainstApi(["--no-samples", "--with-samples"]);
+  assert.equal(both.status, 1);
+  assert.match(both.stderr, /--with-samples.*--no-samples|--no-samples.*--with-samples/);
+  assert.deepEqual(both.requests, [], "nothing is sent");
+});
+
+const DRY_RUN_FILE = "context/dry-run-payload.json";
+const dryRunLine = (file: string) => `dry run: nothing was sent; ${file} holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.`;
+
+/** The body a dry run wrote, from cwd. */
+const written = (cwd: string, file: string) => JSON.parse(readFileSync(join(cwd, file), "utf8")) as { model: string; max_tokens: number; system: string; messages: { role: string; content: string }[] };
+
+test("--dry-run writes the first request's body and makes no request to the API, with a key or without one", { timeout: 60_000 }, async () => {
+  const api = await fakeApi();
+  try {
+    for (const key of ["sk-test", ""]) {
+      const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
+      const run = await command(["--url", FIXTURE_URL, "--dry-run"], { ANTHROPIC_API_KEY: key, ANTHROPIC_BASE_URL: api.baseUrl }, cwd);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "");
+      const lines = run.stderr.trimEnd().split("\n");
+      assert.ok(lines.at(-2)!.startsWith("Would send to claude-sonnet-5 at effort "), run.stderr);
+      assert.ok(lines.at(-2)!.endsWith(`, ${DEFAULT_LINE}`), run.stderr);
+      assert.equal(lines.at(-1), dryRunLine(DRY_RUN_FILE));
+      const body = written(cwd, DRY_RUN_FILE);
+      assert.equal(body.model, "claude-sonnet-5");
+      assert.match(body.system, /^You are analyzing a Postgres database/);
+      const sent = JSON.parse(body.messages[0]!.content) as Extract;
+      assert.equal(sent.tables.length, 11);
+      assert.equal(sampleRows(sent), 0);
+      assert.deepEqual(valueLists(sent), []);
+      assert.deepEqual(readdirSync(join(cwd, "context")), ["dry-run-payload.json"], "nothing else is written");
+      assert.deepEqual(api.requests, [], `key ${key ? "set" : "unset"}: no request of any kind`);
+    }
+  } finally {
+    api.stop();
+  }
+});
+
+test("the body --dry-run writes is the one a run sends, but for the SDK's stream flag", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
+  const dry = await command(["--url", FIXTURE_URL, "--with-samples", "--dry-run"], {}, cwd);
+  assert.equal(dry.status, 0, dry.stderr);
+  const real = await runAgainstApi(["--with-samples"]);
+  const { stream, ...sent } = JSON.parse(firstMessage(real.requests).body) as Record<string, unknown>;
+  assert.equal(stream, true);
+  assert.deepEqual(written(cwd, DRY_RUN_FILE), sent);
+});
+
+test("--dry-run=<file> writes there, and with --with-samples the file holds the values the default's does not", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
+  const run = await command(["--url", FIXTURE_URL, "--with-samples", "--dry-run=out/payload.json"], {}, cwd);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stderr.trimEnd().split("\n").at(-1), dryRunLine("out/payload.json"));
+  assert.equal(existsSync(join(cwd, "context")), false, "the default file is not written");
+  const text = readFileSync(join(cwd, "out/payload.json"), "utf8");
+  const sent = JSON.parse(written(cwd, "out/payload.json").messages[0]!.content) as Extract;
+  assert.ok(sampleRows(sent) > 0 && valueLists(sent).length > 0);
+  assert.doesNotMatch(text, CANARY);
+});
+
+const CLEAN_URL = FIXTURE_URL.replace(/\/fixture$/, "/clean");
+const NO_KEY_LINE = "no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare";
+const noKeyLines = (joins: number) => [
+  `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
+  "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+  "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
+];
+
+/** Every join the catalog's foreign keys declare, one per column pair, as a relationship's id spells it. */
+async function declaredJoins(url: string): Promise<string[]> {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT format('relationship:%s.%s->%s.%s', c.conrelid::regclass, a.attname, c.confrelid::regclass, b.attname) AS id
+         FROM pg_constraint c, unnest(c.conkey, c.confkey) AS k(f, t), pg_attribute a, pg_attribute b
+        WHERE c.contype = 'f' AND a.attrelid = c.conrelid AND a.attnum = k.f AND b.attrelid = c.confrelid AND b.attnum = k.t`,
+    );
+    return rows.map((r) => r.id).sort();
+  } finally {
+    await client.end();
+  }
+}
+
+test("without a key a run makes no request, measures every declared join, writes the per-table files and the snapshot, and exits 0 when nothing is found", { timeout: 60_000 }, async () => {
+  const api = await fakeApi();
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
+    const run = await command(["--url", CLEAN_URL], { ANTHROPIC_BASE_URL: api.baseUrl }, cwd);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(api.requests, [], "no request of any kind");
+    const joins = await declaredJoins(CLEAN_URL);
+    assert.ok(joins.length > 0);
+    const lines = run.stderr.trimEnd().split("\n");
+    assert.ok(lines.includes(NO_KEY_LINE), run.stderr);
+    assert.deepEqual(lines.slice(-3), noKeyLines(joins.length));
+    assert.equal(run.stdout, "");
+    const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
+    assert.deepEqual(Object.keys(snapshot.verdicts).sort(), joins);
+    assert.ok(Object.values(snapshot.verdicts).every((v) => v.status === "confirmed"), JSON.stringify(snapshot.verdicts));
+    assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["snapshot.json", "tables"]);
+    assert.equal(readdirSync(join(cwd, "context", "tables")).length, 10, "one file per relation of clean");
+  } finally {
+    api.stop();
+  }
+});
+
+test("without a key a declared join with orphans is broken, and the run exits 2, never 1", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  // The fixture's undeclared join that misses 12% of its rows, now declared, and not checked against the rows there.
+  await copy.sql("ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID");
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
+  const run = await command(["--url", copy.url], {}, cwd);
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /^  orders\.customer_id->customers\.id  hit rate 88\.0%$/m);
+  assert.deepEqual(run.stderr.trimEnd().split("\n").slice(-3), noKeyLines((await declaredJoins(copy.url)).length));
+});

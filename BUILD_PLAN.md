@@ -361,6 +361,15 @@ Overview:
 | T9.3 | No key missing where none can be: a view or a materialized view | P0 |
 | T9.4 | View definitions fingerprinted as Postgres 16 prints them | P1 |
 | T9.5 | A session the server ends mid-statement is reported in the server's words | P1 |
+| T9.6 | A connection that crosses the network in plain text is named | P0 |
+| T9.7 | The MCP SDK and zod at versions without known advisories | P0 |
+| T9.8 | Text read from the database is data, never instructions | P1 |
+| T10.1 | No values sent unless asked for | P0 |
+| T10.2 | `--dry-run`: the request, written, and nothing sent | P0 |
+| T10.3 | A run without an API key | P0 |
+| T10.4 | A role that can only read | P1 |
+| T10.5 | `SECURITY.md`, the README, and trying it without a database | P1 |
+| T10.6 | Release 0.5.0 prepared | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1416,7 +1425,8 @@ published") found three things a user can meet today. The README warns of
 each "until the next release", and 0.4.3 fixed none of them. They come before
 any new feature, T8.1 first: it is the only one that can harm a database whose
 use dbtruth does not own. T8.1 and T8.4 are released at once, as 0.4.4, a
-piece small enough to review whole; T8.2 and T8.3 follow as 0.5.0. `NOTES.md` announced this plan as
+piece small enough to review whole; T8.2 and T8.3 follow as 0.5.0. (They did not: 0.5.0 became Phase 10, at
+the maintainer's request, and T8.2 and T8.3 wait for a release after it.) `NOTES.md` announced this plan as
 `BUILD_PLAN_0.5.md`; it lives here because `scripts/acceptance.mjs` scores the
 tasks of this file.
 
@@ -2068,6 +2078,294 @@ same: a restart, an administrator, a database dropped with `FORCE`.
 **Docs.** `docs/setup.md`, the troubleshooting row of `database connection
 lost`: the reason is the server's when it gave one. NOTES entry; CHANGELOG.
 
+#### T9.6 A connection that crosses the network in plain text is named (P0)
+
+**Why.** The security review of 2026-12-13. `pg` encrypts a connection only
+when the URL or `PGSSLMODE` asks for it; `psql` tries TLS first. The URL the
+README and `docs/setup.md` show has no `sslmode`, and nothing says so: to a
+server that admits a plain connection (self-hosted, a VM, a container with a
+published port) the password and every sampled row cross the network as
+plain text, and `doctor` reports every check ok. Hosted Postgres usually
+refuses a plain connection, and the `could not connect` row already says to
+add `sslmode=verify-full`.
+
+**Build.**
+- After connecting, `connect()` asks whether the connection is plain text
+  across a network: the client asked for no TLS (a connection that asked for
+  it and could not have it fails before this, `pg` falls back to nothing),
+  the server's host is not this machine (not `localhost`, not an address in
+  `127.0.0.0/8`, not `::1`, not a Unix socket's directory), and neither the
+  URL's `sslmode` nor `PGSSLMODE` is `disable`, which says a plain connection
+  is meant. Then it warns, once per connection.
+- The warning: `the connection is not encrypted, and the server is not on
+  this machine: the password and the rows dbtruth reads cross the network as
+  plain text. End the URL with ?sslmode=verify-full, or with
+  ?sslmode=disable if a plain connection is meant`. It names no host, user
+  or database.
+- `dbtruth`, `check` and `mcp` print it on stderr as `WARNING: ...` and go
+  on: nothing is refused that ran before. `doctor` prints it as a `FAIL`
+  line after `connected to` and exits 1: it is the check that says what to
+  fix.
+
+**Tests.**
+- `test/safety.test.ts`: the decision, as a function: a remote host without
+  TLS warns; `localhost`, `127.0.0.1`, another address in `127.0.0.0/8`,
+  `::1` and a socket directory do not; TLS does not; `sslmode=disable` in the
+  URL and `PGSSLMODE=disable` do not; `sslmode=disable` in another
+  parameter's value does.
+- `test/wire.ts`: the proxy listens on an address it is given. Through one
+  on this machine's own outward IPv4 address: `connect()` warns once with the
+  message; with `sslmode=disable` it does not; `doctor` prints the `FAIL`
+  line and returns false; `check` prints the `WARNING` line on stderr, its
+  stdout and exit code those of a check on `localhost`. Every existing test,
+  on `localhost`, sees no warning.
+- Canary: through the outward address, with the canary in the user and the
+  database name, no line printed holds it.
+- Sabotage: the host test inverted; the warning never sent; `doctor` ignoring
+  it.
+
+**Acceptance.**
+- A1 A plain connection to a server not on this machine warns, once, with the
+  message; `doctor` prints it as `FAIL` and fails.
+- A2 `sslmode=disable` in the URL or `PGSSLMODE=disable` silences it; a
+  server on this machine and an encrypted connection never warn.
+- A3 The warning names no part of the URL.
+- A4 `check` prints it on stderr and changes neither its stdout nor its exit
+  code.
+
+**Docs.** `docs/setup.md`: the quick start says when to add `sslmode`, and
+the troubleshooting table has the warning's row. NOTES, CHANGELOG.
+
+#### T9.7 The MCP SDK and zod at versions without known advisories (P0)
+
+**Why.** The security review of 2026-12-13: `npm audit --omit=dev` reports
+2 high. `@modelcontextprotocol/server` is pinned at exactly 2.1.0, inside
+three advisories for 2.0.0 to 2.2.x (GHSA-jm63-cq47-j5jp, one HTTP client's
+messages delivered to another; GHSA-46jr-4wx8-v453, one HTTP request
+exhausting memory during validation; GHSA-rvq5-wwqv-78pq, bearer tokens for
+another service accepted). All three are in the HTTP transport and its
+authentication; dbtruth serves only on stdio, so none is reachable the way
+it runs. But the exact pin gives every user 2.1.0, and `npm audit` in their
+project reports it as high, for a tool whose case is trust. `zod` below
+4.6.6 can exhaust memory validating an oversized constrained collection
+(GHSA-mrhx-c7xc-m3w5); `^4.5.4` already resolves to a fixed release on a
+fresh install, but not in this repository's lock, and not where a user's
+tree holds an older 4.x to share.
+
+**Build.**
+- `@modelcontextprotocol/server` and, for the tests, `@modelcontextprotocol/
+  client` at exactly 2.5.0, still exact, as T5.1 set; `zod` at `^4.6.6`;
+  the lock refreshed for them.
+- Nothing in `src/` changes unless the new SDK needs it.
+
+**Tests.**
+- `test/structure.test.ts`: the server SDK is at 2.3.0 or later, the client
+  at the server's version, and `zod`'s range starts at 4.6.6 or later, in
+  `package.json` and in the lock.
+- The MCP tests and the package smoke test, unchanged, pass on 2.5.0.
+- Sabotage: the server back at 2.1.0 in `package.json`; `zod`'s floor back
+  at 4.5.4.
+
+**Acceptance.**
+- A1 The pins are outside the advisories, in `package.json` and the lock.
+- A2 `npm audit --omit=dev` reports no vulnerability (manual: its output in
+  `PROGRESS.md`; the advisory database changes, so it is not a scored
+  command).
+- A3 Every MCP test and the package smoke test pass.
+
+**Docs.** NOTES, with the three advisories and why none was reachable;
+CHANGELOG.
+
+### Phase 10: easier to trust and to try (0.5.0)
+
+The maintainer's request of 2026-12-18. Adoption is low, and the objection is
+"I won't connect my database to an unknown tool that sends data to a
+third-party API and needs a paid API key". This phase answers it without
+removing a command, a flag or a feature, and without a new runtime
+dependency: send less by default, show exactly what is sent before it is,
+run without a key, and say all of it where a newcomer looks first.
+
+What cannot be done, said here so that no task pretends otherwise: the
+joins a run measures are the ones prompt A proposes. Without a model the
+only claims that exist are those the schema states itself, its declared
+foreign keys; a join the schema does not declare, a suspicion, and what a
+table is for all need the model. And a run sends two requests, the second
+written from the model's reply to the first, so only the first can be shown
+before anything is sent.
+
+#### T10.1 No values sent unless asked for (P0)
+
+**Why.** Until now a full run sent sample rows and the value lists of
+categorical columns unless `--no-samples` was given. The safe choice should
+be the one a person gets without reading anything.
+
+**Build.**
+- The full run reads no sample rows and no value lists by default: what
+  `--no-samples` did. `--with-samples` sends them, as the default did.
+- `--no-samples` is still accepted. It changes nothing, and says so on
+  stderr: `note: --no-samples is the default since 0.5.0 and changes
+  nothing; --with-samples sends sample rows and value lists`. Given with
+  `--with-samples`, the run is refused as a contradiction.
+- `--reveal` shows a column only in what `--with-samples` sends; without it
+  the disclosure line says `--reveal ignored`, as `--no-samples` did.
+- The disclosure line says whether any value is sent: `schema and
+  per-column statistics; no sample rows and no lists of values
+  (--with-samples off, --reveal ignored)`, or `schema, per-column
+  statistics, the values of categorical columns and <n> sample rows per
+  table with high-cardinality columns hidden (--with-samples on, --reveal:
+  ...)`.
+- `run()` keeps `samples` as a required option: only the command line has a
+  default.
+
+**Tests.** `test/sent.test.ts`, the CLI run as a user runs it against a
+stand-in for the Anthropic API on a local port that records every request:
+the default's request carries no `values` and no sample rows; with
+`--with-samples` it carries both; with `--no-samples` the request is the
+default's and the note is printed; both flags together exit 1 with no
+request. The canary never appears in any request. Sabotage: the default
+back to sending samples; the note dropped.
+
+**Acceptance.**
+- A1 By default no sample row and no value list is sent, and the line
+  before the first request says so.
+- A2 `--with-samples` sends what the default sent before 0.5.0.
+- A3 `--no-samples` is accepted, sends what the default sends, and prints
+  the note.
+
+**Docs.** `docs/privacy.md`, `docs/setup.md` (troubleshooting rows),
+`docs/how-it-works.md` (the line), `--help`, NOTES, CHANGELOG as a behavior
+change.
+
+#### T10.2 `--dry-run`: the request, written, and nothing sent (P0)
+
+**Why.** "What does it send?" is answered best by the thing itself.
+
+**Build.**
+- `--dry-run[=<file>]`: everything a run does up to its first request
+  (settings, connect, catalog, extract, the fit to the model's input), then
+  the body of that request written as JSON to `<file>`, relative to the
+  working directory, else `context/dry-run-payload.json`. No request of any
+  kind is made to the API, the key check included, and no key is needed.
+- The body is built by the one function the real call builds it with, so
+  the file is what the SDK is handed (the SDK adds `"stream": true`).
+- It respects `--with-samples` and `--reveal`, prints the disclosure line
+  with `Would send to` in place of `Sending to`, then one line naming the
+  file and saying that the second request, written from the model's reply,
+  cannot be shown without the model. It writes nothing else; exit 0, or 1
+  when the file cannot be written.
+
+**Tests.** `test/sent.test.ts`: with a key and the stand-in API, `--dry-run`
+makes no request at all and writes the file, whose body equals the one a
+real run then sends, less `stream`; `--dry-run=<file>` writes there;
+`--dry-run --with-samples` writes values the default's file has none of;
+with no key it works the same. Canary in neither file. Sabotage: the
+request sent anyway; the body built apart from the real one.
+
+**Acceptance.**
+- A1 `--dry-run` writes the first request's body and makes no request to
+  the API, with or without a key.
+- A2 The body is exactly what a real run sends.
+- A3 `--dry-run=<file>` and `--with-samples` are respected.
+
+**Docs.** `docs/privacy.md`, `docs/setup.md` (commands, troubleshooting),
+`--help`, NOTES, CHANGELOG.
+
+#### T10.3 A run without an API key (P0)
+
+**Why.** A paid key was the price of seeing anything at all.
+
+**Build.**
+- No `ANTHROPIC_API_KEY` in the settings (as `doctor` judges it) and no
+  injected transport: the run does not stop. It makes no request to the
+  API, and in place of the disclosure line says that nothing is sent to a
+  model.
+- Its claims are the ones the schema states: every declared foreign key,
+  basis `stated`, as prompt A is told to propose them. Verify, the
+  verdicts, `context/tables/` and `context/snapshot.json` are as in any run;
+  `context/README.md` and `context/ENTITIES.md` are not written. The
+  extract is not trimmed to the model's input, since nothing is sent.
+- After the summary, three lines: what was written, what was not and why,
+  and how to get it.
+- The exit code means what it always did: 2 when a measured join is broken,
+  0 otherwise, 1 only when the run could not run. A missing key is never 1.
+- `doctor`'s note for a missing key says what a run does without one.
+
+**Tests.** `test/sent.test.ts`: with no key and the stand-in API, no request
+is made, exit 0 on `clean`, the files and the snapshot are written, the
+snapshot holds every declared foreign key confirmed, and the three lines are
+printed; on a copy of `fixture_template` where a declared foreign key is
+left with orphans (`NOT VALID`), exit 2. The two existing tests that
+expected exit 1 for a missing key change with this behavior (named in
+NOTES). Sabotage: the keyless run sends nothing to measure; it exits 1.
+
+**Acceptance.**
+- A1 Without a key the run writes `context/tables/` and the snapshot with
+  every declared foreign key measured, and no request is made.
+- A2 It prints what was written, what was skipped, and how to get the rest.
+- A3 Exit 0 when nothing is found, 2 on a broken join: never 1 for a
+  missing key.
+
+**Docs.** `docs/setup.md`, `docs/privacy.md`, NOTES, CHANGELOG.
+
+#### T10.4 A role that can only read (P1)
+
+**Why.** The write test at startup warns when a server takes a write; it
+should say how to stop that.
+
+**Build.** `docs/setup.md` gains "A role that can only read": SQL to paste
+that creates `dbtruth_ro` with `CONNECT`, `USAGE` and `SELECT`, and the
+default privileges for tables made later, with the advice to point dbtruth
+at a replica or a staging copy. The read-only warning ends with a link to
+that section.
+
+**Tests.** `test/doctor.test.ts`: the SQL block of the section, run on a
+copy of `fixture_template` under a role name of its own, gives a role that
+`doctor` calls ready; the warning's link names a heading that page has.
+Sabotage: the `SELECT` grant left out of the block.
+
+**Acceptance.**
+- A1 The section's SQL, pasted as it is, makes a role dbtruth runs as with
+  no warning.
+- A2 The read-only warning points to the section.
+
+**Docs.** `docs/setup.md`, NOTES, CHANGELOG.
+
+#### T10.5 `SECURITY.md`, the README, and trying it without a database (P1)
+
+**Why.** The answers above, where a newcomer reads first.
+
+**Build.**
+- `SECURITY.md`: what is sent by default, with `--with-samples`, and never,
+  as the code does it; no telemetry and no other network; no install
+  scripts, provenance, the runtime dependencies; the read-only guarantees;
+  how to report a vulnerability (a contact the maintainer fills in).
+- `README.md`: under the demo, "What leaves your machine": the default,
+  `--dry-run`, running with no key, and that `check`, the Action and the
+  MCP server call no model. A section that goes from a clone to output on
+  the test database in three commands. Details stay in `docs/`.
+
+**Tests.** `test/readme.test.ts` as it stands (links, the short version).
+The three commands run once by hand on the packed package (manual, the
+output in `PROGRESS.md`).
+
+**Acceptance.**
+- A1 `SECURITY.md` says what each mode sends, and every statement in it
+  matches the code.
+- A2 The README's box is under the demo, and links `SECURITY.md`.
+- A3 The three commands give `context/` on the test database (manual).
+
+**Docs.** `SECURITY.md`, `README.md`, NOTES, CHANGELOG.
+
+#### T10.6 Release 0.5.0 prepared (P0)
+
+**Build.** Version 0.5.0; `CHANGELOG.md` with the default in T10.1 named a
+behavior change; `docs/release-0.5.0.md`, the draft of the GitHub release's
+notes. The license is checked for consistency (`LICENSE`, `package.json`,
+the lock, the README). Publishing, tags and the release are the
+maintainer's. Section 5.5's manual acceptance still needs a key.
+
+**Acceptance.** A1 `npm run verify` and the whole acceptance run at 100.
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -2100,6 +2398,10 @@ lost`: the reason is the server's when it gave one. NOTES entry; CHANGELOG.
 | `README.md`, `docs/*.md`, `CONTRIBUTING.md`, `test/readme.test.ts` | T9.2 |
 | `src/snapshot.ts` (`printedSince16`), `test/fixtures/viewdefs.json`, `test/viewdefs.ts`, `eval/fixture.json`, `eval/pagila.json` | T9.4 |
 | `src/safety.ts` (no rollback after a session the server ended) | T9.5 |
+| `src/safety.ts` (`plainTextAcrossNetwork`), `src/doctor.ts`, `test/wire.ts` | T9.6 |
+| `package.json`, `package-lock.json` (MCP SDK 2.5.0, `zod` ^4.6.6) | T9.7 |
+| `src/cli.ts` (`--with-samples`, `--dry-run`, a run without a key), `src/model.ts` (`requestBody`), `src/contextualize.ts` (`declaredClaims`), `src/write.ts` (no model), `src/doctor.ts`, `src/safety.ts` (the warning's link), `test/sent.test.ts`, `test/local.ts` | T10.1 to T10.4 |
+| `SECURITY.md`, `README.md`, `docs/*.md`, `docs/release-0.5.0.md` | T10.1 to T10.6 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 
