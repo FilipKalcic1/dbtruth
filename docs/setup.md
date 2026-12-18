@@ -46,7 +46,7 @@ dbtruth reads nothing outside one, so there it stops before reading.
 
 **Row level security.** A role that row level security filters sees only its
 own rows, so a full table can come out empty and a good join rejected, and
-dbtruth does not tell that from the data yet (planned for 0.5.0). Until it
+dbtruth does not tell that from the data yet (planned, not built). Until it
 does, run dbtruth on a copy, as a role that bypasses it (the tables' owner, or
 a role with `BYPASSRLS`).
 
@@ -230,8 +230,6 @@ in its own words.
 
 ```bash
 npx dbtruth              # writes ./context/ and prints a summary; sends no row values
-npx dbtruth --with-samples # also sends sample rows and the values of categorical columns
-npx dbtruth --dry-run    # writes the request a run sends first to context/dry-run-payload.json; sends nothing, needs no key
 npx dbtruth doctor       # checks the setup, one line per check, without spending a token
 npx dbtruth init         # writes a .env with placeholders at the repository root, and prints the next steps
 npx dbtruth init --skill # also installs the skill at .claude/skills/dbtruth/SKILL.md; --force replaces it
@@ -239,4 +237,6 @@ npx dbtruth check        # re-measures what context/ claims, without a model or 
 npx dbtruth mcp          # serves context/ and measurements to an agent over MCP, without a model or an API key
 npx dbtruth --version    # prints the version (also -v)
 npx dbtruth --help       # lists the options, among them a flag for every tunable
+npx dbtruth --with-samples # a run that also sends sample rows and the values of categorical columns
+npx dbtruth --dry-run    # writes the request a run sends first to context/dry-run-payload.json; sends nothing, needs no key
 ```

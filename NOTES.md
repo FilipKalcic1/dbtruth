@@ -3505,7 +3505,40 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     open, and its transaction with it. T5.1's test is unchanged: it was
     right, and it now passes under load.
 
-## 0.5.0 (not released yet)
+## 0.5.0 (2026-12-18)
+
+- **T10.6: release 0.5.0 prepared.** Version 0.5.0 in `package.json` and
+  the lock (`npm version 0.5.0 --no-git-tag-version`: no tag). This section
+  and the CHANGELOG's are dated the day they were prepared; the release
+  workflow finds the section by `## 0.5.0 `, so a later release day only
+  needs the date changed.
+  - **What 0.5.0 was to be.** Phase 8 planned T8.2 (composite keys measured
+    whole) and T8.3 (row level security detected) as 0.5.0, and two pages
+    said "planned for 0.5.0". 0.5.0 is Phase 10 instead. The pages now say
+    "planned, not built", the two T8.4 checks that pinned the old words
+    follow them, and the CHANGELOG says what is not in this release.
+  - **`docs/release-0.5.0.md`**, the draft of the release's notes: the
+    behavior change and what to do about it first, then what is new, what
+    is unchanged, upgrading, and what is not in it. The workflow writes the
+    release from the CHANGELOG; the draft replaces that by an edit of the
+    release. `test/readme.test.ts` checks its links and promises as it does
+    every page's, but no longer asks the two indexes to list a release's
+    notes: they are not a page to look up.
+  - **Three older tasks, after the whole acceptance run.** T7.1's checks
+    pinned the version to `0.4.x`; they now take any version. T3.2's check
+    pinned the row for a missing key to its 0.4.x words ("because only a
+    full run needs one"), which T10.3 made untrue (a run needs no key now):
+    it now pins the new row's last sentence. T1.5 pins the order of the
+    commands block, which T10.1 and T10.2 had broken by putting the two new
+    lines second and third; they now come last, where it allows them.
+  - **The license, checked, unchanged.** `LICENSE` (PolyForm Shield
+    License 1.0.0), `package.json` and the lock (`PolyForm-Shield-1.0.0`),
+    the README (that license, and MIT up to and including 0.4.0) and
+    `NOTICE` (the MIT notice) agree.
+  - **Not done here.** Publishing, the tag and the release are the
+    maintainer's. Section 5.5's manual acceptance needs a key: no run of
+    0.5.0 has been made against the model, so how much less the default
+    finds without values is not measured.
 
 - **T10.5: `SECURITY.md`, the README, and trying it without a database.**
   - **`SECURITY.md`**, each statement checked against the code: what the

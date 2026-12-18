@@ -7237,3 +7237,27 @@ of each lost point, in the format of section 4.7 of the plan.
 - `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
 - Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
 - Commit: T10.5: `SECURITY.md`, the README, and trying it without a database (score 100)
+
+## T10.6 Release 0.5.0 prepared
+### Iteration 1: 100/100
+- `npm version 0.5.0 --no-git-tag-version`: `package.json` and the lock,
+  no tag. CHANGELOG and NOTES headings dated 2026-12-18.
+- The two pages that said "planned for 0.5.0" (row level security,
+  composite keys) now say "planned, not built"; the two T8.4 checks follow
+  them; the CHANGELOG says what is not in this release; BUILD_PLAN's Phase 8
+  says T8.2 and T8.3 wait.
+- `docs/release-0.5.0.md` written. `test/readme.test.ts` checks its links
+  and promises, and no longer asks the indexes to list a release's notes.
+- License: `LICENSE`, `package.json`, the lock, the README and `NOTICE`
+  agree; nothing changed.
+- The first whole acceptance run as ubuntu: 32 tasks at 100, and three
+  below, all from this phase: T7.1 (its checks pinned `0.4.x`), T3.2 (the
+  missing-key row's 0.4.x words, which T10.3 made untrue), T1.5 (the order
+  of the commands block, broken in T10.1 and T10.2 and not seen, since
+  those were scored alone). Fixed: NOTES, 0.5.0, T10.6. Lesson: a task that
+  edits a page others pin runs the whole acceptance, not its own.
+- The second whole run: 35 tasks at 100/100, no FAIL; T6.2, T8.2, T8.3,
+  T9.7 and T9.8 have no checks, not being built.
+- `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.6: Release 0.5.0 prepared (score 100)

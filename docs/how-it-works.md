@@ -166,7 +166,7 @@ of its own, 20 seconds by default (`--mcp-call-budget-seconds`), in place of
 - Postgres only.
 - Composite (multi-column) foreign keys are measured one column at a time,
   which is wrong: a broken two-column key can pass `check`. Measuring them
-  whole is planned for 0.5.0.
+  whole is planned, not built.
 - It cannot tell an unused table from one that never changes. A `dead_table`
   confirmed by age alone says that no row is newer than that many days, and
   nothing more; whether anything reads the table is not measured.

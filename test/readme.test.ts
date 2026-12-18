@@ -221,7 +221,8 @@ test("every link to the documentation that src/ prints resolves, to the section 
 test("docs/README.md and the README's table link every page of the documentation", () => {
   const index = read("docs/README.md");
   const readme = section("README.md", "## Documentation");
-  for (const page of PAGES.filter((p) => p !== "README.md" && p !== "docs/README.md")) {
+  // A release's notes are a draft for GitHub's release page, not a page of the documentation to look up.
+  for (const page of PAGES.filter((p) => p !== "README.md" && p !== "docs/README.md" && !p.startsWith("docs/release-"))) {
     const fromDocs = page.startsWith("docs/") ? page.slice("docs/".length) : `../${page}`;
     assert.ok(index.includes(`](${fromDocs})`), `docs/README.md does not link ${page}`);
     assert.ok(readme.includes(`](${REPOSITORY}/blob/main/${page})`), `the README's Documentation section does not link ${page}`);

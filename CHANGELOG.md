@@ -3,7 +3,7 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## 0.5.0 (not released yet)
+## 0.5.0 (2026-12-18)
 
 - **Behavior change: a run sends no row values unless you ask.** By default
   a full run now sends the schema and per-column statistics only, what
@@ -18,9 +18,9 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   model, measures the joins the schema's foreign keys declare, writes
   `context/tables/` and `context/snapshot.json` as any run does, and says
   what it did not write and why: `context/README.md`, `context/ENTITIES.md`,
-  what each table is for, the joins no key declares, and the suspicions,
-  which need the model. The exit code keeps its meaning (2 when a declared
-  join is broken); a missing key is never 1.
+  what each table is for, the joins no foreign key declares, and the
+  suspicions, which need the model. The exit code keeps its meaning (2 when
+  a declared join is broken); a missing key is never 1.
 - `docs/setup.md` has the SQL for a role that can only read, with the
   default privileges for tables made later, and advises a read replica or a
   staging copy; the warning for a server that accepted the write test links
@@ -42,6 +42,9 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   it, so end such a URL with `?sslmode=verify-full`, or with
   `?sslmode=disable` if a plain connection is meant. Nothing that ran before
   is refused.
+- Not in this release, though the documentation named 0.5.0 for them:
+  composite foreign keys measured whole, and row level security detected.
+  Both are still planned; the pages no longer name a release.
 
 ## 0.4.5 (2026-12-08)
 

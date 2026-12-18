@@ -1425,7 +1425,8 @@ published") found three things a user can meet today. The README warns of
 each "until the next release", and 0.4.3 fixed none of them. They come before
 any new feature, T8.1 first: it is the only one that can harm a database whose
 use dbtruth does not own. T8.1 and T8.4 are released at once, as 0.4.4, a
-piece small enough to review whole; T8.2 and T8.3 follow as 0.5.0. `NOTES.md` announced this plan as
+piece small enough to review whole; T8.2 and T8.3 follow as 0.5.0. (They did not: 0.5.0 became Phase 10, at
+the maintainer's request, and T8.2 and T8.3 wait for a release after it.) `NOTES.md` announced this plan as
 `BUILD_PLAN_0.5.md`; it lives here because `scripts/acceptance.mjs` scores the
 tasks of this file.
 
