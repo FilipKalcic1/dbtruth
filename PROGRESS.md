@@ -7130,3 +7130,28 @@ of each lost point, in the format of section 4.7 of the plan.
 ### Iteration 2: 100/100
 - Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
 - Commit: T10.1: No values sent unless asked for (score 100)
+
+## T10.2 `--dry-run`: the request, written, and nothing sent
+### Iteration 1: 100/100
+- Tests first, three in `test/sent.test.ts`: with a key and with none, the
+  stand-in API sees no request of any kind and the file holds prompt A and
+  the extract; the file equals the body a real run sends the stand-in, but
+  for `"stream": true`; `--dry-run=<file>` with `--with-samples` writes
+  there, with values, and no canary. Red, three of three: unknown option
+  `--dry-run`.
+- Built: `requestBody()` in `src/model.ts` over `body()` and
+  `firstMessages()`, which the SDK transport and `ask()` now use too; in
+  `src/cli.ts` no model is created for a dry run, the disclosure line says
+  `Would send to`, and `dryRun()` writes the file and the line naming it.
+  An empty `--dry-run=` is a dry run to the default file. The SDK's headers
+  read in its source for `docs/privacy.md`: the key, `anthropic-version`,
+  the user agent, and `X-Stainless-*` (SDK version, OS, architecture, Node
+  version, retry count, timeout).
+- Docs: `docs/privacy.md` (what the file holds, what the second request
+  carries), `docs/setup.md` (command list, one troubleshooting row for both
+  lines, which `test/readme.test.ts` asked for once the line no longer
+  started with the words `Sending to`), NOTES, CHANGELOG.
+- `npm run verify` as ubuntu: green, 408 tests, 406 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.2: `--dry-run`: the request, written, and nothing sent (score
+  100)

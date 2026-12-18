@@ -14,6 +14,12 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   whether any value is sent. Without values the model cannot tell
   `'Pending'` from `'pending'`, or which value of a type column selects
   which table, so it proposes less: add `--with-samples` for that.
+- `--dry-run` shows what a run sends before anything is: it reads the
+  database as a run does, writes the body of the first request to
+  `context/dry-run-payload.json` (or `--dry-run=<file>`), and sends nothing,
+  not even the key check, so it needs no key. The file is exactly what the
+  Anthropic SDK is handed. A run's second request is written from the
+  model's reply to the first, so it cannot be shown in advance.
 - A connection that is not encrypted, to a server that is not on your
   machine, is named: `dbtruth`, `check` and `mcp` warn of it on stderr, and
   `doctor` fails it. The Postgres driver encrypts only when the URL asks for

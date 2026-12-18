@@ -62,6 +62,22 @@ which value of a type column selects which table, so it proposes less, and
 verify measures what it proposes as before. `--no-samples`, which asked for
 today's default before 0.5.0, is still accepted and changes nothing.
 
+**See it before it is sent.** `npx dbtruth --dry-run` does everything a run
+does up to its first request, then writes that request's body to
+`context/dry-run-payload.json` (or `--dry-run=<file>`) and sends nothing: no
+request of any kind reaches the API, and no key is needed. The body is built
+by the same function the real request is, so the file is exactly what the
+Anthropic SDK is handed; the SDK adds `"stream": true`, and its headers carry
+the key and its own version, the operating system, the CPU architecture and
+the Node version. Add `--with-samples` to see what that flag adds. A run sends
+a second request, to write `context/README.md` and `context/ENTITIES.md`,
+which is made from the model's reply to the first and so cannot be shown
+before it: it carries what the model claimed, each claim's verdict with its
+numbers (counts, rates, and for a table suspected dead the age in days of its
+newest row) and the query that measured it, and each relation's name, kind,
+comment, size, primary key and the value lists the first request carried. No
+sample row, and no value the first request did not carry.
+
 **Disclosure.** Before the first API call the CLI prints one line stating what
 is being sent: the model and effort, the number of relations, and whether any
 value is sent: `no sample rows and no lists of values`, or, with

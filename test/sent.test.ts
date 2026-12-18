@@ -3,6 +3,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { command, fakeApi, type ApiRequest } from "./local.js";
 import type { Extract } from "../src/schemas.js";
 
@@ -78,4 +81,59 @@ test("--no-samples is accepted, changes nothing, and says so; with --with-sample
   assert.equal(both.status, 1);
   assert.match(both.stderr, /--with-samples.*--no-samples|--no-samples.*--with-samples/);
   assert.deepEqual(both.requests, [], "nothing is sent");
+});
+
+const DRY_RUN_FILE = "context/dry-run-payload.json";
+const dryRunLine = (file: string) => `dry run: nothing was sent; ${file} holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.`;
+
+/** The body a dry run wrote, from cwd. */
+const written = (cwd: string, file: string) => JSON.parse(readFileSync(join(cwd, file), "utf8")) as { model: string; max_tokens: number; system: string; messages: { role: string; content: string }[] };
+
+test("--dry-run writes the first request's body and makes no request to the API, with a key or without one", { timeout: 60_000 }, async () => {
+  const api = await fakeApi();
+  try {
+    for (const key of ["sk-test", ""]) {
+      const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
+      const run = await command(["--url", FIXTURE_URL, "--dry-run"], { ANTHROPIC_API_KEY: key, ANTHROPIC_BASE_URL: api.baseUrl }, cwd);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "");
+      const lines = run.stderr.trimEnd().split("\n");
+      assert.ok(lines.at(-2)!.startsWith("Would send to claude-sonnet-5 at effort "), run.stderr);
+      assert.ok(lines.at(-2)!.endsWith(`, ${DEFAULT_LINE}`), run.stderr);
+      assert.equal(lines.at(-1), dryRunLine(DRY_RUN_FILE));
+      const body = written(cwd, DRY_RUN_FILE);
+      assert.equal(body.model, "claude-sonnet-5");
+      assert.match(body.system, /^You are analyzing a Postgres database/);
+      const sent = JSON.parse(body.messages[0]!.content) as Extract;
+      assert.equal(sent.tables.length, 11);
+      assert.equal(sampleRows(sent), 0);
+      assert.deepEqual(valueLists(sent), []);
+      assert.deepEqual(readdirSync(join(cwd, "context")), ["dry-run-payload.json"], "nothing else is written");
+      assert.deepEqual(api.requests, [], `key ${key ? "set" : "unset"}: no request of any kind`);
+    }
+  } finally {
+    api.stop();
+  }
+});
+
+test("the body --dry-run writes is the one a run sends, but for the SDK's stream flag", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
+  const dry = await command(["--url", FIXTURE_URL, "--with-samples", "--dry-run"], {}, cwd);
+  assert.equal(dry.status, 0, dry.stderr);
+  const real = await runAgainstApi(["--with-samples"]);
+  const { stream, ...sent } = JSON.parse(firstMessage(real.requests).body) as Record<string, unknown>;
+  assert.equal(stream, true);
+  assert.deepEqual(written(cwd, DRY_RUN_FILE), sent);
+});
+
+test("--dry-run=<file> writes there, and with --with-samples the file holds the values the default's does not", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
+  const run = await command(["--url", FIXTURE_URL, "--with-samples", "--dry-run=out/payload.json"], {}, cwd);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stderr.trimEnd().split("\n").at(-1), dryRunLine("out/payload.json"));
+  assert.equal(existsSync(join(cwd, "context")), false, "the default file is not written");
+  const text = readFileSync(join(cwd, "out/payload.json"), "utf8");
+  const sent = JSON.parse(written(cwd, "out/payload.json").messages[0]!.content) as Extract;
+  assert.ok(sampleRows(sent) > 0 && valueLists(sent).length > 0);
+  assert.doesNotMatch(text, CANARY);
 });

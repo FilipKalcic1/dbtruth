@@ -15,7 +15,7 @@ import { contextualize } from "./contextualize.js";
 import { doctor } from "./doctor.js";
 import { extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
-import { createModel, DEFAULT_MODEL, type Transport } from "./model.js";
+import { createModel, DEFAULT_MODEL, requestBody, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
 import type { Verified } from "./schemas.js";
 import { readSnapshot, serialize, toSnapshot } from "./snapshot.js";
@@ -26,6 +26,7 @@ import { OUTPUT_DIR, persist, SNAPSHOT_FILE, write } from "./write.js";
 // package.json is one level up from both src/ under tsx and dist/ once installed.
 const VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const SNAPSHOT = `${OUTPUT_DIR}/${SNAPSHOT_FILE}`;
+const DRY_RUN = `${OUTPUT_DIR}/dry-run-payload.json`;
 // The skill, beside package.json in the package, and in .claude/ at the repository root once init --skill installs it.
 const SKILL = "skills/dbtruth/SKILL.md";
 
@@ -36,6 +37,8 @@ export type RunOptions = {
   samples: boolean;
   reveal: string[];
   json: boolean;
+  /** The file, relative to cwd, to write the first request's body to in place of sending anything. */
+  dryRun?: string;
   flags: Overrides;
   cwd: string;
   env: Record<string, string | undefined>;
@@ -54,16 +57,20 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
   if (!found) return EXIT_FAILURE;
   const { env, cfg, url } = found;
 
-  // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id.
+  // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id. A dry
+  // run sends nothing at all.
   const model = env.ANTHROPIC_MODEL || DEFAULT_MODEL;
-  const ai = createModel({
-    rawDir: join(opts.cwd, OUTPUT_DIR),
-    model,
-    maxOutputTokens: cfg.modelMaxOutputTokens,
-    ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
-    ...(deps.transport ? { transport: deps.transport } : {}),
-  });
-  await ai.preflight();
+  const ai =
+    opts.dryRun === undefined
+      ? createModel({
+          rawDir: join(opts.cwd, OUTPUT_DIR),
+          model,
+          maxOutputTokens: cfg.modelMaxOutputTokens,
+          ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
+          ...(deps.transport ? { transport: deps.transport } : {}),
+        })
+      : undefined;
+  await ai?.preflight();
 
   // 3. Connect through safety, prove read-only.
   const db = await connect(url, { ...cfg, warn: (message) => opts.err(`WARNING: ${message}`) });
@@ -80,7 +87,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
     opts.err(
-      `Sending to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
+      `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
         `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
         (extracted.skipped.length ? ` (${extracted.skipped.length} skipped)` : "") +
         (opts.samples
@@ -89,6 +96,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
+    if (!ai) return dryRun(opts, opts.dryRun ?? DRY_RUN, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
 
     // 6. Contextualize. 7. Verify. 8. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
@@ -116,6 +124,20 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
   } finally {
     await db.close();
   }
+}
+
+/** Writes the body of the request a run sends first to file, relative to cwd, and says so: 0, or 1 when it cannot be written. */
+function dryRun(opts: Pick<RunOptions, "cwd" | "err">, file: string, body: object): number {
+  try {
+    const path = resolve(opts.cwd, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(body, null, 2) + "\n");
+  } catch (e) {
+    opts.err(`could not write ${file}: ${errorMessage(e)}`);
+    return EXIT_FAILURE;
+  }
+  opts.err(`dry run: nothing was sent; ${file} holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.`);
+  return EXIT_OK;
 }
 
 export type CheckOptions = {
@@ -407,6 +429,7 @@ export async function main(argv: string[]): Promise<number> {
     .addOption(new Option("--with-samples", "also send the values of categorical columns and a few sample rows, other columns hidden").conflicts("samples"))
     .option("--no-samples", "the default since 0.5.0, kept so that scripts using it still run: schema and statistics only")
     .option("--json", "print the Verified object as JSON to stdout")
+    .option("--dry-run [file]", `write the request a run sends first to this file (default ${DRY_RUN}) and send nothing; no API key needed`)
     .option(`--${EFFORT_FLAG} <level>`, `auto, low, medium, high, xhigh or max (env ${EFFORT_ENV})`);
   withTunables(program);
   program.action(async (o) => {
@@ -417,6 +440,8 @@ export async function main(argv: string[]): Promise<number> {
       samples: Boolean(o.withSamples),
       reveal: o.reveal ?? [],
       json: Boolean(o.json),
+      // --dry-run= with no file is a dry run too, never a run that sends.
+      ...(o.dryRun !== undefined ? { dryRun: typeof o.dryRun === "string" && o.dryRun !== "" ? o.dryRun : DRY_RUN } : {}),
       flags: overrides(o),
       cwd: process.cwd(),
       env: process.env,

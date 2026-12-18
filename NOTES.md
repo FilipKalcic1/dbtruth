@@ -3507,6 +3507,31 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
 
 ## 0.5.0 (not released yet)
 
+- **T10.2: `--dry-run`, the request written and nothing sent.** It runs as
+  a run does up to the first request, writes that request's body as JSON
+  and returns 0.
+  - **Why.** "What does it send?" is answered best by the thing itself, and
+    the person asking may not have a key yet.
+  - **One builder.** `requestBody()` in `model.ts` builds the body from the
+    prompt's name and its input with the same `body()` and `firstMessages()`
+    the SDK transport and `ask()` use, so the file cannot drift from what is
+    sent; `test/sent.test.ts` compares the file with the body the stand-in
+    API received from a real run, equal but for the SDK's `"stream": true`.
+    The SDK's headers are not in the file; `docs/privacy.md` names them, read
+    in the SDK's `detect-platform.js` and `client.js`.
+  - **What a dry run does not do.** No model is created, so no key check and
+    no key; it still connects, proves read-only and reads the database, since
+    the body describes it. It writes the one file and nothing under
+    `context/` else, prints the disclosure line with `Would send to`, and a
+    line naming the file. `--dry-run=` with an empty value is a dry run to
+    the default file, never a run that sends.
+  - **Deliberately not done.** The second request, prompt B's, is not
+    written: it is made from the model's reply to the first. `docs/privacy.md`
+    says what it carries instead, from `fitForWriter`'s input, `Verified`.
+    The file is not added to `persist`'s list of files a run clears, so a
+    later run leaves it: it is the user's, and `docs/setup.md` says not to
+    commit it.
+
 - **T10.1: no values sent unless asked for.** The full run's default is what
   `--no-samples` was: schema and per-column statistics, no sample rows and
   no value lists. `--with-samples` sends what the default sent.
