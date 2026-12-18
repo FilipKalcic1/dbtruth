@@ -82,7 +82,9 @@ Pagila, and `NOTES.md` records what the model got wrong in each, this one
 included. It is 0.4.0's output: since 0.4.3 the `relationships:` line counts
 joins on weak evidence apart from the confirmed ones, as `3 confirmed, 3 on
 weak evidence, ...`, and such a join's line in `context/tables/` leads with
-"confirmed on weak evidence". This run took 36 seconds, exited 2, wrote 14 files and printed this
+"confirmed on weak evidence"; and since 0.5.0 the sample rows this run sent
+are sent only with `--with-samples`, without which the line that starts
+`Sending to` says `no sample rows and no lists of values`. This run took 36 seconds, exited 2, wrote 14 files and printed this
 on stderr:
 
 ```
@@ -169,5 +171,6 @@ of its own, 20 seconds by default (`--mcp-call-budget-seconds`), in place of
   confirmed by age alone says that no row is newer than that many days, and
   nothing more; whether anything reads the table is not measured.
 - Value visibility is a rule over counts, not a proof: a column whose values
-  cluster, two rows per value on average, is shown. `--no-samples` sends none.
+  cluster, two rows per value on average, is shown with `--with-samples`.
+  Without it, the default since 0.5.0, no value is sent.
 - No UI.

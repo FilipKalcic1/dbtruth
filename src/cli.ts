@@ -83,10 +83,9 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
       `Sending to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
         `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
         (extracted.skipped.length ? ` (${extracted.skipped.length} skipped)` : "") +
-        `, schema and per-column statistics, ` +
         (opts.samples
-          ? `${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--no-samples off, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
-          : `no sample rows (--no-samples on, --reveal ignored)`) +
+          ? `, schema, per-column statistics, the values of categorical columns and ${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--with-samples on, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
+          : `, schema and per-column statistics; no sample rows and no lists of values (--with-samples off, --reveal ignored)`) +
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
@@ -404,16 +403,18 @@ export async function main(argv: string[]): Promise<number> {
     // Options after a subcommand's name are its own, so doctor's --url is not taken for the full run's.
     .enablePositionalOptions();
   withDatabaseOptions(program)
-    .option("--reveal <table.column>", "show one hidden column's values to the model (repeatable)", collect)
-    .option("--no-samples", "send schema and statistics only, no sample rows")
+    .option("--reveal <table.column>", "with --with-samples, show one hidden column's values to the model (repeatable)", collect)
+    .addOption(new Option("--with-samples", "also send the values of categorical columns and a few sample rows, other columns hidden").conflicts("samples"))
+    .option("--no-samples", "the default since 0.5.0, kept so that scripts using it still run: schema and statistics only")
     .option("--json", "print the Verified object as JSON to stdout")
     .option(`--${EFFORT_FLAG} <level>`, `auto, low, medium, high, xhigh or max (env ${EFFORT_ENV})`);
   withTunables(program);
   program.action(async (o) => {
+    if (o.samples === false) err("note: --no-samples is the default since 0.5.0 and changes nothing; --with-samples sends sample rows and value lists");
     code = await run({
       url: o.url,
       dotenv: o.dotenv,
-      samples: o.samples !== false,
+      samples: Boolean(o.withSamples),
       reveal: o.reveal ?? [],
       json: Boolean(o.json),
       flags: overrides(o),

@@ -3505,7 +3505,38 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     open, and its transaction with it. T5.1's test is unchanged: it was
     right, and it now passes under load.
 
-## 0.4.6 (not released yet)
+## 0.5.0 (not released yet)
+
+- **T10.1: no values sent unless asked for.** The full run's default is what
+  `--no-samples` was: schema and per-column statistics, no sample rows and
+  no value lists. `--with-samples` sends what the default sent.
+  - **Why.** The maintainer's request of 2026-12-18: the objection to trying
+    dbtruth is sending a database's data to a third party, and the safe
+    choice should be the one a person gets without reading anything.
+  - **What the flags do.** `--with-samples` reads the value lists and sample
+    rows as before; `--reveal` adds to what it sends, and without it the
+    disclosure line says `--reveal ignored`, as it did with `--no-samples`.
+    `--no-samples` is accepted and prints a note that it changes nothing;
+    given with `--with-samples` it is refused by commander as a
+    contradiction, before anything connects. The disclosure line now says
+    `no sample rows and no lists of values`, or names the values and rows
+    sent. `run()` still takes `samples` as a required option, so every test
+    that calls it states what it sends; only the command line has a default.
+  - **What it costs.** The model sees no values: no inconsistent spellings
+    (`inconsistent_values` suspicions), no branch values of a polymorphic
+    reference, no `when` conditions. What it proposes is measured as before.
+    Not measured with a model: no key was available (section 5.5's
+    acceptance for 0.5.0 is blocked for the same reason), so how much less a
+    default run finds on the answer keys of T9.1 is unknown until it runs.
+  - **Tested** in `test/sent.test.ts`, the CLI against a stand-in for the API
+    on a local port that records each request: the request itself carries no
+    `values` and no sample rows by default, both with `--with-samples`, and
+    the canary in none. Not in `run()`'s tests, which all pass `samples`.
+  - **Deliberately not done.** `--reveal` does not turn `--with-samples` on:
+    a flag that sends every table's sample rows should be given by name.
+    `years`, the years a hidden date column spans, is still sent by default:
+    it is a statistic the model was always given, and `docs/privacy.md` and
+    `SECURITY.md` name it.
 
 - **T9.6: a connection that crosses the network in plain text is named.**
   `connect()` warns when the connection is not encrypted, the server is not

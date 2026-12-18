@@ -1,21 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
-import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { doctor, type DoctorDeps, type DoctorOptions } from "../src/doctor.js";
 import { PLAIN_TEXT_ACROSS_NETWORK } from "../src/safety.js";
+import { command, listen } from "./local.js";
 import { countingProxy, outwardAddress } from "./wire.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
-const TSX = import.meta.resolve("tsx");
-const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 const CANARY = /canary-pii/;
 const NO_KEY = "note no API key: a full run needs ANTHROPIC_API_KEY; doctor, check and mcp do not";
 
@@ -36,35 +33,6 @@ async function diagnose(opts: Partial<DoctorOptions>, deps: DoctorDeps = {}): Pr
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-doctor-"));
   const ready = await doctor({ flags: {}, cwd, env: {}, node: process.version, err: (line) => lines.push(line), ...opts }, deps);
   return { ready, lines };
-}
-
-/**
- * Runs `dbtruth <args>` as a user would, from an empty directory, without blocking, so a fake server in this process
- * can answer it. The environment holds no API key unless env gives one; a run that hangs is killed at 20 s.
- */
-async function command(args: string[], env: Record<string, string>): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-doctor-"));
-  const base = { ...process.env, DATABASE_URL: "", ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_MODEL: "" };
-  const child = spawn(process.execPath, ["--import", TSX, CLI, ...args], { cwd, env: { ...base, ...env }, timeout: 20_000 });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.on("data", (chunk) => (stdout += chunk));
-  child.stderr.on("data", (chunk) => (stderr += chunk));
-  const [status] = (await once(child, "close")) as [number | null];
-  return { status, stdout, stderr };
-}
-
-/** Listens on a free local port and returns it. Connections still open are destroyed by `stop`. */
-async function listen(server: Server): Promise<{ port: number; stop: () => void }> {
-  const sockets: Socket[] = [];
-  server.on("connection", (socket: Socket) => sockets.push(socket));
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const stop = () => {
-    for (const socket of sockets) socket.destroy();
-    server.close();
-  };
-  return { port: (server.address() as AddressInfo).port, stop };
 }
 
 /** One message of the Postgres protocol from a server: its type, its length, its body. */

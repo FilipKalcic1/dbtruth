@@ -109,11 +109,11 @@ first. If a command stops with a message, its cause and fix are in
 - **Nothing is written to your database.** Every statement runs in a
   read-only transaction that is rolled back at once, and before anything else
   dbtruth checks that the server refuses a write.
-- **The model sees few values.** A full run sends the schema, statistics and
-  sample rows to the Anthropic API with your key. A column's values are shown
-  only when it is categorical, a few short values that repeat, or a declared
-  key column that is not text; every other value is sent as `"[hidden]"` and is never read out of the
-  database. `--no-samples` sends no values at all.
+- **The model sees no values unless you ask.** A full run sends the schema
+  and per-column statistics to the Anthropic API with your key, and no row
+  values. `--with-samples` adds sample rows and the values of categorical
+  columns, a few short values that repeat; every other value is sent as
+  `"[hidden]"` and is never read out of the database.
 - **`check`, the GitHub Action and the MCP server call no model.**
 - No telemetry, and no database content passes through a server of ours.
 

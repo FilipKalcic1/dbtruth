@@ -3,8 +3,17 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## 0.4.6 (not released yet)
+## 0.5.0 (not released yet)
 
+- **Behavior change: a run sends no row values unless you ask.** By default
+  a full run now sends the schema and per-column statistics only, what
+  `--no-samples` did: no sample rows and no lists of values. The new
+  `--with-samples` sends what the default sent before, and `--reveal` shows
+  a column only with it. `--no-samples` is still accepted; it changes
+  nothing, and says so. The line printed before the first request says
+  whether any value is sent. Without values the model cannot tell
+  `'Pending'` from `'pending'`, or which value of a type column selects
+  which table, so it proposes less: add `--with-samples` for that.
 - A connection that is not encrypted, to a server that is not on your
   machine, is named: `dbtruth`, `check` and `mcp` warn of it on stderr, and
   `doctor` fails it. The Postgres driver encrypts only when the URL asks for

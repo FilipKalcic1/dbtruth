@@ -7090,3 +7090,43 @@ of each lost point, in the format of section 4.7 of the plan.
   sabotage item.
 - Commit: T9.6: A connection that crosses the network in plain text is
   named (score 100)
+
+## Phase 10: the maintainer's request of 2026-12-18
+- Asked for: make dbtruth easier to trust and to try, as 0.5.0, on a branch
+  `trust-v0.5`, without removing a command, flag or feature, without a new
+  runtime dependency, and without publishing, pushing, tagging or
+  releasing. Written into `BUILD_PLAN.md` as T10.1 to T10.6, with what
+  cannot be done said first: without a model the only claims are the
+  declared foreign keys, and only the first of a run's two requests can be
+  shown before anything is sent.
+- Baseline on the branch before any change: typecheck ok; `test:unit` as
+  root 235 of 237, the two that need a non-root user failing as always;
+  `npm run verify` as the user ubuntu green, 402 tests, 400 pass, 2 skipped
+  (the live tests, no key).
+- The unreleased 0.4.6 sections of `NOTES.md` and `CHANGELOG.md` are now
+  0.5.0's, and T9.6's two checks that named 0.4.6 name 0.5.0.
+
+## T10.1 No values sent unless asked for
+### Iteration 1: 80/100
+- Tests first, in a new `test/sent.test.ts`: the CLI as a user runs it,
+  against `fakeApi()` in a new `test/local.ts`, a stand-in for the API that
+  records each request and answers a message with 401, which the SDK does
+  not retry. `command()` and `listen()` moved there from
+  `test/doctor.test.ts`, unchanged but for a `cwd` parameter. Red, three of
+  three: the default's line ended `no sample rows (--no-samples on, --reveal
+  ignored)` only with `--no-samples`, and without it the request carried
+  sample rows; `--with-samples` was an unknown option; no note.
+- Built in `src/cli.ts`: the default `samples: Boolean(o.withSamples)`,
+  `--with-samples` declared to conflict with `--no-samples`, the note, and
+  the disclosure line in two forms. Docs: `docs/privacy.md`,
+  `docs/setup.md` (command list, two troubleshooting rows), a sentence in
+  `docs/how-it-works.md` beside 0.4.0's output, which is left as it ran, the
+  README's bullet; NOTES, CHANGELOG as a behavior change.
+- `npm run verify` as ubuntu: green, 405 tests, 403 pass, 2 skipped.
+- Lost Tests (-20): every check passed, but the tests part had no check of
+  its own beside the sabotage record. Added two: the troubleshooting-rows
+  test, which holds the note's row, and the existing run test for
+  `--no-samples`, which calls `run()` and must be unchanged.
+### Iteration 2: 100/100
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.1: No values sent unless asked for (score 100)
