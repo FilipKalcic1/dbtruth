@@ -3507,6 +3507,29 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
 
 ## 0.5.0 (not released yet)
 
+- **T10.4: a role that can only read.** `docs/setup.md` gains "A role that
+  can only read", SQL to paste, and the read-only warning ends with a link
+  to it.
+  - **Why.** The warning said what was wrong and, in words, what to do; a
+    newcomer needs the statements.
+  - **The SQL** creates `dbtruth_ro` with `LOGIN`, `CONNECT` on the
+    database, `USAGE` on `public`, `SELECT` on all its tables (views and
+    materialized views included) and the default privileges `FOR ROLE
+    app_owner`, since default privileges apply only to what the role named
+    creates. Tested as it stands in the page: `test/doctor.test.ts` reads the
+    block, runs it on a copy of `fixture_template` under a role name of its
+    own, and `doctor` as that role is ready, reads all 11 relations, and a
+    table the owner makes afterwards is the 12th readable. The role is
+    dropped after the copy, since roles belong to the server.
+  - **The link** is a constant in `safety.ts`, the only module that prints
+    the warning; `test/readme.test.ts` now checks that every documentation
+    link `src/` prints names a heading the page has.
+  - **Deliberately not done.** No `ALTER ROLE ... SET
+    default_transaction_read_only`: a session can set it back, so it adds no
+    guarantee beyond the grants. No `REVOKE CREATE ON SCHEMA public FROM
+    PUBLIC` in the block: it changes every role's rights on Postgres 14 and
+    older, so the page names it and leaves it to the reader.
+
 - **T10.3: a run without an API key.** With no `ANTHROPIC_API_KEY` in the
   settings, as `doctor` judges it, and no injected transport, the run makes
   no request and does not stop.

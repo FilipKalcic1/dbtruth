@@ -211,6 +211,12 @@ test("every link from the README and the pages to the repository resolves, to th
   assert.ok(checked > 20, `only ${checked} links checked`);
 });
 
+test("every link to the documentation that src/ prints resolves, to the section it names", () => {
+  const links = sources.flatMap((source) => [...source.matchAll(new RegExp(`${REPOSITORY}/blob/main/([^\\s#"\x60]+)#([\\w-]+)`, "g"))]);
+  assert.ok(links.length > 0, "src/ prints no link to the documentation");
+  for (const [link, file, anchor] of links) assert.ok(anchors(read(file!)).has(anchor!), `src/ prints ${link}: ${file} has no section #${anchor}`);
+});
+
 test("docs/README.md and the README's table link every page of the documentation", () => {
   const index = read("docs/README.md");
   const readme = section("README.md", "## Documentation");

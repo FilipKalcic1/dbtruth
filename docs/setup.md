@@ -19,6 +19,9 @@ DATABASE_URL=postgres://user:password@host:5432/dbname
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
+Give it a role that can only read: [A role that can only read](#a-role-that-can-only-read)
+has the SQL to paste.
+
 **Encrypt a connection that leaves your machine.** dbtruth's driver encrypts
 the connection only when the URL asks for it: to a server that is not on your
 machine, end the URL with `?sslmode=verify-full`, or the password and the rows
@@ -118,6 +121,37 @@ written in the directory you run from, wherever the `.env` was found: run
 dbtruth from the directory whose `context/` your agent should read, usually
 the repository root, and commit that one.
 
+### A role that can only read
+
+dbtruth only reads, and refuses to start a statement that is not a `SELECT`.
+A role that can do nothing else makes the database refuse every write as
+well, whatever a client sends. Run this as the owner of your tables, or a
+superuser, after choosing a password and putting your database's name in
+place of `mydb` and the role that creates your tables (the one your
+migrations run as) in place of `app_owner`:
+
+```sql
+CREATE ROLE dbtruth_ro LOGIN PASSWORD 'choose-a-password';
+GRANT CONNECT ON DATABASE mydb TO dbtruth_ro;
+GRANT USAGE ON SCHEMA public TO dbtruth_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO dbtruth_ro;
+ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public GRANT SELECT ON TABLES TO dbtruth_ro;
+```
+
+`ON ALL TABLES` covers views and materialized views too, and the last line
+gives the same to the tables `app_owner` creates later. For each schema other
+than `public`, repeat the last three lines with its name. Then use
+`DATABASE_URL=postgres://dbtruth_ro:choose-a-password@host:5432/mydb`, with
+`?sslmode=verify-full` for a server that is not on your machine. On Postgres
+14 and older every role may create tables in `public` unless that was
+revoked (`REVOKE CREATE ON SCHEMA public FROM PUBLIC`, which Postgres 15 does
+by default); dbtruth's transactions are read-only all the same.
+
+Point it at a read replica or a staging copy when you can, rather than the
+primary: it reads a sample of every table, and a replica takes that load and
+refuses writes on its own. Under row level security, read the paragraph on it
+above first.
+
 ## Troubleshooting
 
 The first column holds every message dbtruth prints when something is wrong,
@@ -144,7 +178,7 @@ in its own words.
 | `could not connect to the database (<code>)`<br>`could not connect to the database` | A failure without a sentence of its own, named by its code or by none. `DEPTH_ZERO_SELF_SIGNED_CERT`, `SELF_SIGNED_CERT_IN_CHAIN` or another certificate code: the server's certificate cannot be verified; add `sslrootcert=<file>` with the server's CA certificate to the URL, or `sslmode=no-verify` to encrypt without verifying. `ERR_INVALID_URL`: the URL cannot be parsed, for example because of a `#` in the password. `ENOENT`: a file named by `sslrootcert`, `sslcert` or `sslkey` does not exist. No code: the server asks for a password the URL does not give, or `sslmode` is set for a server without SSL. |
 | `the server accepted the connection but refused to set up a read-only session (<code>)` | The server would not open a read-only transaction with a statement timeout (`BEGIN READ ONLY`, then `SET LOCAL statement_timeout`); the code is its SQLSTATE, and `42704` means it does not know the setting. A server that speaks the Postgres protocol without being Postgres can do this. So can a pooler in statement mode (PgBouncer with `pool_mode = statement`), which allows no transaction and closes the connection, so that no code follows. dbtruth disconnects: it reads nothing outside a read-only transaction. Point it at Postgres itself, 12 or newer, or at a pooler in session or transaction mode. |
 | `WARNING: the connection is not encrypted, and the server is not on this machine: the password and the rows dbtruth reads cross the network as plain text. End the URL with ?sslmode=verify-full, or with ?sslmode=disable if a plain connection is meant`<br>`FAIL the connection is not encrypted, ...` | The URL asks for no encryption, and the server is not `localhost`, an address in `127.0.0.0/8`, `::1` or a Unix socket. The run, `check` and `mcp` go on; `doctor` fails, since it is the check that says what to fix. End the URL with `?sslmode=verify-full` (with `sslrootcert=<file>` if the server's certificate is not signed by a public authority), or with `?sslmode=disable` if a plain connection is meant, on a private network you trust. `PGSSLMODE=disable` in the environment says the same. |
-| `WARNING: the session asked for read-only mode but could not prove it: <detail>. dbtruth still issues only SELECT statements.` | The server accepted a `CREATE TABLE` inside what should have been a read-only transaction (dbtruth rolled it back at once), or did not report the transaction as read-only; the detail says which. A full run goes on, since it sends only `SELECT`; `doctor` counts it as a failure. Connect as a role that can only read (`GRANT SELECT` and nothing more), so the database refuses writes whatever the session says. |
+| `WARNING: the session asked for read-only mode but could not prove it: <detail>. dbtruth still issues only SELECT statements. Connect as a role that can only read: <link>` | The server accepted a `CREATE TABLE` inside what should have been a read-only transaction (dbtruth rolled it back at once), or did not report the transaction as read-only; the detail says which. A full run goes on, since it sends only `SELECT`; `doctor` counts it as a failure. Connect as a role that can only read (`GRANT SELECT` and nothing more), so the database refuses writes whatever the session says: the link is to [A role that can only read](#a-role-that-can-only-read), which has the SQL to paste. |
 | `database connection lost: <message>` | The server or the network closed the connection in the middle of a run: a restart, an administrator ending the session, a dropped network, or a server that ends idle sessions while the model answers. `<message>` is the server's reason when it gave one, such as `terminating connection due to administrator command`. The run stops rather than report what it could not measure as nothing found. Run it again. From `mcp`, the call that lost it fails with this line and the next connects again; a connection closed while no call ran is replaced without a word. |
 | `could not list relations: <message>`<br>`could not list columns: <message>`<br>`could not list constraints: <message>`<br>`could not read the server version: <message>`<br>`could not read the catalog: <message>` | Reading the schema from the catalog failed; the server's words follow the colon. On a server older than Postgres 12 a catalog column the query reads does not exist; otherwise the statement timeout is shorter than the catalog read. `npx dbtruth doctor` prints the server's version; raise `--statement-timeout-seconds` for a slow server. |
 | `dbtruth sends one statement at a time, and this text holds a semicolon` | A table or a column has a semicolon in its name, so no statement that names it is sent: dbtruth sends no text with a semicolon in it, which is what keeps a statement from ending the read-only transaction it runs in. The relation is described from the catalog and reported unmeasured, a join over it unverifiable, and the rest of the run is as ever. Rename it, or read that one by hand. |

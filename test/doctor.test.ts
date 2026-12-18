@@ -1,14 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { doctor, type DoctorDeps, type DoctorOptions } from "../src/doctor.js";
+import pg from "pg";
 import { PLAIN_TEXT_ACROSS_NETWORK } from "../src/safety.js";
+import { copyOfFixture } from "./copies.js";
 import { command, listen } from "./local.js";
 import { countingProxy, outwardAddress } from "./wire.js";
 
@@ -191,7 +193,7 @@ test("a server that accepts the connection but refuses SET gets one sentence, an
 test("a server that accepts a write in a read-only session fails the proof in the words of the full run, and one older than 12 fails too", { timeout: 20_000 }, async () => {
   // Every statement succeeds with one row: the database's name, the transaction mode, the major version and the
   // relation counts. The old server refuses the one that reads pg_class.relispartition, a column Postgres 9 does not have.
-  const unproven = "FAIL the session asked for read-only mode but could not prove it: the server accepted a CREATE TABLE inside what should be a read-only transaction. dbtruth still issues only SELECT statements.";
+  const unproven = "FAIL the session asked for read-only mode but could not prove it: the server accepted a CREATE TABLE inside what should be a read-only transaction. dbtruth still issues only SELECT statements. Connect as a role that can only read: https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#a-role-that-can-only-read";
   const noSuchColumn = Buffer.concat([errorResponse({ S: "ERROR", V: "ERROR", C: "42703", M: "column c.relispartition does not exist" }), READY]);
   const accepting = await listen(fakePostgres(() => row({ db: "fake", mode: "off", major: "16", readable: "0", unreadable: "0" })));
   const old = await listen(fakePostgres((query) => (query.includes("relispartition") ? noSuchColumn : row({ db: "fake", mode: "off", major: "9" }))));
@@ -208,6 +210,33 @@ test("a server that accepts a write in a read-only session fails the proof in th
     accepting.stop();
     old.stop();
   }
+});
+
+test("the SQL of 'A role that can only read' in docs/setup.md, pasted as it is, makes a role doctor calls ready, every relation readable", { timeout: 60_000 }, async (t) => {
+  const page = readFileSync(new URL("../docs/setup.md", import.meta.url), "utf8");
+  const section = page.slice(page.indexOf("### A role that can only read"));
+  const block = /^```sql\n([\s\S]*?)^```$/m.exec(section)?.[1];
+  assert.ok(block, "the section has a sql block");
+  const copy = await copyOfFixture(t);
+  // Roles belong to the server, not to a database: one of its own for this test, dropped after the copy is.
+  const role = `ro_${copy.name.slice(-12)}`;
+  const password = "only-for-this-test";
+  t.after(async () => {
+    const admin = new pg.Client({ connectionString: FIXTURE_URL });
+    await admin.connect();
+    await admin.query(`DROP ROLE ${role}`).finally(() => admin.end());
+  });
+  await copy.sql(block.replaceAll("dbtruth_ro", role).replaceAll("choose-a-password", password).replaceAll("mydb", copy.name).replaceAll("app_owner", "dbtruth"));
+  const url = new URL(copy.url);
+  url.username = role;
+  url.password = password;
+  const { ready, lines } = await diagnose({ url: url.href });
+  assert.equal(ready, true, lines.join("\n"));
+  assert.ok(lines.includes("ok read-only session proven"), lines.join("\n"));
+  assert.ok(lines.includes("ok 11 relations readable, 0 not"), lines.join("\n"));
+  // A table the owner makes afterwards is readable too, through the default privileges.
+  await copy.sql("CREATE TABLE made_later (id int PRIMARY KEY)");
+  assert.ok((await diagnose({ url: url.href })).lines.includes("ok 12 relations readable, 0 not"));
 });
 
 test("with no database URL doctor says where to set it, runs no database check, and still checks the key", { timeout: 20_000 }, async () => {

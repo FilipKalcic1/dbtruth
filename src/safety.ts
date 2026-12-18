@@ -63,6 +63,8 @@ export type SafetyOptions = {
 
 // Postgres SQLSTATE codes and classes.
 const READ_ONLY_SQL_TRANSACTION = "25006";
+/** Where docs/setup.md shows the SQL for a role that can only read, which the warning for an unproven session points to. */
+const READ_ONLY_ROLE = "https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#a-role-that-can-only-read";
 const QUERY_CANCELED = "57014";
 const INVALID_CATALOG_NAME = "3D000";
 const CONNECTION_EXCEPTION_CLASS = "08";
@@ -228,7 +230,7 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
     throw new Error(`the server accepted the connection but refused to set up a read-only session${state ? ` (${state})` : ""}`);
   }
   if (!proof.proven) {
-    opts.warn?.(`the session asked for read-only mode but could not prove it: ${proof.detail}. dbtruth still issues only SELECT statements.`);
+    opts.warn?.(`the session asked for read-only mode but could not prove it: ${proof.detail}. dbtruth still issues only SELECT statements. Connect as a role that can only read: ${READ_ONLY_ROLE}`);
   }
 
   let budgetMs = opts.budgetSeconds * MS_PER_SECOND;

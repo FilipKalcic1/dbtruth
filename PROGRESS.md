@@ -7184,3 +7184,24 @@ of each lost point, in the format of section 4.7 of the plan.
   root the two `.env`-unreadable tests fail as always.
 - Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
 - Commit: T10.3: A run without an API key (score 100)
+
+## T10.4 A role that can only read
+### Iteration 1: 100/100
+- Tests first: `test/doctor.test.ts` reads the `sql` block under "### A
+  role that can only read" in `docs/setup.md`, runs it on a copy of
+  `fixture_template` with a role name of its own, the copy's name for
+  `mydb` and the fixture's owner for `app_owner`, and runs `doctor` as that
+  role; a table the owner creates after it must be readable too. The
+  unproven-session doctor test expects the warning with the link.
+  `test/readme.test.ts` gains a check that every documentation link `src/`
+  prints names a heading of the page. Red, three: no section, no link, the
+  old warning.
+- Built: the section (SQL, the URL, schemas besides `public`, Postgres 14's
+  `public` rights, a replica or a staging copy), a pointer to it after the
+  quick start's `.env` block, the warning's link as a constant in
+  `src/safety.ts`, and the troubleshooting row.
+- The role is dropped in an `after` hook registered after the copy's, and
+  `pg_roles` held no `ro_` role after the run.
+- `npm run verify` as ubuntu: green, 412 tests, 410 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.4: A role that can only read (score 100)
