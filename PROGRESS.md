@@ -7261,3 +7261,40 @@ of each lost point, in the format of section 4.7 of the plan.
 - `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
 - Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
 - Commit: T10.6: Release 0.5.0 prepared (score 100)
+
+## T10.7 What the 0.5.0 live acceptance found
+### Iteration 1: 100/100
+- The live acceptance, before any change: the packed 0.5.0 from 83a0ac7,
+  installed into an empty directory, against Pagila loaded by
+  `scripts/load-pagila.mjs` at the pinned commit on Postgres 18. Without a
+  key: exit 0 in 1.2 s, 27 table files and the snapshot, the three lines,
+  0 requests to a stand-in API (which saw 3 when given a key and no
+  `--dry-run`); on a copy with 20% of `rental.customer_id` orphaned, exit 2,
+  broken at 80.0%, 3209 orphans, and `check` exit 2 with the regression.
+  `--dry-run` made no request with a key set, and no email, name, title or
+  `staff.password` hash was in the file; `--with-samples` sent values with
+  723 cells `[hidden]`; `--no-samples` printed the note and wrote the same
+  body; with `--with-samples` it exited 1. `mcp` answered as 0.5.0. The role
+  SQL of `docs/setup.md` gave a role `doctor` calls ready. An unencrypted
+  URL to the container's address: `doctor` FAIL, `check` and the run warn,
+  `sslmode=disable` quiet.
+- Lost A1 (two findings, no score yet): `relationships: 18 confirmed ... 1
+  empty` and "the 19 joins the schema's foreign keys declare", where Pagila
+  declares 22: `payment`'s three are declared on 6 of its 8 partitions, and
+  `declaredClaims` reads only the parent's `foreignKeys`. `npm run eval` on
+  `eval/pagila.json`: 19 of 22 facts. And the default request's system
+  prompt said "a few sample rows per relation", which it no longer sends.
+- Tests first: `test/sent.test.ts` ('without a key a foreign key declared
+  on partitions only...') red with 'no claim of visits among ...';
+  `test/write.test.ts`, two prompt tests, red on their messages.
+- Fixed: `partitionForeignKeys` on a partitioned table (outside
+  `schemaOnly`), claimed by `declaredClaims` and named in prompt A; prompt
+  A's opening says values come only when allowed.
+- On Pagila after: 22 joins, 21 confirmed, 1 empty; payment's three
+  confirmed at 100.0% of 16044; fingerprint sha256:b259e033 unchanged;
+  `eval` 22 of 22 facts, precision 100.0%.
+- `npm run acceptance` as ubuntu, the whole run: every task with checks at
+  100/100 but T8.1, whose two PgBouncer tests skip without `pgbouncer`;
+  installed, T8.1 100/100. T6.2, T8.2, T8.3, T9.7 and T9.8 have no checks.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.7: What the 0.5.0 live acceptance found (score 100)

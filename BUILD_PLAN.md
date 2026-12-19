@@ -370,6 +370,7 @@ Overview:
 | T10.4 | A role that can only read | P1 |
 | T10.5 | `SECURITY.md`, the README, and trying it without a database | P1 |
 | T10.6 | Release 0.5.0 prepared | P0 |
+| T10.7 | What the 0.5.0 live acceptance found | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2365,6 +2366,32 @@ the lock, the README). Publishing, tags and the release are the
 maintainer's. Section 5.5's manual acceptance still needs a key.
 
 **Acceptance.** A1 `npm run verify` and the whole acceptance run at 100.
+
+#### T10.7 What the 0.5.0 live acceptance found (P0)
+
+**Why.** The packed 0.5.0 run on Pagila without a key measured 19 of the 22
+joins its foreign keys declare: `payment`'s three are declared on its
+partitions, not on it. And prompt A still told the model it receives sample
+rows and value lists, which only `--with-samples` sends.
+
+**Build.** A partitioned table carries `partitionForeignKeys`, the keys its
+partitions declare and it does not, each with how many partitions declare
+it, outside the fingerprint. The run without a key claims each as a stated
+join of the table; prompt A is told to. Prompt A says values come only when
+allowed.
+
+**Tests.** `test/sent.test.ts`: on a copy of `fixture_template`, a table
+partitioned three ways with the key on two partitions gives a stated,
+confirmed join without a key, and orphans in the third break it (exit 2).
+`test/write.test.ts`: prompt A's wording. Sabotage: the partitions' keys
+not claimed; each counted once.
+
+**Acceptance.**
+- A1 Without a key, a foreign key declared on partitions only is measured
+  as a join of the partitioned table, over every partition.
+- A2 Prompt A does not say that sample rows and value lists are always sent.
+
+**Docs.** NOTES, CHANGELOG.
 
 ---
 

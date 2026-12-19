@@ -13,7 +13,8 @@
 // value, and for dates and timestamps the year range.
 //
 // A partitioned table stands for its partitions: one logical table, with the number
-// of partitions and how many carry foreign keys of their own.
+// of partitions, how many carry foreign keys of their own, and those keys, each with
+// how many partitions declare it.
 //
 // The sample is sized from the row estimate. Where the catalog has none, as for a
 // table never analyzed or a partitioned table, which autovacuum never analyzes, the
@@ -52,10 +53,12 @@ export async function readCatalog(db: Db): Promise<Catalog> {
   const columnsByOid = await listColumns(db);
   const keysByOid = await listKeys(db, all, columnsByOid);
   const partitionsByParent = summarizePartitions(all, keysByOid);
+  const partitionKeysByParent = keysOfPartitions(all, keysByOid);
   return all
     .filter((rel) => !rel.isPartition)
     .map((rel) => {
       const partitions = partitionsByParent.get(rel.oid);
+      const partitionForeignKeys = partitionKeysByParent.get(rel.oid);
       const columns = columnsByOid.get(rel.oid) ?? [];
       const nondeterministic = columns.filter((c) => c.nondeterministic).map((c) => c.name);
       return {
@@ -68,6 +71,7 @@ export async function readCatalog(db: Db): Promise<Catalog> {
         ...(partitions ? { partitions } : {}),
         primaryKey: keysByOid.get(rel.oid)?.primaryKey ?? null,
         foreignKeys: keysByOid.get(rel.oid)?.foreignKeys ?? [],
+        ...(partitionForeignKeys ? { partitionForeignKeys } : {}),
         columns: columns.map(({ attnum: _attnum, nondeterministic: _nondeterministic, ...c }) => c),
         size: { estimate: rel.estimate, pages: rel.pages, ...(rel.leaves ? { leaves: rel.leaves } : {}) },
         ...(nondeterministic.length > 0 ? { nondeterministic } : {}),
@@ -343,7 +347,11 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
   return out;
 }
 
-type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number };
+/**
+ * A relation's keys: every foreign key it has, one per column pair; how many foreign key constraints are declared on it
+ * rather than inherited from a partitioned parent; and the column pairs of those.
+ */
+type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number; localPairs: Table["foreignKeys"] };
 
 async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number, ColumnBase[]>): Promise<Map<number, Keys>> {
   // By name, not in the order the rows lie in, which a key dropped and added again changes: the snapshot's fingerprint reads the keys.
@@ -363,16 +371,20 @@ async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number,
   const out = new Map<number, Keys>();
   for (const row of r.rows) {
     const oid = Number(row.oid);
-    const keys = out.get(oid) ?? { primaryKey: null, foreignKeys: [], localForeignKeys: 0 };
+    const keys = out.get(oid) ?? { primaryKey: null, foreignKeys: [], localForeignKeys: 0, localPairs: [] };
     const conkey = (row.conkey as number[]).map((n) => nameOf(oid, Number(n)));
     if (row.contype === "p") {
       keys.primaryKey = conkey;
     } else {
-      if (row.local) keys.localForeignKeys += 1;
       const refoid = Number(row.refoid);
       const refTable = nameByOid.get(refoid);
       const confkey = (row.confkey as number[]).map((n) => Number(n));
-      if (refTable) conkey.forEach((column, i) => keys.foreignKeys.push({ column, refTable, refColumn: nameOf(refoid, confkey[i]!) }));
+      const pairs = refTable ? conkey.map((column, i) => ({ column, refTable, refColumn: nameOf(refoid, confkey[i]!) })) : [];
+      keys.foreignKeys.push(...pairs);
+      if (row.local) {
+        keys.localForeignKeys += 1;
+        keys.localPairs.push(...pairs);
+      }
     }
     out.set(oid, keys);
   }
@@ -388,6 +400,45 @@ function summarizePartitions(relations: Relation[], keysByOid: Map<number, Keys>
     summary.count += 1;
     if ((keysByOid.get(rel.oid)?.localForeignKeys ?? 0) > 0) summary.withLocalForeignKeys += 1;
     out.set(rel.parent, summary);
+  }
+  return out;
+}
+
+/**
+ * For each partitioned table dbtruth describes: the foreign keys its leaf partitions declare of their own, at any depth,
+ * one per column pair, each with how many partitions declare it, in the order first met. A key the parent declares is
+ * inherited by every partition and listed with the parent's own; a key that points at a partition, which dbtruth folds
+ * into its parent, is left out, as no claim can name it. None when no partition declares one.
+ */
+function keysOfPartitions(relations: Relation[], keysByOid: Map<number, Keys>): Map<number, NonNullable<Table["partitionForeignKeys"]>> {
+  const byOid = new Map(relations.map((rel) => [rel.oid, rel]));
+  const described = new Set(relations.filter((rel) => !rel.isPartition).map((rel) => displayName(rel.schema, rel.table)));
+  const topOf = (rel: Relation): number | undefined => {
+    let at = rel;
+    while (at.isPartition && at.parent !== undefined) {
+      const up = byOid.get(at.parent);
+      if (!up) return undefined;
+      at = up;
+    }
+    return at.isPartition ? undefined : at.oid;
+  };
+  const out = new Map<number, NonNullable<Table["partitionForeignKeys"]>>();
+  for (const rel of relations) {
+    if (!rel.isPartition) continue;
+    const top = topOf(rel);
+    if (top === undefined) continue;
+    const own = keysByOid.get(top)?.foreignKeys ?? [];
+    const same = (a: Table["foreignKeys"][number], b: Table["foreignKeys"][number]) => a.column === b.column && a.refTable === b.refTable && a.refColumn === b.refColumn;
+    const list = out.get(top) ?? [];
+    const seen: Table["foreignKeys"] = [];
+    for (const key of keysByOid.get(rel.oid)?.localPairs ?? []) {
+      if (!described.has(key.refTable) || own.some((k) => same(k, key)) || seen.some((k) => same(k, key))) continue;
+      seen.push(key);
+      const entry = list.find((k) => same(k, key));
+      if (entry) entry.partitions += 1;
+      else list.push({ ...key, partitions: 1 });
+    }
+    if (list.length > 0) out.set(top, list);
   }
   return out;
 }

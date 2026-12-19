@@ -197,3 +197,33 @@ test("without a key a declared join with orphans is broken, and the run exits 2,
   assert.match(run.stderr, /^  orders\.customer_id->customers\.id  hit rate 88\.0%$/m);
   assert.deepEqual(run.stderr.trimEnd().split("\n").slice(-3), noKeyLines((await declaredJoins(copy.url)).length));
 });
+
+test("without a key a foreign key declared on partitions only is a stated join of the partitioned table, measured over every partition", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  // As Pagila's payment: the key is declared on some partitions and not on the table, so the parent's own list has none.
+  await copy.sql(`CREATE TABLE visits (customer_id integer NOT NULL, visited_on date NOT NULL) PARTITION BY RANGE (visited_on);
+    CREATE TABLE visits_2024 PARTITION OF visits FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');
+    CREATE TABLE visits_2025 PARTITION OF visits FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');
+    CREATE TABLE visits_2026 PARTITION OF visits FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+    ALTER TABLE visits_2024 ADD FOREIGN KEY (customer_id) REFERENCES customers (id);
+    ALTER TABLE visits_2025 ADD FOREIGN KEY (customer_id) REFERENCES customers (id);
+    INSERT INTO visits SELECT c.id, d FROM customers c, (VALUES (date '2024-06-01'), (date '2025-06-01'), (date '2026-06-01')) v(d);`);
+  const id = "relationship:visits.customer_id->customers.id";
+  const run1 = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
+  const first = await command(["--url", copy.url], {}, run1);
+  const snapshot = JSON.parse(readFileSync(join(run1, "context", "snapshot.json"), "utf8")) as {
+    claims: { relationships: { from: { table: string; column: string }; basis: string; reason: string }[] };
+    verdicts: Record<string, { status: string }>;
+  };
+  const claim = snapshot.claims.relationships.find((r) => r.from.table === "visits");
+  assert.ok(claim, `no claim of visits among ${Object.keys(snapshot.verdicts).join(", ")}`);
+  assert.equal(claim.basis, "stated");
+  assert.equal(claim.reason, "a foreign key declared on 2 of the partitions of visits, not on visits itself");
+  assert.equal(snapshot.verdicts[id]?.status, "confirmed", first.stderr);
+  assert.equal(first.status, 0, first.stderr);
+  // Orphans only in the partition that declares no key: the join is measured over the whole table, so it breaks.
+  await copy.sql("INSERT INTO visits SELECT 900000 + g, date '2026-07-01' FROM generate_series(1, 400) g");
+  const second = await command(["--url", copy.url], {}, mkdtempSync(join(tmpdir(), "dbtruth-nokey-")));
+  assert.equal(second.status, 2, second.stderr);
+  assert.match(second.stderr, /^  visits\.customer_id->customers\.id  hit rate \d+\.\d%$/m);
+});
