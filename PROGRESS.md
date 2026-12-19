@@ -7347,3 +7347,27 @@ of each lost point, in the format of section 4.7 of the plan.
   'README.md links #how-it-differs: README.md has no section
   #how-it-differs'. Restored (cmp).
 - Commit: T11.2: The README says how dbtruth differs from Schemap and semlayer (score 100)
+
+## T10.8 Release 0.5.1 prepared
+### Iteration 1: 60/100 (no record: the fixture server had stopped)
+- 0.5.0 was on npm from 15:10 UTC (`npm view dbtruth time`), before T10.7
+  merged. `npm version 0.5.1 --no-git-tag-version`; T10.7's CHANGELOG
+  lines and NOTES entry moved to 0.5.1; T10.6's `version` and `changelog`
+  checks loosened to a later release (named in NOTES).
+- Sabotage: the 0.5.1 section cut from CHANGELOG.md. T10.8's changelog
+  pattern, first copied from T10.6's, backtracked for 18 minutes of CPU on
+  the sabotaged file before it was stopped; rewritten so each line matches
+  one way only, it fails the sabotaged file in under a millisecond, and
+  T10.7's changelog check fails it too. Restored byte for byte (cmp).
+- The whole run then scored 26: the Docker daemon of this container had
+  stopped, and every test that needs the fixture failed to connect.
+  Restarted; not a finding about the code.
+### Iteration 2: 100/100
+- Main's T11.1 (`--claims`) and T11.2 (the README's comparison) merged in:
+  the CHANGELOG's and NOTES' "Unreleased" sections become 0.5.1 (NOTES runs
+  oldest first, so 0.5.1 follows 0.5.0 there), and T11.1's and T11.2's
+  checks look under 0.5.1.
+- `npm run acceptance` as ubuntu, with pgbouncer: every task that has
+  checks at 100/100 but T10.8 at 85, which lacked its gates check; added,
+  T10.8 100/100 alone.
+- Commit: T10.8: Release 0.5.1 prepared (score 100)

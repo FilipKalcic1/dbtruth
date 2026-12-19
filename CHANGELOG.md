@@ -3,7 +3,7 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.5.1 (2026-12-19)
 
 - **No API key needed for most of `context/`.** `npx dbtruth --claims <file>`
   measures what your own coding agent proposes, in place of the Anthropic
@@ -15,6 +15,14 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   `context/ENTITIES.md` still need the API. See `docs/agents.md`.
 - A run without a key, and `doctor`'s note for a missing key, now say how.
 - The README says how dbtruth differs from Schemap and semlayer.
+- A run without `ANTHROPIC_API_KEY` now also measures a foreign key that a
+  partitioned table's partitions declare and the table does not, as a join
+  of the table over every partition. On Pagila, 0.5.0 measured 19 of the
+  22 declared joins and missed `payment`'s three; 0.5.1 measures all 22.
+  The model is given those keys too, and told to propose them as stated.
+- The instructions sent to the model no longer say that it always receives
+  sample rows and lists of values. Since 0.5.0 those are sent only with
+  `--with-samples`, and the instructions now say so.
 
 ## 0.5.0 (2026-12-18)
 
@@ -33,10 +41,7 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   what it did not write and why: `context/README.md`, `context/ENTITIES.md`,
   what each table is for, the joins no foreign key declares, and the
   suspicions, which need the model. The exit code keeps its meaning (2 when
-  a declared join is broken); a missing key is never 1. A foreign key that
-  a partitioned table's partitions declare, and the table does not, is
-  measured too, as a join of the table over every partition (Pagila's
-  `payment`).
+  a declared join is broken); a missing key is never 1.
 - `docs/setup.md` has the SQL for a role that can only read, with the
   default privileges for tables made later, and advises a read replica or a
   staging copy; the warning for a server that accepted the write test links

@@ -3540,48 +3540,6 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     0.5.0 has been made against the model, so how much less the default
     finds without values is not measured.
 
-- **T10.7: what the 0.5.0 live acceptance on Pagila found.** The packed
-  0.5.0, run on Pagila (Postgres 18, the pinned commit) without a key,
-  `--dry-run`, `--with-samples`, `check`, `mcp`, the read-only role and
-  the TLS warning, found two things; everything else held.
-  - **A key declared on partitions was not measured without a model.**
-    Pagila declares `payment`'s three foreign keys (to `customer`, `rental`
-    and `staff`) on 6 of its 8 partitions and not on `payment`, and the
-    extract folds partitions into their parent, keeping only how many of
-    them declare keys (`withLocalForeignKeys`). The run without a key
-    claims only the parent's own keys, so it said "the 19 joins the
-    schema's foreign keys declare" where Pagila declares 22, and T10.3's
-    A1 ("every declared foreign key measured") did not hold there;
-    `npm run eval` on `eval/pagila.json` found 19 of 22 facts. A partitioned
-    table now carries `partitionForeignKeys`: the keys its partitions, at
-    any depth, declare and it does not, one per column pair, each with how
-    many partitions declare it. The run without a key claims each as a
-    stated join of the partitioned table, with that count in its reason,
-    and measures it over every partition, as any join of the table; a key
-    that points at a partition, which no claim can name, is left out.
-    Prompt A gets the same field and is told to propose each as stated.
-    After: 22 joins, 21 confirmed and 1 empty, `eval` 22 of 22 facts,
-    precision 100%.
-  - **Prompt A described what 0.5.0 no longer sends.** It said the model
-    receives "a few sample rows per relation" and, for categorical
-    columns, a "values" list, which since T10.1 come only with
-    `--with-samples`. It now says that values are sent only when the person
-    running the tool allows it, and that empty samples and no lists are
-    that setting, not a fact about the data.
-  - **Why.** Section 5.5 calls anything false a blocker; the line on the
-    number of declared joins was false on Pagila, and the prompt told the
-    model of input it did not get.
-  - **The fingerprint does not move.** `partitionForeignKeys` is not in
-    `schemaOnly`, which the snapshot's fingerprint is taken over, so
-    `eval/pagila.json`'s two fingerprints and every snapshot written
-    before still match: a key on a partition never moved it, and still
-    does not.
-  - **Deliberately not done.** `withLocalForeignKeys` keeps its meaning
-    (partitions directly under the table); the tables' files and `mcp`'s
-    `describe_table` do not list `partitionForeignKeys`, as the joins they
-    make are listed with their measurements. Section 5.5's run with a
-    model still needs a key.
-
 - **T10.5: `SECURITY.md`, the README, and trying it without a database.**
   - **`SECURITY.md`**, each statement checked against the code: what the
     first request carries by default (the extract without samples, field by
@@ -3771,7 +3729,69 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     be told, since the driver decides from the URL and `PGSSLMODE`, so the
     password of a warned connection has crossed already; the warning says so.
 
-## Unreleased (after 0.5.0)
+## 0.5.1 (2026-12-19)
+
+- **T10.8: release 0.5.1 prepared.** 0.5.0 was published to npm at 15:10
+  UTC on 2026-12-19, before T10.7 was merged, so T10.7's fixes ship in
+  0.5.1, with T11.1 (`--claims`) and T11.2 (the README's comparison).
+  Version 0.5.1 in `package.json` and the lock, no tag. T10.7's CHANGELOG
+  lines move from the 0.5.0 section to the 0.5.1 section, which takes the
+  place of "Unreleased" there, and its NOTES entry moves here, the section
+  once called "Unreleased (after 0.5.0)".
+  - **Checks changed with this release.** T10.6's `version` check pinned
+    `package.json` to 0.5.0, and its `changelog` check pinned 0.5.0's to
+    the first section of the CHANGELOG. Both were true of 0.5.0's
+    preparation and stop being true once a later release is prepared:
+    the version check now takes any 0.5.x, and the changelog check takes
+    0.5.0's section wherever it falls in the file, its contents pinned as
+    before. T10.7's `notes` and `changelog` checks, and T11.1's and
+    T11.2's, which looked under "Unreleased", now look under 0.5.1.
+  - **Deliberately not done.** Publishing, the tag and the release are
+    the maintainer's. `docs/release-0.5.0.md` stays as 0.5.0's notes, and
+    0.5.1 gets none of its own: the workflow writes the release from the
+    CHANGELOG section.
+
+- **T10.7: what the 0.5.0 live acceptance on Pagila found.** The packed
+  0.5.0, run on Pagila (Postgres 18, the pinned commit) without a key,
+  `--dry-run`, `--with-samples`, `check`, `mcp`, the read-only role and
+  the TLS warning, found two things; everything else held.
+  - **A key declared on partitions was not measured without a model.**
+    Pagila declares `payment`'s three foreign keys (to `customer`, `rental`
+    and `staff`) on 6 of its 8 partitions and not on `payment`, and the
+    extract folds partitions into their parent, keeping only how many of
+    them declare keys (`withLocalForeignKeys`). The run without a key
+    claims only the parent's own keys, so it said "the 19 joins the
+    schema's foreign keys declare" where Pagila declares 22, and T10.3's
+    A1 ("every declared foreign key measured") did not hold there;
+    `npm run eval` on `eval/pagila.json` found 19 of 22 facts. A partitioned
+    table now carries `partitionForeignKeys`: the keys its partitions, at
+    any depth, declare and it does not, one per column pair, each with how
+    many partitions declare it. The run without a key claims each as a
+    stated join of the partitioned table, with that count in its reason,
+    and measures it over every partition, as any join of the table; a key
+    that points at a partition, which no claim can name, is left out.
+    Prompt A gets the same field and is told to propose each as stated.
+    After: 22 joins, 21 confirmed and 1 empty, `eval` 22 of 22 facts,
+    precision 100%.
+  - **Prompt A described what 0.5.0 no longer sends.** It said the model
+    receives "a few sample rows per relation" and, for categorical
+    columns, a "values" list, which since T10.1 come only with
+    `--with-samples`. It now says that values are sent only when the person
+    running the tool allows it, and that empty samples and no lists are
+    that setting, not a fact about the data.
+  - **Why.** Section 5.5 calls anything false a blocker; the line on the
+    number of declared joins was false on Pagila, and the prompt told the
+    model of input it did not get.
+  - **The fingerprint does not move.** `partitionForeignKeys` is not in
+    `schemaOnly`, which the snapshot's fingerprint is taken over, so
+    `eval/pagila.json`'s two fingerprints and every snapshot written
+    before still match: a key on a partition never moved it, and still
+    does not.
+  - **Deliberately not done.** `withLocalForeignKeys` keeps its meaning
+    (partitions directly under the table); the tables' files and `mcp`'s
+    `describe_table` do not list `partitionForeignKeys`, as the joins they
+    make are listed with their measurements. Section 5.5's run with a
+    model still needs a key.
 
 - **T11.1: no API key, the user's coding agent as the model (`--claims`).**
   - **What.** `npx dbtruth --claims <file>` reads the answer to the request
