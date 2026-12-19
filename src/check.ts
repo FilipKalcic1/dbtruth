@@ -53,7 +53,8 @@ type ReportRow = { cls: CheckClass; name: string; before?: string; after: string
 
 /** The snapshot's claims measured again on db, as the snapshot measured them, and compared with it. */
 export async function remeasure(db: Db, cfg: Config, snapshot: Snapshot): Promise<CheckReport> {
-  const measuring: Config = { ...cfg, ...snapshot.measuredWith };
+  // A snapshot that does not say how a join's rows were sampled was written when they were sampled by whole pages.
+  const measuring: Config = { ...cfg, ...snapshot.measuredWith, joinSampleMethod: snapshot.measuredWith.joinSampleMethod ?? "system" };
   const catalog = await readCatalog(db);
   const named = new Set(claimNames(snapshot.claims).flatMap((c) => c.names.map(([table]) => findTable(catalog, table))));
   const extracted = await extract(db, measuring, catalog.filter((r) => named.has(r)), { samples: false, reveal: new Set() });

@@ -34,6 +34,7 @@ export type Config = {
   charsPerToken: number;
   sampleOversample: number;
   sampleSeed: number;
+  joinSampleMethod: "system" | "bernoulli";
   pilotPages: number;
 };
 
@@ -142,6 +143,12 @@ export const config: Config = {
   // Seed for TABLESAMPLE ... REPEATABLE, so the statistics and the value lists of one table come from the same pages.
   // Any value works; changing it changes which pages a large table is sampled from.
   sampleSeed: 1,
+
+  // How a join's rows are sampled before each is looked up in the whole target: "bernoulli" keeps each row on its own,
+  // "system" keeps whole pages. Not a number, so no flag sets it; a snapshot records it, and check measures with the
+  // snapshot's. "system": orphans that sit together on disk, such as one bad import's, are all in a sample or none
+  // are, so the hit rate swings with the seed. "bernoulli" reads every page of the table, as a full scan does.
+  joinSampleMethod: "bernoulli",
 
   // Pages a pilot sample reads, spread over the file, to count the rows of a relation the catalog has no estimate for.
   // Too low: a table with uneven fill gives a noisy rows-per-page. Too high: the pilot reads a large share of a mid-sized table.

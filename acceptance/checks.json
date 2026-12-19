@@ -692,7 +692,7 @@
   {"task": "T10.7", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120},
   {"task": "T10.8", "id": "version", "part": "acceptance", "file": "package.json", "expectFile": "^  \"version\": \"0\\.5\\.1\",$"},
   {"task": "T10.8", "id": "A1", "part": "acceptance", "cmd": "npm run verify", "timeoutSeconds": 600},
-  {"task": "T10.8", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "(?<![\\s\\S])# [^\\n]*\\n(?:\\n|[^#\\n][^\\n]*\\n)*## 0\\.5\\.1 \\(\\d{4}-\\d{2}-\\d{2}\\)$[\\s\\S]*^## 0\\.5\\.0 "},
+  {"task": "T10.8", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "(?<![\\s\\S])# [^\\n]*\\n(?:\\n|[^#\\n][^\\n]*\\n)*(?:## Unreleased\\n(?:\\n|[^#\\n][^\\n]*\\n)*)?## 0\\.5\\.1 \\(\\d{4}-\\d{2}-\\d{2}\\)$[\\s\\S]*^## 0\\.5\\.0 "},
   {"task": "T10.8", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^## 0\\.5\\.1 \\(\\d{4}-\\d{2}-\\d{2}\\)$\\s+^- \\*\\*T10\\.8: release 0\\.5\\.1 prepared\\.\\*\\*[\\s\\S]*^  - \\*\\*Checks changed with this release\\.\\*\\*[\\s\\S]*^- \\*\\*T11\\.1: "},
   {"task": "T10.8", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120},
   {"task": "T10.8", "id": "promises", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/readme.test.ts", "expectStdout": "^ok \\d+ - no page promises anything for a release it does not name, or for one already out$", "timeoutSeconds": 60},
@@ -719,5 +719,15 @@
   {"task": "T11.2", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T11\\.2: how dbtruth differs from Schemap and semlayer, in the README\\.\\*\\*"},
   {"task": "T11.2", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^## 0\\.5\\.1 \\(\\d{4}-\\d{2}-\\d{2}\\)$[\\s\\S]*^- The README says how dbtruth differs from Schemap and semlayer\\."},
   {"task": "T11.2", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - dependency direction matches the spec$", "timeoutSeconds": 60},
-  {"task": "T10.8", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 600}
+  {"task": "T10.8", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 600},
+  {"task": "T11.3", "id": "A1", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/orphans.test.ts", "expectStdout": "^ok \\d+ - orphans that sit together on disk give about the same hit rate under every seed, keyed target or not$", "timeoutSeconds": 300},
+  {"task": "T11.3", "id": "A2", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/orphans.test.ts", "expectStdout": "^ok \\d+ - only the source is sampled: a target larger than the sample still holds every value its rows point at$", "timeoutSeconds": 300},
+  {"task": "T11.3", "id": "A3", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/remeasure.test.ts", "expectStdout": "^ok \\d+ - a snapshot written before joins were sampled row by row is measured again on whole pages, as it was written, with no note$", "timeoutSeconds": 300},
+  {"task": "T11.3", "id": "statement", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/verify.test.ts", "expectStdout": "^ok \\d+ - one statement measures the hit rate over non-null references and counts the null ones$", "timeoutSeconds": 60},
+  {"task": "T11.3", "id": "snapshot-method", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/snapshot.test.ts", "expectStdout": "^ok \\d+ - the snapshot records how a join's rows were sampled, refuses any other method, and reads one without it$", "timeoutSeconds": 60},
+  {"task": "T11.3", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 600},
+  {"task": "T11.3", "id": "how-it-works", "part": "docs", "file": "docs/how-it-works.md", "expectFile": "Only the from-table is\\s+sampled, row by row \\(`TABLESAMPLE BERNOULLI`\\)"},
+  {"task": "T11.3", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T11\\.3: [\\s\\S]*^  - \\*\\*Why\\.\\*\\*[\\s\\S]*^  - \\*\\*Tests changed with this behavior\\.\\*\\*[\\s\\S]*^  - \\*\\*Deliberately not done\\.\\*\\*"},
+  {"task": "T11.3", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^## Unreleased$[\\s\\S]*^- A join's rows are now sampled one by one"},
+  {"task": "T11.3", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - dependency direction matches the spec$", "timeoutSeconds": 60}
 ]

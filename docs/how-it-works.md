@@ -18,7 +18,13 @@ Postgres --> (1) EXTRACT --> Extract --> (2) CONTEXTUALIZE --> Claims
 
 The model thinks (2, 4). The database checks (1, 3). Neither is trusted alone.
 Every relationship the model proposes is measured: the share of rows in the
-from-column that find a match in the to-column. At or above 95% it is stated
+from-column that find a match in the to-column. Only the from-table is
+sampled, row by row (`TABLESAMPLE BERNOULLI`), and each sampled value is
+looked up in the whole to-table with a plain `NOT EXISTS`, so an orphan is a
+value the target does not hold at all, never one a sample of it happened to
+miss. A row-by-row sample reads every page of a large table, as a full scan
+does, but orphans that sit together on disk, such as one bad import's, no
+longer come into it all together or not at all. At or above 95% it is stated
 as fact with its hit rate. Between 50% and 95% it is **broken**, and the
 output leads with it and the numbers. Below 50% it is dropped. The same goes
 for suspected dead tables (count, newest timestamp, or whether a materialized

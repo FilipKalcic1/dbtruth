@@ -16,7 +16,7 @@
 // costs a claim its own measurement.
 
 import type { Config } from "./config.js";
-import { DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult } from "./safety.js";
+import { DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult, type SampleMethod } from "./safety.js";
 import { declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type RelationKind, type Relationship, type Suspicion, type Table } from "./schemas.js";
 
 const SECONDS_PER_DAY = 86_400;
@@ -63,39 +63,40 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
     return skip(claimId, kind, `${r.from.table}.${on.name} is not categorical, so no condition on it is measured`);
   }
 
-  // The target is probed per row through its index when the column leads the primary key and is compared as is;
-  // otherwise, or once a datatype mismatch forces a comparison as text that no index serves, it is read once,
-  // deduplicated and hashed, which the planner batches to disk when it is large. count(col) and the match both
-  // pass over a null reference, so total and hits are over non-null rows; nulls is what they left out.
-  const keyed = to.primaryKey?.[0] === r.to.column;
-  const col = `f.${q(r.from.column)}`;
-  const counts = `count(${col}) AS total, count(*) - count(${col}) AS nulls`;
+  // Only the source is sampled; each sampled row is then looked up in the whole target, so an orphan is a value no row
+  // of the target holds, never one that only fell outside a sample of it. The sample is kept once (MATERIALIZED), and
+  // the orphans are counted by a plain NOT EXISTS in the WHERE of a statement over it, which the planner makes an anti
+  // join: a hash of the target, or a probe of its index, but never a scan of the target per row, which the same NOT
+  // EXISTS inside count(*) FILTER is on a target column without an index. The sample's rows are picked one by one
+  // (joinSampleMethod), so orphans that sit together on disk do not come into it all together or not at all.
+  // count(v) and the orphans both pass over a null reference, so total and hits are over non-null rows; nulls is what
+  // they left out. Once a datatype mismatch forces it, both sides are compared as text.
   const { rows, params, note } = claimRows(r);
-  // Where the key is probed and both columns are integers, the orphans past its highest and past its lowest value are
-  // counted too: a value past either end matches nothing, and each end is one lookup in the key's index. The ends
-  // themselves never leave the database.
-  const ends =
-    isIntegerColumn(from, r.from.column) && isIntegerColumn(to, r.to.column)
-      ? `, count(*) FILTER (WHERE ${col} > (SELECT max(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_above` +
-        `, count(*) FILTER (WHERE ${col} < (SELECT min(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_below`
-      : "";
-  const sql = (source: string, cast: string) =>
+  // Where the target column leads its primary key and both columns are integers, compared as they are, the orphans past
+  // the key's highest and past its lowest value are counted too: a value past either end matches nothing, and each end
+  // is one lookup in the key's index. The ends themselves never leave the database.
+  const keyed = to.primaryKey?.[0] === r.to.column && isIntegerColumn(from, r.from.column) && isIntegerColumn(to, r.to.column);
+  const ends = (cast: string) =>
     keyed && !cast
-      ? `SELECT ${counts}, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE t.${q(r.to.column)} = ${col})) AS hits${ends}
-  FROM ${rows(source)} f`
-      : `SELECT ${counts}, count(t.v) AS hits
-  FROM ${rows(source)} f LEFT JOIN (SELECT DISTINCT ${q(r.to.column)}${cast} AS v FROM ${qualified(to)}) t ON t.v = ${col}${cast}`;
-  const { query: statement, result } = await runWithTextFallback(db, cfg, from, sql, params);
+      ? `, count(*) FILTER (WHERE f.v > (SELECT max(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_above` +
+        `, count(*) FILTER (WHERE f.v < (SELECT min(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_below`
+      : "";
+  const sql = (source: string, cast: string) => `WITH f AS MATERIALIZED (SELECT s.${q(r.from.column)} AS v FROM ${rows(source)} s)
+SELECT count(f.v) AS total, count(*) - count(f.v) AS nulls,
+       (SELECT count(*) FROM f o WHERE o.v IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE t.${q(r.to.column)}${cast} = o.v${cast})) AS orphans${ends(cast)}
+  FROM f`;
+  const { query: statement, result } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod);
   const query = statement + note;
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
   const total = Number(row?.total);
-  const hits = Number(row?.hits);
+  const orphans = Number(row?.orphans);
+  const hits = total - orphans;
   const nulls = Number(row?.nulls);
   if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, query, { total, nulls });
   // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
   const split: Record<string, number> = row && "orphans_above" in row ? { orphansAbove: Number(row.orphans_above), orphansBelow: Number(row.orphans_below) } : {};
-  return { claimId, kind, query, numbers: { total, hits, orphans: total - hits, hit: hits / total, nulls, ...split } };
+  return { claimId, kind, query, numbers: { total, hits, orphans, hit: hits / total, nulls, ...split } };
 }
 
 // ---------- weighing: would the same values match other keys too? ----------
@@ -145,7 +146,7 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
   const sql = (source: string) => `SELECT count(*) AS candidates, count(*) FILTER (WHERE k.lo <= v.lo AND k.hi >= v.hi) AS also_fits
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,
        (${arms.join("\n        UNION ALL ")}) k`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params);
+  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod);
   if (!result.ok) return m;
   const row = result.rows[0];
   // The note, which gives $1 for both statements, stays last.
@@ -321,7 +322,7 @@ const KEYLESS_RELKIND: Record<Exclude<RelationKind, "table">, string> = { view: 
 // ---------- helpers ----------
 
 /**
- * Runs the native comparison over a sampled source, or from startCast the comparison as text; if the server reports a
+ * Runs the native comparison over a source sampled by method, or from startCast the comparison as text; if the server reports a
  * datatype mismatch on the native one, compares as text once. Returns the cast the statement ran with.
  */
 async function runWithTextFallback(
@@ -331,12 +332,13 @@ async function runWithTextFallback(
   sql: (source: string, cast: string) => string,
   params: unknown[] = [],
   startCast = "",
+  method: SampleMethod = "system",
 ): Promise<{ query: string; result: QueryResult; cast: string }> {
   let cast = startCast;
-  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params);
+  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method);
   if (cast === "" && !result.ok && result.reason === "error" && result.sqlState !== undefined && DATATYPE_MISMATCH_STATES.includes(result.sqlState)) {
     cast = "::text";
-    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params));
+    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method));
   }
   return { query: sql(source, cast), result, cast };
 }

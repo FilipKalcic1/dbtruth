@@ -3832,6 +3832,71 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** No benchmark against them: none was run, so
     none is claimed.
 
+## Unreleased (after 0.5.1)
+
+- **T11.3: a join's orphans, the source sampled row by row, the target read
+  whole.**
+  - **What.** A join's source rows are sampled with `TABLESAMPLE BERNOULLI`
+    (`joinSampleMethod` in `config.ts`, "bernoulli"), where they were
+    sampled with `SYSTEM`. The orphans are counted by one statement: the
+    sampled column kept once (`WITH f AS MATERIALIZED`), then
+    `(SELECT count(*) FROM f o WHERE o.v IS NOT NULL AND NOT EXISTS (SELECT
+    1 FROM <target> t WHERE t.<key> = o.v))`, against the whole target; hits
+    are the non-null rows less the orphans. It replaces the two forms there
+    were: `EXISTS` inside `count(*) FILTER` where the target column led its
+    primary key, and a `LEFT JOIN` to the target's `DISTINCT` values where it
+    did not. The ends (`orphans_above`, `orphans_below`) are counted where
+    they were. The weighing reads the same rows, with the same method and
+    seed. The snapshot records `joinSampleMethod`; `check` measures a
+    snapshot without it with `system`, as it was written, and does not list
+    it among the settings that differ, since no flag sets it.
+  - **Why.** `SYSTEM` keeps whole pages, so orphans from one bad import,
+    which sit together, are in a sample all together or not at all. On a
+    copy of the fixture with 200,000 rows and 10% orphans in one block,
+    ten seeds gave hit rates from 0.857 to 1.000 with `SYSTEM` and from
+    0.894 to 0.904 with `BERNOULLI` (`test/orphans.test.ts`). The target was
+    already read whole in both forms; the test now pins it, since a target
+    sampled too would call most values orphans (1,833 of 2,021 under the
+    sabotage).
+  - **The plan, measured on Postgres 16.** The same `NOT EXISTS` inside
+    `count(*) FILTER` is a subplan the planner runs once per row: against a
+    target column without an index, a scan of the target for each sampled
+    row (200,000 parents, 50,000 sampled rows: did not finish in two
+    minutes). In the `WHERE` of a statement over the materialized sample it
+    is a hash anti join, 80 to 100 ms on the same tables, with or without an
+    index; with one the planner may probe it instead. That is why the
+    sample is materialized: it is read once, and both counts come from it.
+  - **Cost.** `BERNOULLI` decides row by row, so it reads every page of the
+    table, as a full scan does, where `SYSTEM` read about one page in
+    (rows / sampleRows). On a large table a join now costs about a
+    sequential scan of its source, within the same statement timeout and
+    budget, which still skip it when it is too slow.
+  - **Tests changed with this behavior.** `test/verify.test.ts`: the fake
+    answers give `orphans` where they gave `hits`; the statement's shape
+    (the materialized sample, `NOT EXISTS`, the ends' `f.v`), the text
+    fallback (`t."id"::text = o.v::text`), the method in the sampled source
+    (`BERNOULLI`) and the alias of a branch's rows (`s`) are the new ones.
+    `test/joins.test.ts`: a kept query rerun by hand returns `orphans`, and
+    the ends' statement returns `orphans` where it returned `hits` (still
+    no value). `test/mcp.test.ts`: the query starts with the `WITH`.
+    `test/remeasure.test.ts`: a sampled snapshot's query uses `BERNOULLI`;
+    the text fallback is matched on the comparison. `test/snapshot.test.ts`:
+    `measuredWith` holds `joinSampleMethod`.
+  - **A check changed with this task.** T10.8's `changelog` check held
+    0.5.1's section first in the CHANGELOG, under its title alone. The
+    section this change adds, "Unreleased", now comes first, so the check
+    allows that one section before 0.5.1's, and still nothing else: 0.5.1
+    stays the newest release. Each line still matches one way only, so the
+    pattern does not backtrack (T10.8, iteration 1).
+  - **Deliberately not done.** The other samples keep `SYSTEM`: a table's
+    statistics and value lists, which a page at a time serves as well and
+    more cheaply, and the duplicate and inconsistent-value suspicions,
+    which are not about rare rows that sit together. No flag sets the
+    method: it is not a number, and a choice between a stable rate and a
+    cheaper read is not one a run should make differently from the
+    snapshot it is checked against. `BERNOULLI` is not given a smaller
+    share to save reading: it reads every page whatever its share.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

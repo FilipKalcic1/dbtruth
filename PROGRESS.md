@@ -7371,3 +7371,47 @@ of each lost point, in the format of section 4.7 of the plan.
   checks at 100/100 but T10.8 at 85, which lacked its gates check; added,
   T10.8 100/100 alone.
 - Commit: T10.8: Release 0.5.1 prepared (score 100)
+
+## T11.3 A join's orphans: the source sampled row by row, the target read whole
+### Iteration 1: 100/100
+- Asked for in the project thread: SYSTEM picks whole pages, so clustered
+  orphans swing the hit rate between seeds; sample per row, only the child
+  side, and check the parent with a plain NOT EXISTS against the full table.
+- Read first: the child side was sampled with `TABLESAMPLE SYSTEM`; the
+  target was already read whole (`EXISTS` per row where its column led the
+  key, a `LEFT JOIN` to its `DISTINCT` values otherwise).
+- Measured on Postgres 16 before writing it: `NOT EXISTS` inside
+  `count(*) FILTER` against a column without an index is a seq scan of the
+  target per sampled row (1,000,000 children at 5%, 200,000 parents: still
+  running after two minutes, stopped). In the `WHERE` of a statement over a
+  `MATERIALIZED` sample it is a Hash Anti Join, 80 to 100 ms, with the key
+  or without. That is the form built.
+- The ends were first counted for any two integer columns; a target column
+  second in its key then lost them to two scans of the target, and the
+  test "no orphan ends where ... the column does not lead the key" kept
+  them off. Restored to where they were counted before.
+- Tests first red as the task describes: the statement tests on the old
+  shape; `test/orphans.test.ts` new.
+- Sabotage, two, each restored from a copy: `joinSampleMethod` back to
+  "system" (with the assertion on the statement's text taken out, so only
+  the numbers judge): "orphans that sit together on disk" red with 'every
+  seed within 0.05 of the true 0.9; hit rates by seed: 1.000, 0.929, 1.000,
+  0.875, 1.000, 1.000, 0.857, 0.875, 0.857, 0.857'. With BERNOULLI: 0.898,
+  0.902, 0.894, 0.894, 0.896, 0.904, 0.899, 0.897, 0.895, 0.894. The target
+  sampled inside the `NOT EXISTS`: "only the source is sampled" red with
+  '1833 of 2021 counted orphans'.
+- `npm run verify` as a non-root user on a local Postgres 16 (UTF-8, no
+  SSL, port 54329, the compose file's seeds): 423 tests, 419 pass, 0 fail,
+  4 skipped (two live tests without a key, two PgBouncer tests without the
+  binary). As root, the four `.env`-unreadable tests fail by design; with
+  the cluster's first SQL_ASCII encoding and SSL on, the COLLATE and
+  `sslmode=require` tests failed too: environment, not code.
+- `npm run acceptance -- --task T11.3`: 100/100.
+- The whole acceptance as a non-root user: T10.8 at 95, its `changelog`
+  check holding 0.5.1's section first, ahead of the new "Unreleased". The
+  check now allows that one section before it (named in NOTES); T10.8
+  100/100. Sabotage of the new pattern: a "## 0.5.2" section put before
+  0.5.1's fails it. Every other task with checks at 100 but T8.1 (86), whose
+  two PgBouncer tests skip without the binary, as on main; T6.2, T8.2,
+  T8.3, T9.7 and T9.8 have no checks.
+- Commit: T11.3: A join's orphans: the source sampled row by row, the target read whole (score 100)

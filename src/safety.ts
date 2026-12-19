@@ -522,16 +522,26 @@ export const DESCRIBED_RELATIONS =
 export type SampleConfig = { sampleRows: number; sampleOversample: number; sampleSeed: number };
 
 /**
- * A bounded source of rows, wrapped in parentheses: a plain LIMIT when the table is no larger than
- * the sample or when random is false, otherwise TABLESAMPLE SYSTEM sized from the row estimate
- * to yield about sampleRows rows, repeatable so two statements see the same pages, and cut only
- * when the estimate was low by more than sampleOversample (pages come in file order, so a cut keeps
- * the oldest).
+ * How TABLESAMPLE picks rows. SYSTEM takes whole pages, so it reads only the pages it keeps, but rows that sit together
+ * on disk, such as one bad import's, come into a sample all together or not at all. BERNOULLI keeps each row on its
+ * own, which reads every page, as a full scan does, and gives a share that moves far less from one seed to another.
  */
-export function sampleSource(t: { schema: string; name: string; rowEstimate: number }, cfg: SampleConfig, random = true): string {
+export type SampleMethod = "system" | "bernoulli";
+
+/** The SQL keyword of each method, so that the text of a statement never comes from the setting itself. */
+const SAMPLE_METHOD_SQL: Record<SampleMethod, string> = { system: "SYSTEM", bernoulli: "BERNOULLI" };
+
+/**
+ * A bounded source of rows, wrapped in parentheses: a plain LIMIT when the table is no larger than
+ * the sample or when random is false, otherwise TABLESAMPLE by method, SYSTEM unless given, sized from
+ * the row estimate to yield about sampleRows rows, repeatable so two statements see the same rows, and
+ * cut only when the estimate was low by more than sampleOversample (rows come in file order, so a cut
+ * keeps the oldest).
+ */
+export function sampleSource(t: { schema: string; name: string; rowEstimate: number }, cfg: SampleConfig, random = true, method: SampleMethod = "system"): string {
   if (!random || t.rowEstimate <= cfg.sampleRows) return `(SELECT * FROM ${qualified(t)} LIMIT ${cfg.sampleRows})`;
   const percent = Number(((cfg.sampleRows / t.rowEstimate) * 100).toPrecision(4));
-  return `(SELECT * FROM ${qualified(t)} TABLESAMPLE SYSTEM (${percent}) REPEATABLE (${cfg.sampleSeed}) LIMIT ${cfg.sampleRows * cfg.sampleOversample})`;
+  return `(SELECT * FROM ${qualified(t)} TABLESAMPLE ${SAMPLE_METHOD_SQL[method]} (${percent}) REPEATABLE (${cfg.sampleSeed}) LIMIT ${cfg.sampleRows * cfg.sampleOversample})`;
 }
 
 /**
@@ -545,8 +555,9 @@ export async function querySampled(
   cfg: SampleConfig,
   build: (source: string) => string,
   params: unknown[] = [],
+  method: SampleMethod = "system",
 ): Promise<{ source: string; result: QueryResult }> {
-  const sampled = sampleSource(t, cfg);
+  const sampled = sampleSource(t, cfg, true, method);
   const plain = sampleSource(t, cfg, false);
   let source = sampled;
   let result = await db.query(build(source), params);

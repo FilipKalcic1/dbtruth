@@ -210,7 +210,7 @@ test("the server lists exactly the four tools, each taking a closed object, refu
   assert.equal(measured.claim, "relationship:orders.customer_id->customers.id");
   assert.equal(measured.status, "broken");
   assert.deepEqual([measured.measurement.numbers.hit, measured.measurement.numbers.orphans, measured.measurement.numbers.orphansAbove], [0.88, 60, 60]);
-  assert.match(measured.measurement.query, /^SELECT count\(f\."customer_id"\) AS total, /, "the query to rerun it");
+  assert.match(measured.measurement.query, /^WITH f AS MATERIALIZED \(SELECT s\."customer_id" AS v FROM [\s\S]* AS orphans/, "the query to rerun it");
 });
 
 test("measure_join gives each join the verdict, query and numbers a full run gives it, and the line of its table's file", LIMIT, async (t) => {
