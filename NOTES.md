@@ -3540,6 +3540,48 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     0.5.0 has been made against the model, so how much less the default
     finds without values is not measured.
 
+- **T10.7: what the 0.5.0 live acceptance on Pagila found.** The packed
+  0.5.0, run on Pagila (Postgres 18, the pinned commit) without a key,
+  `--dry-run`, `--with-samples`, `check`, `mcp`, the read-only role and
+  the TLS warning, found two things; everything else held.
+  - **A key declared on partitions was not measured without a model.**
+    Pagila declares `payment`'s three foreign keys (to `customer`, `rental`
+    and `staff`) on 6 of its 8 partitions and not on `payment`, and the
+    extract folds partitions into their parent, keeping only how many of
+    them declare keys (`withLocalForeignKeys`). The run without a key
+    claims only the parent's own keys, so it said "the 19 joins the
+    schema's foreign keys declare" where Pagila declares 22, and T10.3's
+    A1 ("every declared foreign key measured") did not hold there;
+    `npm run eval` on `eval/pagila.json` found 19 of 22 facts. A partitioned
+    table now carries `partitionForeignKeys`: the keys its partitions, at
+    any depth, declare and it does not, one per column pair, each with how
+    many partitions declare it. The run without a key claims each as a
+    stated join of the partitioned table, with that count in its reason,
+    and measures it over every partition, as any join of the table; a key
+    that points at a partition, which no claim can name, is left out.
+    Prompt A gets the same field and is told to propose each as stated.
+    After: 22 joins, 21 confirmed and 1 empty, `eval` 22 of 22 facts,
+    precision 100%.
+  - **Prompt A described what 0.5.0 no longer sends.** It said the model
+    receives "a few sample rows per relation" and, for categorical
+    columns, a "values" list, which since T10.1 come only with
+    `--with-samples`. It now says that values are sent only when the person
+    running the tool allows it, and that empty samples and no lists are
+    that setting, not a fact about the data.
+  - **Why.** Section 5.5 calls anything false a blocker; the line on the
+    number of declared joins was false on Pagila, and the prompt told the
+    model of input it did not get.
+  - **The fingerprint does not move.** `partitionForeignKeys` is not in
+    `schemaOnly`, which the snapshot's fingerprint is taken over, so
+    `eval/pagila.json`'s two fingerprints and every snapshot written
+    before still match: a key on a partition never moved it, and still
+    does not.
+  - **Deliberately not done.** `withLocalForeignKeys` keeps its meaning
+    (partitions directly under the table); the tables' files and `mcp`'s
+    `describe_table` do not list `partitionForeignKeys`, as the joins they
+    make are listed with their measurements. Section 5.5's run with a
+    model still needs a key.
+
 - **T10.5: `SECURITY.md`, the README, and trying it without a database.**
   - **`SECURITY.md`**, each statement checked against the code: what the
     first request carries by default (the extract without samples, field by

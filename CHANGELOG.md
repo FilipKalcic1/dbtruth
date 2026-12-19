@@ -33,7 +33,10 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   what it did not write and why: `context/README.md`, `context/ENTITIES.md`,
   what each table is for, the joins no foreign key declares, and the
   suspicions, which need the model. The exit code keeps its meaning (2 when
-  a declared join is broken); a missing key is never 1.
+  a declared join is broken); a missing key is never 1. A foreign key that
+  a partitioned table's partitions declare, and the table does not, is
+  measured too, as a join of the table over every partition (Pagila's
+  `payment`).
 - `docs/setup.md` has the SQL for a role that can only read, with the
   default privileges for tables made later, and advises a read replica or a
   staging copy; the warning for a server that accepted the write test links

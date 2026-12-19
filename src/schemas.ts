@@ -36,6 +36,8 @@ export type Table = {
   unmeasured?: string; // why the sample could not be read; null rates and distinct counts are then 0, since nothing was measured
   primaryKey: string[] | null;
   foreignKeys: { column: string; refTable: string; refColumn: string }[];
+  // a partitioned table: the foreign keys its partitions declare and it does not, each with how many partitions declare it
+  partitionForeignKeys?: { column: string; refTable: string; refColumn: string; partitions: number }[];
   columns: Column[];
   samples: Record<string, unknown>[]; // cells hidden per column.visible
 };
