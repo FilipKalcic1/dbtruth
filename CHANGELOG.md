@@ -3,6 +3,19 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- **No API key needed for most of `context/`.** `npx dbtruth --claims <file>`
+  measures what your own coding agent proposes, in place of the Anthropic
+  API: Claude Code on a Pro or Max plan reads what `--dry-run` writes,
+  writes its answer to a file, and dbtruth validates it as it validates the
+  API's reply and measures every claim in it. No request is made to any
+  model, with a key or without. The skill holds the steps; ask Claude Code
+  to build `context/` with no API key. `context/README.md` and
+  `context/ENTITIES.md` still need the API. See `docs/agents.md`.
+- A run without a key, and `doctor`'s note for a missing key, now say how.
+- The README says how dbtruth differs from Schemap and semlayer.
+
 ## 0.5.0 (2026-12-18)
 
 - **Behavior change: a run sends no row values unless you ask.** By default

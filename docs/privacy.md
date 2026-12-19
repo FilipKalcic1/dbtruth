@@ -69,6 +69,14 @@ measures the joins the schema's foreign keys declare, and writes
 `context/README.md`, `context/ENTITIES.md`, what each table is for, the joins
 no key declares and the suspicions, is not written, and the run says so.
 
+**With `--claims` nothing is sent either.** A run given `--claims <file>`
+reads what to measure from that file, written by your own coding agent from
+what `--dry-run` writes, and makes no request to the API, with a key or
+without. What the agent read went to its model through its own
+subscription, under that service's terms; dbtruth sent nothing.
+[No API key: your agent as the model](agents.md#no-api-key-your-agent-as-the-model)
+has the steps.
+
 **See it before it is sent.** `npx dbtruth --dry-run` does everything a run
 does up to its first request, then writes that request's body to
 `context/dry-run-payload.json` (or `--dry-run=<file>`) and sends nothing: no

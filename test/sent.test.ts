@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
@@ -146,6 +146,7 @@ const noKeyLines = (joins: number) => [
   `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
   "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
   "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
+  "or with no key: have your coding agent answer the request npx dbtruth --dry-run writes, and run npx dbtruth --claims <file> with its answer; see https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model",
 ];
 
 /** Every join the catalog's foreign keys declare, one per column pair, as a relationship's id spells it. */
@@ -175,7 +176,7 @@ test("without a key a run makes no request, measures every declared join, writes
     assert.ok(joins.length > 0);
     const lines = run.stderr.trimEnd().split("\n");
     assert.ok(lines.includes(NO_KEY_LINE), run.stderr);
-    assert.deepEqual(lines.slice(-3), noKeyLines(joins.length));
+    assert.deepEqual(lines.slice(-4), noKeyLines(joins.length));
     assert.equal(run.stdout, "");
     const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
     assert.deepEqual(Object.keys(snapshot.verdicts).sort(), joins);
@@ -195,5 +196,84 @@ test("without a key a declared join with orphans is broken, and the run exits 2,
   const run = await command(["--url", copy.url], {}, cwd);
   assert.equal(run.status, 2, run.stderr);
   assert.match(run.stderr, /^  orders\.customer_id->customers\.id  hit rate 88\.0%$/m);
-  assert.deepEqual(run.stderr.trimEnd().split("\n").slice(-3), noKeyLines((await declaredJoins(copy.url)).length));
+  assert.deepEqual(run.stderr.trimEnd().split("\n").slice(-4), noKeyLines((await declaredJoins(copy.url)).length));
+});
+
+// --claims: the answer to the request --dry-run writes, from the user's own coding agent, measured as the API's would be.
+const AGENT_ANSWER = {
+  tables: [{ name: "orders", purpose: "One row per order a customer placed.", grain: "one row per order", basis: "inferred", confidence: 0.8, notes: [] }],
+  relationships: [
+    { from: { table: "orders", column: "customer_id" }, to: { table: "customers", column: "id" }, basis: "inferred", confidence: 0.8, reason: "orders belong to customers" },
+  ],
+};
+const claimsLine = (file: string) => `--claims ${file}: nothing is sent to a model; the run measures the claims in that file`;
+const fromAgentLines = (file: string) => [
+  `from ${file}: context/tables/ and context/snapshot.json written, every claim in it measured on the database`,
+  "not written: context/README.md and context/ENTITIES.md, which a run writes from a second request to the model; the per-table files hold what each table is for",
+];
+
+test("--claims measures the joins an agent's answer proposes, one no foreign key declares among them, and makes no request even with a key", { timeout: 60_000 }, async () => {
+  const api = await fakeApi();
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), "dbtruth-claims-"));
+    // Prose and a code fence around the JSON, as an agent may write it, are read past as the API's reply is.
+    writeFileSync(join(cwd, "answer.md"), "Here is the analysis:\n```json\n" + JSON.stringify(AGENT_ANSWER) + "\n```\n");
+    const run = await command(["--url", FIXTURE_URL, "--claims", "answer.md"], { ANTHROPIC_API_KEY: "sk-test", ANTHROPIC_BASE_URL: api.baseUrl }, cwd);
+    assert.deepEqual(api.requests, [], "no request of any kind, the key check included");
+    // The fixture's undeclared join misses 12% of its rows: broken, which is what exit 2 means.
+    assert.equal(run.status, 2, run.stderr);
+    const lines = run.stderr.trimEnd().split("\n");
+    assert.ok(lines.includes(claimsLine("answer.md")), run.stderr);
+    assert.ok(!lines.some((l) => l.startsWith("Sending to ")), run.stderr);
+    assert.match(run.stderr, /^  orders\.customer_id->customers\.id  hit rate 88\.0%$/m);
+    assert.deepEqual(lines.slice(-2), fromAgentLines("answer.md"));
+    assert.equal(run.stdout, "");
+    const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
+    assert.deepEqual(Object.keys(snapshot.verdicts), ["relationship:orders.customer_id->customers.id"], "the answer's claims, and only those");
+    assert.equal(snapshot.verdicts["relationship:orders.customer_id->customers.id"]!.status, "broken");
+    assert.match(readFileSync(join(cwd, "context", "tables", "orders.md"), "utf8"), /^One row per order a customer placed\. \(inferred\)$/m);
+    assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["snapshot.json", "tables"], "no README.md or ENTITIES.md");
+  } finally {
+    api.stop();
+  }
+});
+
+test("--claims refuses a file that is not an answer, naming what is wrong, and one that is not there before it connects", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-claims-"));
+  writeFileSync(join(cwd, "bad.json"), JSON.stringify({ relationships: [{ from: { table: "orders" } }] }));
+  const bad = await command(["--url", FIXTURE_URL, "--claims", "bad.json"], {}, cwd);
+  assert.equal(bad.status, 1, bad.stderr);
+  assert.match(bad.stderr, /^--claims bad\.json: not an answer to the request --dry-run writes: [\s\S]*at relationships\[0\]\.to/m);
+  assert.ok(!existsSync(join(cwd, "context")), "nothing written");
+  // Nothing listens there: had it connected, the line would be the connection's.
+  const missing = await command(["--url", "postgres://u:p@127.0.0.1:1/none", "--claims", "nowhere.json"], {}, cwd);
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stderr, "--claims nowhere.json: no such file\n");
+  const both = await command(["--url", FIXTURE_URL, "--claims", "bad.json", "--dry-run"], {}, cwd);
+  assert.equal(both.status, 1);
+  assert.match(both.stderr, /cannot be used with option '--dry-run/);
+});
+
+test("what --dry-run writes, answered and given to --claims, is measured: the round trip an agent makes", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-claims-"));
+  const dry = await command(["--url", CLEAN_URL, "--dry-run"], {}, cwd);
+  assert.equal(dry.status, 0, dry.stderr);
+  const body = JSON.parse(readFileSync(join(cwd, DRY_RUN_FILE), "utf8")) as { system: string; messages: { content: string }[] };
+  assert.match(body.system, /relationships/, "the instructions an agent follows are in the file");
+  // An answer as an agent would write it from the input: every declared key, which prompt A asks for.
+  const input = JSON.parse(body.messages[0]!.content) as Extract;
+  const relationships = input.tables.flatMap((t) =>
+    t.foreignKeys.map((k) => ({ from: { table: t.name, column: k.column }, to: { table: k.refTable, column: k.refColumn }, basis: "stated", confidence: 1, reason: "declared" })),
+  );
+  assert.ok(relationships.length > 0);
+  // And what only a model gives: what a table is for, which a run without one never writes.
+  const first = input.tables[0]!.name;
+  const tables = [{ name: first, purpose: "Written by the agent.", grain: "one row per thing", basis: "inferred", confidence: 0.5 }];
+  writeFileSync(join(cwd, "context", "claims.json"), JSON.stringify({ tables, relationships }));
+  const run = await command(["--url", CLEAN_URL, "--claims", "context/claims.json"], {}, cwd);
+  assert.equal(run.status, 0, run.stderr);
+  const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
+  assert.deepEqual(Object.keys(snapshot.verdicts).sort(), await declaredJoins(CLEAN_URL));
+  assert.match(readFileSync(join(cwd, "context", "tables", `${first}.md`), "utf8"), /^Written by the agent\. \(inferred\)$/m);
+  assert.ok(existsSync(join(cwd, "context", "claims.json")), "the answer is left where the agent wrote it");
 });

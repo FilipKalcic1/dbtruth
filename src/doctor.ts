@@ -64,7 +64,7 @@ export async function doctor(opts: DoctorOptions, deps: DoctorDeps = {}): Promis
 
   // 8. The key, by the one request that sends nothing but the model id.
   const apiKey = settings.env.ANTHROPIC_API_KEY;
-  if (!apiKey) opts.err("note no API key: a run measures the declared joins without a model, and writes no README.md or ENTITIES.md; doctor, check and mcp need none");
+  if (!apiKey) opts.err("note no API key: a run measures the declared joins without a model, and writes no README.md or ENTITIES.md; --claims measures what your coding agent proposes instead; doctor, check and mcp need none");
   else {
     const model = settings.env.ANTHROPIC_MODEL || DEFAULT_MODEL;
     try {

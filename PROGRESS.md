@@ -7261,3 +7261,52 @@ of each lost point, in the format of section 4.7 of the plan.
 - `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
 - Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
 - Commit: T10.6: Release 0.5.0 prepared (score 100)
+
+## T11.1 No API key: the user's coding agent as the model (`--claims`)
+### Iteration 1: 100/100
+- The request: Filip, 2026-12-19, "people need an Anthropic API key, and a
+  Claude Pro or Max plan doesn't include one". T10.3 already made a run
+  without a key measure the declared joins; everything else needed the API.
+- Tests first, in `test/sent.test.ts`: the agent's answer (prose and a code
+  fence around its JSON) with a key and the stand-in API; a file that is not
+  an answer, a missing one, and `--dry-run` with it; the round trip from
+  `--dry-run` to `--claims`. Before the change all three red: `error:
+  unknown option '--claims'`.
+- Built: `--claims <file>` in `cli.ts`; `readInputFile` in `snapshot.ts`
+  (the snapshot's kind and size checks, shared); `validate` exported from
+  `model.ts`; the keyless run's fourth line with a link; `doctor`'s note;
+  the skill's "When the user has no API key" (3,688 characters, under the
+  5,000 its test allows).
+- First run of the refusal test red on my own regex (zod's error spans
+  lines): the assertion now matches across them to `at relationships[0].to`.
+  The code was right.
+- Sabotage, two, restored byte for byte (cmp): the `--claims` branch made
+  unreachable: the agent's-answer test red (exit 0 where 2), the refusal
+  test red (exit 0 where 1), and the round trip red once it also gave a
+  table's purpose (it had stayed green while it proposed only the declared
+  keys, which a keyless run measures anyway: the test was strengthened).
+  Validation skipped: the refusal test red. See `acceptance/manual.json`.
+- `npm run verify` as ubuntu, on a copy owned by ubuntu: 416 tests, 412
+  pass, 0 fail, 4 skipped (the two live tests, no key; the two PgBouncer
+  tests until pgbouncer was installed). The package smoke test needed the
+  session's proxy CA for npm (`npm_config_cafile`): green.
+- The whole acceptance as ubuntu: every task with checks at 100 but T8.1,
+  whose two PgBouncer tests skip without the binary; with pgbouncer
+  installed, T8.1 100/100. T6.2, T8.2, T8.3, T9.7 and T9.8 have no checks,
+  as before.
+- Commit: T11.1: No API key: the user's coding agent as the model (score 100)
+
+## T11.2 The README says how dbtruth differs from Schemap and semlayer
+### Iteration 1: 100/100
+- Read both projects' READMEs from GitHub on 2026-12-19. Schemap: undeclared
+  joins from naming conventions, tagged `INFERRED`; an AST gate on generated
+  SQL; Postgres, MySQL, SQLite, Turso, Oracle. semlayer: warehouses, joins
+  inferred from statistics, names and a model with a calibrated confidence;
+  SQL lint and schema drift in CI. The section says only that, dated.
+- First draft: the README at 213 lines, `the README is the short version`
+  red ('the README has 213 lines'). Cut to 198 by moving "No API key" to
+  the end of the quick start and tightening, not by loosening the test.
+- Sabotage: the opening's link to #how-it-differs; the links test red with
+  'README.md links #how-it-differs: README.md has no section
+  #how-it-differs'. Restored (cmp).
+- Commit: T11.2: The README says how dbtruth differs from Schemap and semlayer (score 100)

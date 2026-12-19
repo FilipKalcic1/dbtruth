@@ -109,6 +109,44 @@ it does have, and nothing is measured. `npx -y` runs the newest release when
 npm's cache holds none; write `dbtruth@<version>` to run only the one you
 reviewed.
 
+### No API key: your agent as the model
+
+A Claude Pro or Max plan includes no Anthropic API key, and a run needs one
+only for its first step: reading the schema and proposing what to measure
+(prompt A). Your coding agent can do that step instead, on the plan you
+already pay for, and dbtruth measures what it proposes exactly as it
+measures the API's answer. In Claude Code with the skill installed, ask:
+
+> Build context/ for this database with dbtruth. I have no API key.
+
+The skill has the agent do four steps, which you can also do by hand with any
+agent:
+
+```bash
+npx dbtruth --dry-run                       # 1. sends nothing; writes context/dry-run-payload.json
+# 2. the agent reads that file: "system" is its instructions, the one user message the database as dbtruth read it
+# 3. the agent writes the JSON those instructions ask for to context/claims.json
+npx dbtruth --claims context/claims.json    # 4. measures every claim in it; no API key, no request to any model
+```
+
+Step 4 validates the file as it validates the API's reply, against the
+tables of the database it reads, and refuses one that does not fit with what
+is wrong, before measuring anything. It makes no request to any model, even
+with `ANTHROPIC_API_KEY` set. It writes `context/tables/`, with what each
+table is for, every join and suspicion the agent proposed with its verdict,
+numbers and query, and `context/snapshot.json`, for `check`, the Action and
+the MCP server; it exits `2` when a measured join is broken, as any run does.
+`context/README.md` and `context/ENTITIES.md` are not written: a run writes
+them from a second request, which needs the API. `context/claims.json` is
+left as it is; it holds only what the agent wrote, and can be committed with
+the rest or deleted.
+
+What the agent reads in step 2 goes to its model, through its own
+subscription: by default the schema and statistics, no rows and no lists of
+values, as [What it sends](privacy.md#what-it-sends-and-what-it-never-does)
+describes. Run step 1 with `--with-samples` only if you would send those
+values with a key.
+
 ### Telling it when to measure: the skill
 
 The server gives the agent tools; the skill tells it when to use them.
@@ -121,8 +159,9 @@ description, such as writing, reviewing or debugging SQL. The skill tells the
 agent to read `context/README.md` and the file of every table a query touches,
 to call `measure_join` before a join those files do not list as confirmed, what
 to do about a broken join, a join on weak evidence or one branch of a column
-that points at different tables, and never to start a full run or pass
-`--reveal` itself. Without the server, the agent reads the files in `context/`.
+that points at different tables, how to build `context/` with no API key
+when you ask it to ([above](#no-api-key-your-agent-as-the-model)), and never
+to start a full run otherwise or pass `--reveal` itself. Without the server, the agent reads the files in `context/`.
 
 A second `init --skill` finds the file there and stops without changing it,
 since you may have edited it, and exits `1`. `--force` replaces it with the

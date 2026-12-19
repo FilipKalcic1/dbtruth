@@ -102,19 +102,27 @@ export function settingsOf({ join, ...settings }: Snapshot["measuredWith"]) {
 
 /** The snapshot at file, relative to cwd, or the sentence that says why there is none. Only a file of a sane size is read. */
 export function readSnapshot(cwd: string, file: string): Snapshot | string {
+  const text = readInputFile(cwd, file, `no ${file}: run npx dbtruth first`);
+  if (typeof text !== "string") return text.error;
+  return parseSnapshot(text, file);
+}
+
+/**
+ * The text of a file dbtruth reads as untrusted input, at file relative to cwd, or the sentence that says why not, with
+ * missing when there is no such file. Its kind and size are checked before a byte is read: a directory, or a device a
+ * symbolic link points at, is never read, and nor is a file larger than a snapshot may be.
+ */
+export function readInputFile(cwd: string, file: string, missing: string): string | { error: string } {
   const path = resolve(cwd, file);
-  let text: string;
   try {
     const found = statSync(path, { throwIfNoEntry: false });
-    if (!found) return `no ${file}: run npx dbtruth first`;
-    // A directory, or a device a symbolic link points at, is never read.
-    if (!found.isFile()) return `${file} is not a file`;
-    if (found.size > SNAPSHOT_MAX_MB * BYTES_PER_MB) return `${file} is larger than ${SNAPSHOT_MAX_MB} MB, the most dbtruth reads`;
-    text = readFileSync(path, "utf8");
+    if (!found) return { error: missing };
+    if (!found.isFile()) return { error: `${file} is not a file` };
+    if (found.size > SNAPSHOT_MAX_MB * BYTES_PER_MB) return { error: `${file} is larger than ${SNAPSHOT_MAX_MB} MB, the most dbtruth reads` };
+    return readFileSync(path, "utf8");
   } catch (e) {
-    return `could not read ${file} (${e instanceof Error ? e.message : String(e)})`;
+    return { error: `could not read ${file} (${e instanceof Error ? e.message : String(e)})` };
   }
-  return parseSnapshot(text, file);
 }
 
 /**

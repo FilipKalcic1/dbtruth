@@ -5,7 +5,11 @@
 Connects read-only to your Postgres database and writes context an AI coding
 agent can trust: what each table is for, which entities live where, and how
 tables relate, with every relationship checked against the actual data before
-it is written down.
+it is written down. Other tools describe a schema, or guess its joins from
+names; dbtruth runs each join on your rows and writes down how many it misses,
+with the query that measured it. [How it compares](#how-it-compares).
+
+**No API key needed.** Claude Code on a Pro or Max plan can be the model: [No API key](#no-api-key).
 
 **This page is the short version. Everything else is in [docs/](https://github.com/FilipKalcic1/dbtruth/tree/main/docs):
 setup in detail, every command, every error message and what to do about it,
@@ -42,15 +46,15 @@ builds on the one before.
 
 | Step | You need | It costs |
 |---|---|---|
-| 1. Measure | Node 20 or newer and a Postgres 12 or newer database you can read; for all of `context/`, an Anthropic API key from [console.anthropic.com](https://console.anthropic.com). A Claude Pro or Max subscription does not include one. | nothing without a key; with one, about $0.10 to $0.25 of it per run |
+| 1. Measure | Node 20 or newer and a Postgres 12 or newer database you can read. That is all for the joins your foreign keys declare. For the joins they do not, the suspicions and what each table is for, a model: your coding agent ([no key needed](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model)), or an Anthropic API key from [console.anthropic.com](https://console.anthropic.com), which a Claude Pro or Max plan does not include | nothing without a key; with one, about $0.10 to $0.25 of it per run |
 | 2. Give it to your agent | Claude Code, and the `.env` from step 1: the server reads the database URL there | nothing more: the server calls no model |
 | 3. Keep it true | a GitHub repository, and a database GitHub's runners can reach | nothing more: no model, no key |
 
 **1. Measure your database.** In a minute or two you get `context/`: what
 each table holds, and every join and suspicion measured on the data, with the
 query that measured it. Without a key you get the per-table files and the
-joins your foreign keys declare, measured. Commit it, except the `.env`. See
-the [Quick start](#quick-start) below.
+joins your foreign keys declare; with [your agent as the model](#no-api-key),
+the rest too. Commit it, except the `.env`. See the [Quick start](#quick-start).
 
 ![context/tables/orders.md from a real run on the test fixture](https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/steps/1-measure.png)
 
@@ -107,8 +111,8 @@ rest. `docker compose down -v` removes the database.
 
 Put two settings in a `.env` file at the root of your repository, and add
 `.env` to `.gitignore`: it holds a password and a key. Without a key, leave
-its line out. `npx dbtruth init` writes the file for you, with its lines
-commented out.
+its line out ([No API key](#no-api-key)). `npx dbtruth init` writes the file
+for you, with its lines commented out.
 
 ```
 DATABASE_URL=postgres://user:password@host:5432/dbname
@@ -141,6 +145,37 @@ Behind a pooler, on tables with row level security, in a monorepo, or to pick
 the model: read [the quick start in detail](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#quick-start)
 first. If a command stops with a message, its cause and fix are in
 [Troubleshooting](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#troubleshooting).
+
+### No API key
+
+A Claude Pro or Max plan includes no API key, but Claude Code can propose
+what to measure in its place, and dbtruth measures that as it measures the
+API's answer; only `context/README.md` and `context/ENTITIES.md` need the API.
+Run `npx dbtruth init --skill`, then ask Claude Code: *Build context/ for this
+database with dbtruth. I have no API key.* It runs `npx dbtruth --dry-run`
+(sends nothing), writes its answer to `context/claims.json`, and runs
+`npx dbtruth --claims context/claims.json`. With any other agent:
+[the steps](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model).
+
+## How it compares
+
+[Schemap](https://github.com/alansyahmi/Schemap) and [semlayer](https://github.com/neocatalystlabs/semlayer)
+also write database context for agents. What differs is what stands behind a
+claim (as their READMEs put it, December 2026):
+
+- **dbtruth measures where they infer.** Schemap recovers undeclared joins
+  from naming conventions such as `_id` and tags them `INFERRED`. semlayer
+  infers them from statistics, names and a model, and gives each a
+  confidence. dbtruth's code never decides from a name: a model proposes,
+  then every join runs on your rows and is written down with its hit rate,
+  orphan count and the query to rerun. A join that misses 12% of its rows is
+  **BROKEN**, not "0.88 likely".
+- **It stays true.** The GitHub Action measures every committed claim again
+  on each pull request, with no model or key, and fails when the data breaks
+  a join, not only when the schema moves.
+- **Pick another tool** for a warehouse or a semantic layer with metrics and
+  review (semlayer), or to gate the SQL an agent writes, or for MySQL, SQLite
+  or Oracle (Schemap). dbtruth reads Postgres only, and checks no SQL.
 
 ## Documentation
 

@@ -15,10 +15,10 @@ import { contextualize, declaredClaims } from "./contextualize.js";
 import { doctor } from "./doctor.js";
 import { extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
-import { createModel, DEFAULT_MODEL, requestBody, type Transport } from "./model.js";
+import { createModel, DEFAULT_MODEL, requestBody, validate, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
-import type { Verified } from "./schemas.js";
-import { readSnapshot, serialize, toSnapshot } from "./snapshot.js";
+import { claimsSchema, type Claims, type Verified } from "./schemas.js";
+import { readInputFile, readSnapshot, serialize, toSnapshot } from "./snapshot.js";
 import { assemble, describeKinds, EXIT_FAILURE, EXIT_FINDINGS, EXIT_OK, exitCode } from "./verdict.js";
 import { verify } from "./verify.js";
 import { OUTPUT_DIR, persist, SNAPSHOT_FILE, write } from "./write.js";
@@ -39,6 +39,11 @@ export type RunOptions = {
   json: boolean;
   /** The file, relative to cwd, to write the first request's body to in place of sending anything. */
   dryRun?: string;
+  /**
+   * The file, relative to cwd, that holds the answer to the request --dry-run writes, from a model the user runs
+   * themselves (their coding agent), read in place of asking the API.
+   */
+  claims?: string;
   flags: Overrides;
   cwd: string;
   env: Record<string, string | undefined>;
@@ -59,10 +64,17 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
 
   // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id. A dry
   // run sends nothing at all, and nor does a run without a key: it measures what the schema declares.
+  // An answer from a file is read, kind and size checked, before anything connects; it is validated once the tables are
+  // known. A run with one sends nothing to a model, with a key or without.
   const model = env.ANTHROPIC_MODEL || DEFAULT_MODEL;
-  const keyless = opts.dryRun === undefined && !env.ANTHROPIC_API_KEY && !deps.transport;
+  const answer = opts.claims === undefined ? undefined : readInputFile(opts.cwd, opts.claims, `--claims ${opts.claims}: no such file`);
+  if (typeof answer === "object") {
+    opts.err(answer.error);
+    return EXIT_FAILURE;
+  }
+  const keyless = opts.dryRun === undefined && answer === undefined && !env.ANTHROPIC_API_KEY && !deps.transport;
   const ai =
-    opts.dryRun === undefined && !keyless
+    opts.dryRun === undefined && answer === undefined && !keyless
       ? createModel({
           rawDir: join(opts.cwd, OUTPUT_DIR),
           model,
@@ -84,11 +96,12 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal) });
     for (const miss of raw.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
     // Trimmed to the model's input only where there is one to send it to.
-    const { extract: extracted, reduced } = keyless ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
+    const { extract: extracted, reduced } = keyless || answer !== undefined ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
     const effort = effortFor(extracted.schemaTokens, cfg);
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
     if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare");
+    else if (opts.claims !== undefined) opts.err(`--claims ${opts.claims}: nothing is sent to a model; the run measures the claims in that file`);
     else opts.err(
       `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
         `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
@@ -103,7 +116,17 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
 
     // 6. Contextualize. 7. Verify. 8. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
-    const claims = ai ? await contextualize(ai, extracted, { effort }) : declaredClaims(extracted);
+    let claims: Claims;
+    if (ai) claims = await contextualize(ai, extracted, { effort });
+    else if (answer !== undefined) {
+      // Checked as the API's reply is, against this database's tables. Unlike the API, a file is not asked twice.
+      const read = validate(answer, claimsSchema(extracted.tables));
+      if (!read.ok) {
+        opts.err(`--claims ${opts.claims}: not an answer to the request --dry-run writes: ${read.error}`);
+        return EXIT_FAILURE;
+      }
+      claims = read.value;
+    } else claims = declaredClaims(extracted);
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
     const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog));
@@ -124,6 +147,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     if (used && used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
     if (used?.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
     if (keyless) for (const line of withoutModel(claims.relationships.length)) opts.err(line);
+    if (opts.claims !== undefined) for (const line of fromAgent(opts.claims)) opts.err(line);
     return exitCode(verified);
   } finally {
     await db.close();
@@ -136,6 +160,18 @@ function withoutModel(joins: number): string[] {
     `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
     "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
     "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
+    `or with no key: have your coding agent answer the request npx dbtruth --dry-run writes, and run npx dbtruth --claims <file> with its answer; see ${AGENT_AS_MODEL}`,
+  ];
+}
+
+/** Where the docs say how a user's own coding agent answers prompt A in place of the API. */
+const AGENT_AS_MODEL = "https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model";
+
+/** What a run with --claims wrote, and what it did not and why. */
+function fromAgent(file: string): string[] {
+  return [
+    `from ${file}: context/tables/ and context/snapshot.json written, every claim in it measured on the database`,
+    "not written: context/README.md and context/ENTITIES.md, which a run writes from a second request to the model; the per-table files hold what each table is for",
   ];
 }
 
@@ -443,6 +479,9 @@ export async function main(argv: string[]): Promise<number> {
     .option("--no-samples", "the default since 0.5.0, kept so that scripts using it still run: schema and statistics only")
     .option("--json", "print the Verified object as JSON to stdout")
     .option("--dry-run [file]", `write the request a run sends first to this file (default ${DRY_RUN}) and send nothing; no API key needed`)
+    .addOption(
+      new Option("--claims <file>", "measure the answer to that request that your own coding agent wrote to this file, in place of asking the API; no API key needed").conflicts("dryRun"),
+    )
     .option(`--${EFFORT_FLAG} <level>`, `auto, low, medium, high, xhigh or max (env ${EFFORT_ENV})`);
   withTunables(program);
   program.action(async (o) => {
@@ -455,6 +494,7 @@ export async function main(argv: string[]): Promise<number> {
       json: Boolean(o.json),
       // --dry-run= with no file is a dry run too, never a run that sends.
       ...(o.dryRun !== undefined ? { dryRun: typeof o.dryRun === "string" && o.dryRun !== "" ? o.dryRun : DRY_RUN } : {}),
+      ...(o.claims !== undefined ? { claims: String(o.claims) } : {}),
       flags: overrides(o),
       cwd: process.cwd(),
       env: process.env,
