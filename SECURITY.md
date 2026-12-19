@@ -111,6 +111,6 @@ own, also calls GitHub's API to keep one comment on the pull request.
 
 ## Reporting a vulnerability
 
-Write to `security-contact@example.com` (to be replaced by the maintainer)
+Write to `filipkalcic45@gmail.com` (to be replaced by the maintainer)
 with what you found and how to reproduce it. Please do not open a public
 issue for it.
