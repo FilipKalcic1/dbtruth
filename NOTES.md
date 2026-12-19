@@ -3771,6 +3771,47 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     be told, since the driver decides from the URL and `PGSSLMODE`, so the
     password of a warned connection has crossed already; the warning says so.
 
+## Unreleased (after 0.5.0)
+
+- **T11.1: no API key, the user's coding agent as the model (`--claims`).**
+  - **What.** `npx dbtruth --claims <file>` reads the answer to the request
+    `--dry-run` writes from a file the user's own coding agent wrote, and
+    measures it in place of asking the API. The file is read as untrusted
+    input before anything connects, through `readInputFile` in
+    `snapshot.ts` (the snapshot's kind and size checks, now shared), and
+    validated by `validate` in `model.ts`, the same function that checks
+    the API's reply, against `claimsSchema` of the tables the run read. No
+    request is made, with a key or without. The skill holds the four steps.
+  - **Why.** A Claude Pro or Max plan includes no API key, and the key was
+    still the price of every join no foreign key declares, every suspicion
+    and every table's purpose. Most people who try dbtruth run a capable
+    model already, in their agent. Its answer is trusted no more than the
+    API's: the code measures every claim, and R8 holds, since an identifier
+    in the file is used only once it is found in the catalog.
+  - **Tests changed with this behavior.** The two keyless tests in
+    `test/sent.test.ts` expect a fourth closing line (how to do this with no
+    key, linked). `doctor`'s missing-key note names `--claims`, and
+    `test/doctor.test.ts` pins its new words.
+  - **Deliberately not done.** dbtruth does not call the agent's model:
+    that would need its SDK or a network route R9 does not allow, so the
+    agent runs the steps. `README.md` and `ENTITIES.md` are not written from
+    a file: prompt B takes `Verified`, which exists only after the
+    measurement, so a second agent round trip would be needed; the per-table
+    files carry each table's purpose already. A file that does not validate
+    is not sent back for a second try, as the API's reply is: the agent is
+    told what is wrong and can write it again. Declared foreign keys the
+    answer leaves out are not added: the file is the claims, as the API's
+    reply is. The prompts are unchanged.
+
+- **T11.2: how dbtruth differs from Schemap and semlayer, in the README.**
+  A short section, from those projects' own READMEs and dated December 2026:
+  they infer undeclared joins from naming conventions or give each a
+  confidence; dbtruth measures each on the rows and keeps measuring in CI.
+  It names where either fits better. The opening links it and says no key
+  is needed to start; the README stays under 200 lines.
+  - **Deliberately not done.** No benchmark against them: none was run, so
+    none is claimed.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

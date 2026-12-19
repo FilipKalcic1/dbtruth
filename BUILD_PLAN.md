@@ -371,6 +371,8 @@ Overview:
 | T10.5 | `SECURITY.md`, the README, and trying it without a database | P1 |
 | T10.6 | Release 0.5.0 prepared | P0 |
 | T10.7 | What the 0.5.0 live acceptance found | P0 |
+| T11.1 | No API key: the user's coding agent as the model (`--claims`) | P0 |
+| T11.2 | The README says how dbtruth differs from Schemap and semlayer | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2392,6 +2394,93 @@ not claimed; each counted once.
 - A2 Prompt A does not say that sample rows and value lists are always sent.
 
 **Docs.** NOTES, CHANGELOG.
+
+### Phase 11: the first step without a paid key (after 0.5.0)
+
+The maintainer's request of 2026-12-19: no visible users; Schemap and
+semlayer pitch something close; and the first step asks for an Anthropic API
+key, which a Claude Pro or Max plan does not include, so many quit there.
+T10.3 made a run without a key measure the declared joins; the joins no key
+declares, the suspicions and what a table is for still needed the API. Most
+people who would try dbtruth already run a capable model: their coding
+agent. This phase lets that agent answer prompt A, without a new runtime
+dependency, without dbtruth sending anything, and without trusting the
+answer more than the API's.
+
+What cannot be done, said here: dbtruth cannot call the agent's model
+itself (no SDK and no network for it; R9), so the agent runs the steps, and
+the second request (prompt B, `README.md` and `ENTITIES.md`) stays the
+API's. A Claude subscription cannot be used as an API key.
+
+#### T11.1 No API key: the user's coding agent as the model (P0)
+
+**Why.** A paid key was still the price of most of `context/`.
+
+**Build.**
+- `--claims <file>` on the full run: the file, relative to cwd, holds the
+  answer to the request `--dry-run` writes. It is read as untrusted input
+  (kind and size checked before a byte is read, as the snapshot is) before
+  anything connects, and validated as the API's reply is: the outermost JSON
+  object, against the claims schema of the tables the run read. Unlike the
+  API it is not asked twice: a file that does not validate stops the run
+  with exit 1 and the schema's errors, before anything is measured or
+  written. Claims about tables the database does not have are measured as
+  unverifiable, as the API's are.
+- With `--claims` no request is made to the API, with a key or without; the
+  extract is not trimmed. The disclosure line says the claims come from the
+  file and nothing is sent. Verify, the verdicts, `context/tables/` and the
+  snapshot are as in any run; `README.md` and `ENTITIES.md` are not written.
+  After the summary, two lines: what was written, and what was not and why.
+- `--claims` with `--dry-run` is refused as a contradiction.
+- The keyless run's closing lines gain a fourth: how to do this, with a link
+  to the docs. `doctor`'s missing-key note names `--claims`.
+- The skill gains "When the user has no API key": the four steps, run only
+  when the user asks, and the agent's claims never presented as fact before
+  they are measured.
+
+**Tests.** `test/sent.test.ts`: an answer with prose and a code fence around
+its JSON proposing the fixture's undeclared join, given with a key and the
+stand-in API: no request, exit 2, the join broken at 88%, the table's
+purpose in its file, no `README.md`; a file that does not validate exits 1
+naming the field, writing nothing; a missing file exits 1 before connecting;
+`--dry-run` with it is refused; the round trip: what `--dry-run` writes,
+answered with its declared keys, measured by `--claims`. The two keyless
+tests expect the fourth line; `doctor`'s note test its new words (named in
+NOTES). Sabotage: the answer not read (the run keyless); validation
+skipped.
+
+**Acceptance.**
+- A1 With `--claims` and a key, no request is made and every claim in the
+  file is measured and written.
+- A2 A file that is missing or does not validate exits 1, writes nothing,
+  and says what is wrong.
+- A3 The round trip from `--dry-run` to `--claims` measures what the answer
+  proposes.
+- A4 The skill holds the steps and stays within its tests.
+
+**Docs.** `docs/agents.md` ("No API key: your agent as the model"),
+`docs/setup.md` (quick start, commands, troubleshooting rows),
+`docs/privacy.md`, `SECURITY.md`, the README, `--help`, NOTES, CHANGELOG.
+
+#### T11.2 The README says how dbtruth differs from Schemap and semlayer (P1)
+
+**Why.** A reader who knows either asks why this one; the README did not say.
+
+**Build.** A short "How it compares" section, from those projects' own
+READMEs and dated: they infer undeclared joins from names or from a
+confidence; dbtruth measures each on the rows and keeps measuring in CI.
+Where another tool fits better (warehouses, semantic layers, SQL gating,
+other databases) is said plainly. The opening says it in one sentence and
+links there, and that no API key is needed to start. The README stays under
+200 lines.
+
+**Tests.** `test/readme.test.ts` as it stands (links resolve, the short
+version).
+
+**Acceptance.**
+- A1 The section is there, linked from the opening, and every link resolves.
+
+**Docs.** `README.md`, NOTES, CHANGELOG.
 
 ---
 

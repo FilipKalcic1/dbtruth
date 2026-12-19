@@ -138,9 +138,10 @@ function readPrompt(name: string): string {
   return readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), "utf8");
 }
 
-type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
 
-function validate<T>(reply: string, schema: z.ZodType<T>): Validation<T> {
+/** A reply checked as ask checks the API's: the outermost JSON object in it, against schema. Also run on an answer read from a file. */
+export function validate<T>(reply: string, schema: z.ZodType<T>): Validation<T> {
   const body = extractJson(reply);
   if (body === undefined) return { ok: false, error: "no JSON object found in the reply" };
   let parsed: unknown;

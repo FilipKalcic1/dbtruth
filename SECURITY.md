@@ -8,7 +8,8 @@ What dbtruth sends, where, and what it never does, as the code does it.
 Only a full run, `npx dbtruth` with `ANTHROPIC_API_KEY` set, sends anything
 to a model, and only to the Anthropic API (or the address in
 `ANTHROPIC_BASE_URL`), with your key. `doctor`, `check`, `init`, `mcp`, the
-GitHub Action, `--dry-run` and a run without a key send nothing to it;
+GitHub Action, `--dry-run`, a run with `--claims` and a run without a key
+send nothing to it;
 `doctor` asks it only whether the key works with the model, by the model's
 name.
 
