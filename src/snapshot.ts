@@ -95,8 +95,11 @@ export function parseSnapshot(text: string, file: string): Snapshot | string {
   return parsed.data;
 }
 
-/** The settings one level flat, join.confirmed beside sampleRows, as the flags name them. */
-export function settingsOf({ join, ...settings }: Snapshot["measuredWith"]) {
+/**
+ * The settings one level flat, join.confirmed beside sampleRows, as the flags name them. joinSampleMethod is not among
+ * them: no flag sets it, so a run's is always the default, and check measures with the snapshot's.
+ */
+export function settingsOf({ join, joinSampleMethod: _method, ...settings }: Snapshot["measuredWith"]) {
   return { ...settings, "join.confirmed": join.confirmed, "join.broken": join.broken };
 }
 

@@ -114,12 +114,23 @@ test("an unchanged database passes with identical numbers, in under 5 seconds", 
   const sampledCwd = await fullRun(copy.url, cannedClaims, { flags: { sampleRows: 100, sampleRowsShown: 10 } });
   const sampled = snapshotIn(sampledCwd);
   const orders = sampled.verdicts["relationship:orders.customer_id->customers.id"]!.measurement;
-  assert.match(orders.query, /TABLESAMPLE SYSTEM \([\d.]+\) REPEATABLE/);
+  assert.match(orders.query, /TABLESAMPLE BERNOULLI \([\d.]+\) REPEATABLE/);
+  assert.equal(sampled.measuredWith.joinSampleMethod, "bernoulli", "the snapshot says how its joins' rows were sampled");
   assert.ok(orders.numbers.total! > 0 && orders.numbers.total! < 500, `${orders.numbers.total} of 500 orders sampled`);
   const again = await checkIn(sampledCwd, copy.url);
   assert.equal(again.code, 0);
   assert.deepEqual(again.err, ["note measured with the snapshot's settings, which differ from this run's: sampleRows 100 (this run 50000)", `check ${copy.name}: 12 unchanged`]);
   assert.deepEqual(Object.fromEntries((await recorded(copy.url, blank(sampled))).report.claims.map((c) => [c.id, c.after])), sampled.verdicts);
+});
+
+test("a snapshot written before joins were sampled row by row is measured again on whole pages, as it was written, with no note", LIMIT, async (t) => {
+  const copy = await copyOfFixture(t);
+  const cwd = await fullRun(copy.url, cannedClaims, { flags: { sampleRows: 100, sampleRowsShown: 10 } });
+  const { joinSampleMethod: _method, ...older } = snapshotIn(cwd).measuredWith;
+  const { report } = await recorded(copy.url, { ...snapshotIn(cwd), measuredWith: older });
+  const orders = report.claims.find((c) => c.id === "relationship:orders.customer_id->customers.id")!;
+  assert.match(orders.after.measurement.query, /TABLESAMPLE SYSTEM \([\d.]+\) REPEATABLE/);
+  assert.ok(!report.settings.some((s) => s.name === "joinSampleMethod"), "no flag sets it, so it is no setting of this run's to differ from");
 });
 
 test("a snapshot written before verdicts named the table they were measured over, and gave a view never refreshed a count, checks unchanged", LIMIT, async (t) => {
@@ -289,7 +300,7 @@ test("a claimed column that changes type is re-measured as text", LIMIT, async (
   const { report } = await recorded(copy.url, snapshotIn(cwd));
   const claim = report.claims.find((c) => c.id === "relationship:order_items.order_id->orders.id")!;
   assert.deepEqual([claim.after.status, claim.after.measurement.numbers.hit], ["confirmed", 1], "every line item still finds its order");
-  assert.match(claim.after.measurement.query, /"order_id"::text/, "compared as text, since text and the integer key have no = between them");
+  assert.match(claim.after.measurement.query, /t\."id"::text = o\.v::text/, "compared as text, since text and the integer key have no = between them");
 });
 
 test("a snapshot with no claims is checked for staleness only", LIMIT, async (t) => {

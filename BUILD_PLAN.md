@@ -374,6 +374,7 @@ Overview:
 | T10.8 | Release 0.5.1 prepared | P0 |
 | T11.1 | No API key: the user's coding agent as the model (`--claims`) | P0 |
 | T11.2 | The README says how dbtruth differs from Schemap and semlayer | P1 |
+| T11.3 | A join's orphans: the source sampled row by row, the target read whole | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2493,6 +2494,37 @@ version).
 - A1 The section is there, linked from the opening, and every link resolves.
 
 **Docs.** `README.md`, NOTES, CHANGELOG.
+
+#### T11.3 A join's orphans: the source sampled row by row, the target read whole (P0)
+
+**Why.** A join's rows were sampled with `TABLESAMPLE SYSTEM`, which keeps
+whole pages. Orphans that sit together on disk, all from one bad import for
+example, come into such a sample all together or not at all, so the hit rate
+jumps between seeds: on 200,000 rows with 10% orphans in one block, ten seeds
+gave 0.857 to 1.000. Only the source may be sampled: sampling the target too
+would call most values orphans.
+
+**Build.** A join's source rows are sampled with `TABLESAMPLE BERNOULLI`
+(`joinSampleMethod`), which keeps each row on its own; it reads every page,
+as a full scan does. The orphans are counted by a plain `NOT EXISTS` against
+the whole target, in the `WHERE` of a statement over the materialized sample,
+so the planner makes it an anti join whether or not the target column has an
+index (inside `count(*) FILTER` it scans the target once per row). The
+snapshot records the method; one written before samples by whole pages in
+`check`, as it was written.
+
+**Tests.** `test/orphans.test.ts` on a copy of the fixture; the statement's
+shape in `test/verify.test.ts`; the old snapshot in
+`test/remeasure.test.ts`; the snapshot's field in `test/snapshot.test.ts`.
+
+**Acceptance.**
+- A1 Orphans clustered on disk give a hit rate within 0.05 of the truth under
+  each of ten seeds, keyed target or not.
+- A2 A target larger than the sample still holds every value its rows point
+  at: hit rate 1, the target never sampled, a plain `NOT EXISTS`.
+- A3 A snapshot without the method is measured again on whole pages.
+
+**Docs.** `docs/how-it-works.md`, NOTES, CHANGELOG.
 
 ---
 

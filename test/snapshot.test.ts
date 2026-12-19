@@ -285,7 +285,25 @@ test("toSnapshot lists every catalog relation, marks those not examined, and car
     categoricalMinRowsPerValue: config.categoricalMinRowsPerValue,
     denseKeyShare: config.denseKeyShare,
     weakEvidenceMaxCandidates: config.weakEvidenceMaxCandidates,
+    joinSampleMethod: "bernoulli",
   });
+});
+
+test("the snapshot records how a join's rows were sampled, refuses any other method, and reads one without it", () => {
+  assert.equal(valid.measuredWith.joinSampleMethod, "bernoulli");
+  const settings = (method: unknown) => parseSnapshot(JSON.stringify({ ...valid, measuredWith: { ...valid.measuredWith, joinSampleMethod: method } }), FILE);
+  const system = settings("system");
+  if (typeof system === "string") assert.fail(system);
+  assert.equal(system.measuredWith.joinSampleMethod, "system");
+  // The method becomes a word of SQL, and a pull request can edit the file.
+  for (const method of ["SYSTEM (100); DROP TABLE orders; --", "BERNOULLI", 1]) {
+    assert.match(String(settings(method)), new RegExp(`^${FILE} is not a dbtruth snapshot: measuredWith\\.joinSampleMethod: `), String(method));
+  }
+  // Written before it existed: check then samples a join's rows by whole pages, as that run did.
+  const { joinSampleMethod: _method, ...before } = valid.measuredWith;
+  const older = parseSnapshot(JSON.stringify({ ...valid, measuredWith: before }), FILE);
+  if (typeof older === "string") assert.fail(older);
+  assert.equal(older.measuredWith.joinSampleMethod, undefined);
 });
 
 test("the snapshot records denseKeyShare and weakEvidenceMaxCandidates, held to their flags' ranges, and reads one without them", () => {

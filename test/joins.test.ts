@@ -138,7 +138,7 @@ test("a discriminator value is always a bind parameter, and SQL in it matches no
     const kept = snapshot.verdicts[relationshipId(photos)]!.measurement.query;
     const again = await db.query(kept, ["photo"]);
     const [row] = again.ok ? again.rows : [];
-    assert.deepEqual([row?.total, row?.hits], ["180", "120"]);
+    assert.deepEqual([row?.total, row?.orphans], ["180", "60"]);
   } finally {
     await db.close();
   }
@@ -224,7 +224,7 @@ test("only counts leave the database for where the orphans fall", LIMIT, async (
   const { statements } = await recorded(POLYMORPH_URL, snapshot);
   const split = statements.filter((s) => s.sql.includes("AS orphans_above"));
   assert.equal(split.length, 3, "one statement for each join");
-  for (const { rows } of split) assert.deepEqual(rows.map((row) => Object.keys(row).sort()), [["hits", "nulls", "orphans_above", "orphans_below", "total"]], "never the ends of the key");
+  for (const { rows } of split) assert.deepEqual(rows.map((row) => Object.keys(row).sort()), [["nulls", "orphans", "orphans_above", "orphans_below", "total"]], "never the ends of the key");
   // Nor anything hidden, in what the run sent, printed and wrote.
   const tables = readdirSync(join(cwd, "context", "tables")).map((name) => file(`tables/${name}`));
   for (const text of [...requests, JSON.stringify(verified), ...err, file("snapshot.json"), ...tables]) assert.doesNotMatch(text, CANARY);
@@ -364,7 +364,7 @@ test("a branch is weighed on its own rows, and check measures a weighed join aga
       return result.ok ? result.rows[0] : undefined;
     };
     const measured = await rerun(join!);
-    assert.deepEqual([measured?.total, measured?.hits], ["300", "300"]);
+    assert.deepEqual([measured?.total, measured?.orphans], ["300", "0"]);
     assert.deepEqual(await rerun(weigh!), { candidates: "3", also_fits: "2" });
   } finally {
     await db.close();

@@ -3,6 +3,19 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- A join's rows are now sampled one by one (`TABLESAMPLE BERNOULLI`), not a
+  page at a time. Orphans that sit together on disk, such as one bad
+  import's, used to come into a sample all together or not at all, so a
+  large table's hit rate moved with the seed: on 200,000 rows with 10%
+  orphans in one block, ten seeds gave 0.857 to 1.000, and now give 0.894
+  to 0.904. The sample still reads every page of the table, as a full scan
+  does. Only the table the join starts from is sampled; each sampled value
+  is looked up in the whole target with a plain `NOT EXISTS`. A large
+  table's numbers can move once on upgrade. `check` measures a snapshot
+  written before this as it was written, so it reports no change for it.
+
 ## 0.5.1 (2026-12-19)
 
 - **No API key needed for most of `context/`.** `npx dbtruth --claims <file>`

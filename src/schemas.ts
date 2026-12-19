@@ -281,6 +281,9 @@ export const SnapshotSchema = z.object({
     // A snapshot written before these two existed has neither, and check then weighs joins with this run's.
     denseKeyShare: z.number().optional(),
     weakEvidenceMaxCandidates: z.number().optional(),
+    // A snapshot written before this existed sampled a join's rows by whole pages, and check then samples them so again,
+    // so that the same rows are measured.
+    joinSampleMethod: z.enum(["system", "bernoulli"]).optional(),
   }),
   schema: z.object({
     fingerprint: z.string(),
