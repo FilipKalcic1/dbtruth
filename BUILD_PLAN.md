@@ -371,6 +371,7 @@ Overview:
 | T10.5 | `SECURITY.md`, the README, and trying it without a database | P1 |
 | T10.6 | Release 0.5.0 prepared | P0 |
 | T10.7 | What the 0.5.0 live acceptance found | P0 |
+| T10.8 | Release 0.5.1 prepared | P0 |
 | T11.1 | No API key: the user's coding agent as the model (`--claims`) | P0 |
 | T11.2 | The README says how dbtruth differs from Schemap and semlayer | P1 |
 
@@ -2394,6 +2395,17 @@ not claimed; each counted once.
 - A2 Prompt A does not say that sample rows and value lists are always sent.
 
 **Docs.** NOTES, CHANGELOG.
+
+#### T10.8 Release 0.5.1 prepared (P0)
+
+**Why.** 0.5.0 was published before T10.7 merged; its fixes ship in 0.5.1.
+
+**Build.** Version 0.5.1; T10.7's CHANGELOG lines and NOTES entry under
+0.5.1. T10.6's checks that pinned 0.5.0 as the version and as the first
+CHANGELOG section take a later release. Publishing, tags and the release
+are the maintainer's.
+
+**Acceptance.** A1 `npm run verify` and the whole acceptance run at 100.
 
 ### Phase 11: the first step without a paid key (after 0.5.0)
 
