@@ -376,6 +376,7 @@ Overview:
 | T11.2 | The README says how dbtruth differs from Schemap and semlayer | P1 |
 | T11.3 | A join's orphans: the source sampled row by row, the target read whole | P0 |
 | T11.4 | Release 0.5.2 prepared | P0 |
+| T11.5 | `describe_table` sends no values by default; `--hide table.column` | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2538,6 +2539,34 @@ become 0.5.2. The version checks of earlier releases take any 0.5.x.
 Publishing, tags and the release are the maintainer's.
 
 **Acceptance.** A1 `npm run verify` and the whole acceptance run at 100.
+
+#### T11.5 `describe_table` sends no values by default; `--hide table.column` (P0)
+
+**Why.** `describe_table` listed the values of categorical columns on every
+call, so an agent learned through MCP what the CLI sends only with
+`--with-samples`. And a column with few values can still be nobody's
+business; `--reveal` could only add columns.
+
+**Build.** `describe_table` extracts with the server's `--with-samples`,
+off by default; the tool's description says which. `--hide table.column`
+on the full run, `check` and `mcp`: never visible, no year range read, no
+dead-table age from it; the run's disclosure names the hidden columns, a
+name that matches nothing is a warning, and the snapshot records the list
+so that `check` hides it again.
+
+**Tests.** `test/mcp.test.ts`, `test/sent.test.ts`, `test/verify.test.ts`.
+
+**Acceptance.**
+- A1 By default `describe_table` reads and answers no value; with the
+  server's `--with-samples` it lists them.
+- A2 A column `--hide` names gives no value, cell or year range in the
+  request, whatever would show it, and a name that matches nothing warns.
+- A3 No tool reads a hidden column's values, a condition on it is not
+  counted, and `check` hides what the snapshot hid.
+- A4 A hidden date dates no table.
+
+**Docs.** `docs/agents.md`, `docs/privacy.md`, `docs/setup.md`, SECURITY,
+README, the skill, NOTES, CHANGELOG.
 
 ---
 

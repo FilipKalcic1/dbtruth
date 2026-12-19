@@ -51,13 +51,16 @@ type Name = [table: string, column?: string];
  */
 type ReportRow = { cls: CheckClass; name: string; before?: string; after: string; reason?: string };
 
-/** The snapshot's claims measured again on db, as the snapshot measured them, and compared with it. */
-export async function remeasure(db: Db, cfg: Config, snapshot: Snapshot): Promise<CheckReport> {
+/**
+ * The snapshot's claims measured again on db, as the snapshot measured them, and compared with it. The columns the
+ * snapshot hid stay hidden, and so do those hide names.
+ */
+export async function remeasure(db: Db, cfg: Config, snapshot: Snapshot, hide: string[] = []): Promise<CheckReport> {
   // A snapshot that does not say how a join's rows were sampled was written when they were sampled by whole pages.
   const measuring: Config = { ...cfg, ...snapshot.measuredWith, joinSampleMethod: snapshot.measuredWith.joinSampleMethod ?? "system" };
   const catalog = await readCatalog(db);
   const named = new Set(claimNames(snapshot.claims).flatMap((c) => c.names.map(([table]) => findTable(catalog, table))));
-  const extracted = await extract(db, measuring, catalog.filter((r) => named.has(r)), { samples: false, reveal: new Set() });
+  const extracted = await extract(db, measuring, catalog.filter((r) => named.has(r)), { samples: false, reveal: new Set(), hide: new Set([...(snapshot.hidden ?? []), ...hide]) });
   // A condition is measured only on a column that looks categorical, which these settings decide, and a pull request can
   // edit them: bounds wider than this run's, fewer rows per value, or a smaller sample, on whose few rows most columns
   // repeat a value, would let a condition count a guess at a hidden value (R3). With such settings no column counts as

@@ -40,8 +40,9 @@ thinking, dbtruth does the measuring.
 - `context`: `context/README.md`, or with a table's name, that table's file.
   It reads the files only.
 - `describe_table`: a table or view as the database holds it now: its keys and
-  size, and per column the type, null rate and distinct count on a sample, with
-  the values of a column that has a few short ones.
+  size, and per column the type, null rate and distinct count on a sample. No
+  values, as a full run sends none by default; started with `--with-samples`,
+  also the values of a column that has a few short ones.
 - `measure_join`: whether one column joins another, measured on the data as a
   full run measures it: the verdict, the numbers, the query to rerun it, and
   the line a table's file would show. With `when_column` and `when_equals`, one
@@ -64,6 +65,18 @@ everyone who works on the project:
     "dbtruth": { "command": "npx", "args": ["-y", "dbtruth", "mcp"] }
   }
 }
+```
+
+The server answers with no column's values unless you start it with
+`--with-samples`, as a full run sends none without it: then `describe_table`
+lists the values of categorical columns too, never a sample row. `--hide
+table.column`, repeatable, keeps a column's values out of every answer
+whatever else would show them, with or without `--with-samples`: no value
+list, no year range, and no condition of `measure_join` counted on it. Both
+go after `mcp`, and so are set by whoever adds the server, not by the agent:
+
+```bash
+claude mcp add --transport stdio dbtruth -- npx -y dbtruth mcp --hide patients.diagnosis
 ```
 
 With no `claude` command, as in the VS Code extension, write that file

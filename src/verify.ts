@@ -176,7 +176,8 @@ async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: 
  * Always an aggregate, so it returns exactly one row whatever the table's size.
  */
 export function deadTableQuery(table: Table, cfg: Pick<Config, "sampleRows">): { query: string; exact: boolean; fromSchema?: Record<string, number> } {
-  const timeColumns = table.columns.filter((c) => typeFamily(c.type) === "time");
+  // A hidden column's newest value is a value (--hide): it dates nothing.
+  const timeColumns = table.columns.filter((c) => typeFamily(c.type) === "time" && c.hidden !== true);
   const exact = table.rowEstimate >= 0 && table.rowEstimate <= cfg.sampleRows;
   // Whole days, so the number kept is the one the statement reruns to on the same day, and a snapshot of an unchanged
   // database stays the same until the data is a day older. Rounded up, so it is over a whole staleAfterDays exactly when

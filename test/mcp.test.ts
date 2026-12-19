@@ -16,7 +16,7 @@ import pg from "pg";
 import { run, runCheck } from "../src/cli.js";
 import { config, type Config } from "../src/config.js";
 import { readCatalog } from "../src/extract.js";
-import { closest, tools, type Join, type Opened, type Reply } from "../src/mcp.js";
+import { closest, tools, type Exposure, type Join, type Opened, type Reply } from "../src/mcp.js";
 import { connect, type Connection, type QueryResult } from "../src/safety.js";
 import { CheckReportSchema, relationshipId, type Verdict, type Verified } from "../src/schemas.js";
 import { cannedClaims, fakeModel } from "./canned.js";
@@ -56,10 +56,10 @@ const ORDERS_TO_CUSTOMERS = asked(cannedClaims.relationships[0]!);
 const texts = (reply: { content: unknown }) => (reply.content as { text: string }[]).map((block) => block.text);
 
 /** An offline full run on url in project, answered by a fake model that records what it is sent: the Verified it printed. */
-async function fullRun(url: string, project: string, model = fakeModel(CLAIMS)): Promise<Verified> {
+async function fullRun(url: string, project: string, model = fakeModel(CLAIMS), hide: string[] = []): Promise<Verified> {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await run({ url, samples: true, reveal: [], json: true, flags: {}, cwd: project, env: {}, out: (line) => out.push(line), err: (line) => err.push(line) }, { transport: model.transport });
+  const code = await run({ url, samples: true, reveal: [], hide, json: true, flags: {}, cwd: project, env: {}, out: (line) => out.push(line), err: (line) => err.push(line) }, { transport: model.transport });
   assert.notEqual(code, 1, err.join("\n"));
   return JSON.parse(out.join("\n")) as Verified;
 }
@@ -74,7 +74,7 @@ type Statement = { sql: string; params: unknown[] };
  * once, each connection opened and each warning; failing makes that many statements throw as a lost connection does.
  * Closed when the test ends.
  */
-function session(t: TestContext, url: string, project = directory(), cfg: Config = config) {
+function session(t: TestContext, url: string, project = directory(), cfg: Config = config, exposure?: Exposure) {
   const seen = { queries: [] as Statement[], catalog: [] as Statement[], resets: [] as number[], most: 0, warnings: [] as string[], failing: 0 };
   const connections: Connection[] = [];
   let running = 0;
@@ -106,7 +106,7 @@ function session(t: TestContext, url: string, project = directory(), cfg: Config
     };
     return { db: recording, cfg };
   };
-  const handlers = tools(project, open);
+  const handlers = tools(project, open, exposure);
   t.after(() => handlers.close());
   return { ...handlers, seen, connections, project };
 }
@@ -308,7 +308,8 @@ test("an unknown table or column, or a name with quotes and semicolons, is refus
 });
 
 test("describe_table gives a full run's key, size and allowed values, and no other column's values", LIMIT, async (t) => {
-  const tool = session(t, FIXTURE_URL);
+  // Values only when the server was started with --with-samples, as a full run sends them only with it.
+  const tool = session(t, FIXTURE_URL, directory(), config, { samples: true, hide: [] });
   const verified = await fullRun(FIXTURE_URL, tool.project);
   const facts = verified.tables.find((f) => f.name === "customers")!;
   const described = JSON.parse(texts(await tool.describeTable({ table: "customers" }))[0]!) as Record<string, unknown> & { columns: Record<string, unknown>[] };
@@ -316,11 +317,77 @@ test("describe_table gives a full run's key, size and allowed values, and no oth
   const values = Object.fromEntries(described.columns.filter((c) => c.values !== undefined).map((c) => [c.name, c.values]));
   assert.deepEqual(values, facts.categorical, "values only for the columns a full run lists them for");
   for (const key of Object.keys(described)) assert.ok(["name", "kind", "populated", "partitions", "rowEstimate", "estimateSource", "primaryKey", "foreignKeys", "unmeasured", "columns"].includes(key), `${key}: not a field describe_table answers with`);
-  for (const c of described.columns) for (const key of Object.keys(c)) assert.ok(["name", "type", "nullable", "nullRate", "distinct", "values"].includes(key), `${String(c.name)}.${key}: not a field describe_table answers with`);
+  for (const c of described.columns) for (const key of Object.keys(c)) assert.ok(["name", "type", "nullable", "nullRate", "distinct", "values", "hidden"].includes(key), `${String(c.name)}.${key}: not a field describe_table answers with`);
   const email = described.columns.find((c) => c.name === "email")!;
   assert.deepEqual([email.type, email.distinct, email.values], ["text", 250, undefined], "counted, and hidden");
   // No sample row is shown, so none is read.
   for (const s of tool.seen.queries) assert.doesNotMatch(s.sql, new RegExp(`LIMIT ${config.sampleRowsShown}\\)`), s.sql);
+});
+
+test("describe_table sends no value by default, as a full run sends none without --with-samples, and lists them when the server was started with it", LIMIT, async (t) => {
+  const tool = session(t, FIXTURE_URL);
+  const valued = (reply: Reply) => (JSON.parse(texts(reply)[0]!) as { columns: { name: string; values?: unknown[] }[] }).columns.filter((c) => c.values !== undefined).map((c) => c.name);
+  for (const table of ["orders", "customers", "products"]) assert.deepEqual(valued(await tool.describeTable({ table })), [], `${table}: no column's values`);
+  for (const s of tool.seen.queries) assert.doesNotMatch(s.sql, /array_agg|json_agg/, "no value list or row is even read");
+  const described = JSON.parse(texts(await tool.describeTable({ table: "orders" }))[0]!) as { columns: { name: string; distinct?: number }[] };
+  assert.equal(described.columns.find((c) => c.name === "status")!.distinct, 5, "still counted");
+
+  // The server as a user starts it: the default, and with --with-samples after `mcp`.
+  const statuses = async (args: string[]) => {
+    const { client } = await started(t, ["--url", FIXTURE_URL, ...args], directory());
+    const reply = await client.callTool({ name: "describe_table", arguments: { table: "orders" } });
+    const listed = (await client.listTools()).tools.find((x) => x.name === "describe_table")!.description!;
+    await client.close();
+    return { values: (JSON.parse(texts(reply)[0]!) as { columns: { name: string; values?: string[] }[] }).columns.find((c) => c.name === "status")!.values, listed };
+  };
+  const byDefault = await statuses([]);
+  assert.equal(byDefault.values, undefined, "no values by default");
+  assert.match(byDefault.listed, /no values \(the server was started without --with-samples\)/, "and the tool says so");
+  const opted = await statuses(["--with-samples"]);
+  assert.deepEqual([...(opted.values ?? [])].sort(), ["Pending", "SHIPPED", "cancelled", "pending", "shipped"]);
+  assert.match(opted.listed, /with the allowed values of a column/);
+});
+
+test("--hide: no tool reads or answers a value of a column it names, whatever else would show it, and check keeps the columns a run hid hidden", LIMIT, async (t) => {
+  // status is categorical, customer_id a declared non-text key and created_at a timestamp with a year range: each shown
+  // some way without --hide.
+  const hide = ["orders.status", "public.orders.customer_id", "customers.created_at"];
+  const tool = session(t, FIXTURE_URL, directory(), config, { samples: true, hide });
+  type Described = { columns: { name: string; values?: unknown[]; hidden?: true }[] };
+  const orders = JSON.parse(texts(await tool.describeTable({ table: "orders" }))[0]!) as Described;
+  const column = (d: Described, name: string) => d.columns.find((c) => c.name === name)!;
+  assert.deepEqual([column(orders, "status").hidden, column(orders, "status").values], [true, undefined]);
+  assert.deepEqual([column(orders, "customer_id").hidden, column(orders, "customer_id").values], [true, undefined]);
+  await tool.describeTable({ table: "customers" });
+  for (const s of tool.seen.queries) {
+    assert.doesNotMatch(s.sql, /array_agg\(DISTINCT "(status|customer_id)"/, `no value list read: ${s.sql}`);
+    assert.doesNotMatch(s.sql, /\(SELECT [^()]*"(status|customer_id)"[^()]* FROM s LIMIT/, `no cell of a row read: ${s.sql}`);
+    if (s.sql.includes('"public"."customers"')) assert.doesNotMatch(s.sql, /min\("created_at"\)|max\("created_at"\)/, `no year range read: ${s.sql}`);
+  }
+
+  // A condition on a hidden column counts nothing: a count under a guessed value would tell whether it exists.
+  const shipped = { ...ORDERS_TO_CUSTOMERS, when_column: "status", when_equals: "shipped" };
+  const skipped = (reply: Reply) => (JSON.parse(texts(reply)[1]!) as Verdict).skipped;
+  assert.equal(skipped(await tool.measureJoin(shipped)), "orders.status is not categorical, so no condition on it is measured");
+  const open = session(t, FIXTURE_URL);
+  assert.equal(skipped(await open.measureJoin(shipped)), undefined, "measured without --hide");
+
+  // The run records what it hid in the snapshot; check, by the command and through the server, hides it again unasked.
+  const claim = { from: { table: "orders", column: "customer_id" }, to: { table: "customers", column: "id" }, when: { column: "status", equals: "shipped" }, basis: "inferred" as const, confidence: 0.5, reason: "one branch" };
+  const project = directory();
+  await fullRun(FIXTURE_URL, project, fakeModel({ ...CLAIMS, relationships: [...CLAIMS.relationships, claim] }), hide);
+  const snapshot = JSON.parse(readFileSync(join(project, "context", "snapshot.json"), "utf8")) as { hidden?: string[]; verdicts: Record<string, Verdict> };
+  assert.deepEqual(snapshot.hidden, [...hide].sort());
+  const id = relationshipId(claim);
+  assert.match(snapshot.verdicts[id]!.skipped ?? "", /is not categorical/);
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runCheck({ url: FIXTURE_URL, snapshot: "context/snapshot.json", failOn: "regression", json: true, flags: {}, cwd: project, env: {}, out: (line) => out.push(line), err: (line) => err.push(line) });
+  assert.equal(code, 0, err.join("\n"));
+  const after = (report: string) => (JSON.parse(report) as { claims: { id: string; class: string; after: Verdict }[] }).claims.find((c) => c.id === id)!;
+  assert.deepEqual([after(out.join("\n")).class, after(out.join("\n")).after.skipped], ["unchanged", "orders.status is not categorical, so no condition on it is measured"]);
+  const served = session(t, FIXTURE_URL, project);
+  assert.match(after(texts(await served.check())[1]!).after.skipped ?? "", /is not categorical/, "through the server too");
 });
 
 test("describe_table says why a relation it could not read has no statistics", LIMIT, async (t) => {

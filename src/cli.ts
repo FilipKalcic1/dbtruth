@@ -36,6 +36,8 @@ export type RunOptions = {
   dotenv?: string;
   samples: boolean;
   reveal: string[];
+  /** "table.column" entries whose values never leave the database (--hide), recorded in the snapshot for check. */
+  hide?: string[];
   json: boolean;
   /** The file, relative to cwd, to write the first request's body to in place of sending anything. */
   dryRun?: string;
@@ -93,8 +95,10 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const version = await db.catalog("SELECT current_setting('server_version_num')::int AS num");
     if (!version.ok) throw new Error(`could not read the server version: ${version.message}`);
     const serverVersionNum = Number(version.rows[0]!.num);
-    const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal) });
+    const hide = opts.hide ?? [];
+    const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal), hide: new Set(hide) });
     for (const miss of raw.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
+    for (const miss of raw.unmatchedHide ?? []) opts.err(unmatchedHide(miss));
     // Trimmed to the model's input only where there is one to send it to.
     const { extract: extracted, reduced } = keyless || answer !== undefined ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
     const effort = effortFor(extracted.schemaTokens, cfg);
@@ -109,6 +113,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         (opts.samples
           ? `, schema, per-column statistics, the values of categorical columns and ${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--with-samples on, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
           : `, schema and per-column statistics; no sample rows and no lists of values (--with-samples off, --reveal ignored)`) +
+        (hide.length ? `; never the values of ${hide.join(", ")} (--hide)` : "") +
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
@@ -138,7 +143,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     opts.err(`write: ${Object.keys(files).length} files, ${seconds(modelMs.write)}${withheld ? `; ${withheld}` : ""}`);
 
     // 9. Write the files and the snapshot, print the summary, exit. The snapshot lists every relation of the catalog.
-    const snapshot = serialize(toSnapshot(verified, catalog, cfg, { toolVersion: VERSION, serverVersionNum }));
+    const snapshot = serialize(toSnapshot(verified, catalog, cfg, { toolVersion: VERSION, serverVersionNum }, hide));
     const saved = persist(opts.cwd, { ...files, [SNAPSHOT]: snapshot });
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
     if (opts.json) opts.out(JSON.stringify(verified, null, 2));
@@ -152,6 +157,11 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
   } finally {
     await db.close();
   }
+}
+
+/** A --hide entry that named no column: said loudly, since the user meant something to stay hidden and nothing was. */
+function unmatchedHide(entry: string): string {
+  return `WARNING: --hide ${entry}: no such column, nothing hidden; name it as table.column, or schema.table.column outside public`;
 }
 
 /** What a run without a key wrote, what it did not and why, and how to get the rest. */
@@ -200,6 +210,8 @@ export type CheckOptions = {
   json: boolean;
   /** The comment file, relative to cwd. */
   markdown?: string;
+  /** Hidden besides the columns the snapshot names as hidden. */
+  hide?: string[];
   flags: Overrides;
   cwd: string;
   env: Record<string, string | undefined>;
@@ -222,7 +234,7 @@ export async function runCheck(opts: CheckOptions): Promise<number> {
   }
   const db = await connect(found.url, { ...found.cfg, warn: (message) => opts.err(`WARNING: ${message}`) });
   try {
-    const report = await remeasure(db, found.cfg, snapshot);
+    const report = await remeasure(db, found.cfg, snapshot, opts.hide ?? []);
     for (const line of reportLines(report)) opts.err(line);
     // The comment first: a check that cannot write it has not done what it was asked, and prints no JSON.
     if (opts.markdown !== undefined) {
@@ -244,6 +256,10 @@ export async function runCheck(opts: CheckOptions): Promise<number> {
 export type McpOptions = Pick<RunOptions, "url" | "dotenv" | "flags" | "cwd" | "env" | "err"> & {
   /** The directory whose context/ the tools read and whose .env is looked for first, relative to cwd. */
   project?: string;
+  /** describe_table lists the values of categorical columns, as a full run's --with-samples does; off by default. */
+  samples?: boolean;
+  /** "table.column" entries no tool reads a value of. */
+  hide?: string[];
 };
 
 /**
@@ -272,7 +288,7 @@ export async function runMcp(opts: McpOptions): Promise<number> {
     if (!found) throw new Error(lines.join("\n"));
     return { db: await connect(found.url, { ...found.cfg, warn: (message) => opts.err(`WARNING: ${message}`) }), cfg: found.cfg };
   };
-  await serve({ project, version: VERSION, open, err: opts.err });
+  await serve({ project, version: VERSION, open, err: opts.err, exposure: { samples: opts.samples ?? false, hide: opts.hide ?? [] } });
   return EXIT_OK;
 }
 
@@ -475,6 +491,7 @@ export async function main(argv: string[]): Promise<number> {
     .enablePositionalOptions();
   withDatabaseOptions(program)
     .option("--reveal <table.column>", "with --with-samples, show one hidden column's values to the model (repeatable)", collect)
+    .option(HIDE_FLAG, HIDE_HELP, collect)
     .addOption(new Option("--with-samples", "also send the values of categorical columns and a few sample rows, other columns hidden").conflicts("samples"))
     .option("--no-samples", "the default since 0.5.0, kept so that scripts using it still run: schema and statistics only")
     .option("--json", "print the Verified object as JSON to stdout")
@@ -491,6 +508,7 @@ export async function main(argv: string[]): Promise<number> {
       dotenv: o.dotenv,
       samples: Boolean(o.withSamples),
       reveal: o.reveal ?? [],
+      hide: o.hide ?? [],
       json: Boolean(o.json),
       // --dry-run= with no file is a dry run too, never a run that sends.
       ...(o.dryRun !== undefined ? { dryRun: typeof o.dryRun === "string" && o.dryRun !== "" ? o.dryRun : DRY_RUN } : {}),
@@ -523,7 +541,8 @@ export async function main(argv: string[]): Promise<number> {
     .option("--snapshot <path>", "the snapshot to check, relative to the current directory", SNAPSHOT)
     .addOption(new Option("--fail-on <when>", "exit 2 on a regression or a stale item, on any change, or never").choices(FAIL_ON).default("regression"))
     .option("--json", "print the report as JSON to stdout")
-    .option("--markdown <path>", "write the report as a pull request comment to this file, relative to the current directory");
+    .option("--markdown <path>", "write the report as a pull request comment to this file, relative to the current directory")
+    .option(HIDE_FLAG, `${HIDE_HELP}; the columns the snapshot hid stay hidden without it`, collect);
   withDatabaseOptions(check);
   withTunables(check);
   check.action(async (own) => {
@@ -536,6 +555,7 @@ export async function main(argv: string[]): Promise<number> {
       failOn: o.failOn,
       json: Boolean(o.json),
       markdown: o.markdown,
+      hide: hidden(program.opts(), own),
       flags: overrides(o),
       cwd: process.cwd(),
       env: process.env,
@@ -546,13 +566,16 @@ export async function main(argv: string[]): Promise<number> {
   const mcp = program
     .command("mcp")
     .description("serve context/ and measurements to an agent over MCP on stdin and stdout, without a model or an API key")
-    .option("--project <dir>", "the directory whose context/ the tools read and whose .env is looked for first (default: CLAUDE_PROJECT_DIR, else the current directory)");
+    .option("--project <dir>", "the directory whose context/ the tools read and whose .env is looked for first (default: CLAUDE_PROJECT_DIR, else the current directory)")
+    .option("--with-samples", "describe_table also lists the values of categorical columns, as a full run with --with-samples sends them; off by default")
+    .option(HIDE_FLAG, HIDE_HELP, collect);
   withDatabaseOptions(mcp, ", relative to the project directory");
   withTunables(mcp);
   mcp.action(async (own) => {
     // As for check: the program's options before `mcp`, and its own after the name, which win. stdout is the protocol's.
     const o = { ...program.opts(), ...own };
-    code = await runMcp({ url: o.url, dotenv: o.dotenv, project: o.project, flags: overrides(o), cwd: process.cwd(), env: process.env, err });
+    // Only its own: --with-samples before `mcp` is the full run's, and says nothing about what the tools answer.
+    code = await runMcp({ url: o.url, dotenv: o.dotenv, project: o.project, samples: Boolean(own.withSamples), hide: hidden(program.opts(), own), flags: overrides(o), cwd: process.cwd(), env: process.env, err });
   });
   try {
     await program.parseAsync(argv);
@@ -562,6 +585,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   return code;
 }
+
+const HIDE_FLAG = "--hide <table.column>";
+const HIDE_HELP = "never read or send this column's values, whatever else would show them (repeatable)";
 
 /** --url and --dotenv, which every command that opens the database takes; dotenvNote says where a relative path starts. */
 function withDatabaseOptions(command: Command, dotenvNote = ""): Command {
@@ -589,6 +615,11 @@ function overrides(o: OptionValues): Overrides {
 
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** --hide given before a subcommand's name and after it: both, since hiding more is never the wrong way to fail. */
+function hidden(program: OptionValues, own: OptionValues): string[] {
+  return [...new Set<string>([...(program.hide ?? []), ...(own.hide ?? [])])];
 }
 
 function collect(value: string, previous: string[] = []): string[] {

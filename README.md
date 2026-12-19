@@ -21,10 +21,10 @@ agents, CI, what is sent and what never is, and how it works.**
 > [SECURITY.md](https://github.com/FilipKalcic1/dbtruth/blob/main/SECURITY.md).
 >
 > - **No values by default.** A run sends the schema (names, types, keys,
->   comments, view definitions) and per-column statistics (counts, null
->   rates) to the Anthropic API, with your key. No row and no list of values:
->   `--with-samples` adds those, and even then a column with many distinct
->   values is sent as `"[hidden]"` and never read out of the database.
+>   comments, view definitions) and per-column statistics to the Anthropic
+>   API, with your key; `dbtruth mcp` sends them to your agent. No row and no
+>   value: `--with-samples` adds those, but a column with many distinct values,
+>   or one you `--hide`, stays `"[hidden]"`, never read out of the database.
 > - **See it first.** `npx dbtruth --dry-run` writes the request a run would
 >   send to `context/dry-run-payload.json`, and sends nothing. It needs no key.
 > - **No key, no model.** Without `ANTHROPIC_API_KEY` a run sends nothing but

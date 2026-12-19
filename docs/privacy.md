@@ -62,6 +62,18 @@ which value of a type column selects which table, so it proposes less, and
 verify measures what it proposes as before. `--no-samples`, which asked for
 today's default before 0.5.0, is still accepted and changes nothing.
 
+Hiding one column: `--hide table.column` (or `schema.table.column` outside
+`public`, repeatable) keeps that column's values in the database whatever
+else would show them, `--with-samples`, `--reveal` or a declared key alike:
+no value list, no cell of a sample row (`"[hidden]"`), no year range, no
+date it ages a table by, and no condition counted on it. Its name, type,
+null rate and distinct count are still sent, as for any column. Use it for a
+column with few values that are still nobody's business, such as a
+diagnosis or a customer's status. The run says which columns it hid on the
+line before the first request, warns of a name that matches no column, and
+records them in `context/snapshot.json`, so that `check` hides them again;
+`check` and `mcp` take `--hide` too.
+
 **Without a key nothing is sent.** With no `ANTHROPIC_API_KEY`, a run makes
 no request to the API at all. It reads the database as any run does,
 measures the joins the schema's foreign keys declare, and writes
@@ -101,9 +113,10 @@ hidden, and the `--reveal` columns. No telemetry, no other network.
 
 **Agents (MCP).** `dbtruth mcp` connects to the database and to nothing else,
 and calls no model: it answers the agent that started it, and the agent passes
-the answers to its own model. An answer holds names, types, counts, rates, the
-values of categorical columns and queries, never a hidden value or a sample
-row, and a name the agent sends is only looked up in the catalog, never run as
+the answers to its own model. An answer holds names, types, counts, rates and
+queries, never a hidden value or a sample row; the values of categorical
+columns only when the server was started with `--with-samples`, as for a full
+run, and never those of a column `--hide` names, and a name the agent sends is only looked up in the catalog, never run as
 SQL. `context` returns the files in `context/` as they are, so what a
 `--reveal` run wrote there goes too. A condition on a categorical column
 counts the rows that hold one of its values, and a value that one row alone

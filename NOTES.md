@@ -3832,6 +3832,57 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** No benchmark against them: none was run, so
     none is claimed.
 
+## Unreleased
+
+- **T11.5: `describe_table` sends no values by default, and `--hide
+  table.column`.**
+  - **What.** `dbtruth mcp`'s `describe_table` extracted with `samples:
+    true` on every call, so it listed the values of categorical columns
+    whatever the person who added the server chose; a full run sends none
+    without `--with-samples`. It now extracts as a full run does by default,
+    names, types, counts and rates, and lists value lists only when the
+    server was started with `dbtruth mcp --with-samples`. The tool's
+    description says which. Sample rows are still never read through it.
+    `--hide table.column` (or `schema.table.column`), repeatable, on the
+    full run, `check` and `mcp`: the column is never visible, whatever
+    categorical counts, `--reveal` or a declared non-text key would say. So
+    no value list, no sample cell, no year range (not even computed), no
+    condition counted on it (verify's existing rule, since it is not
+    visible), and no dead-table age from it, since its newest value is a
+    value (R3). `Column` carries `hidden: true` so the model and
+    `describe_table` see that it was hidden on purpose. The run names the
+    hidden columns in its disclosure line, warns on stderr of a name that
+    matches nothing, and writes the list, as given and sorted, into
+    `snapshot.json` as `hidden`; `check` hides those and its own `--hide`.
+  - **Why.** Asked for in the project thread: an agent through MCP saw more
+    than a person running the CLI. And the categorical rule is a rule about
+    counts, so a column with few values can still be sensitive (a
+    diagnosis, a customer's status); `--reveal` could only add columns.
+  - **The opt-in is the server's flag, not a tool argument.** An argument
+    would let the agent decide what it is shown. Only `--with-samples`
+    after `mcp` counts; one before it is the full run's. `--hide` given
+    before and after a subcommand's name is taken from both, since hiding
+    more is never the wrong way to fail.
+  - **Snapshot.** `hidden` is optional: a snapshot without it hid nothing,
+    and older readers drop the key, so `SNAPSHOT_FORMAT` stays 1. Written
+    only when something was hidden, so a run without `--hide` writes the
+    same file it did. A pull request can delete it, which is why `check`
+    and the CI that runs it take `--hide` as well.
+  - **Tests changed with this behavior.** `test/mcp.test.ts`: "describe_table
+    gives a full run's key, size and allowed values" now starts its server
+    with `--with-samples`, and allows the `hidden` key in a column. The
+    session helper and `fullRun` take what the server shows and what a run
+    hides. No assertion was loosened.
+  - **Deliberately not done.** No `--reveal` for `mcp`: nobody asked, and it
+    would widen what an agent sees. No `DBTRUTH_HIDE` variable in `.env`:
+    the flag in the server's command and in CI is where a person sees it.
+    Null rate, distinct count and longest length of a hidden column are
+    still sent: they are counts, as for every hidden column. A join on a
+    hidden column is still measured; its numbers are counts.
+  - **Checks changed with this task.** T11.4's `changelog` check held 0.5.2's
+    section first; it now allows one "Unreleased" section before it, as
+    T10.8's did for 0.5.1.
+
 ## 0.5.2 (2026-12-19)
 
 - **T11.4: release 0.5.2 prepared.** The release workflow was run three

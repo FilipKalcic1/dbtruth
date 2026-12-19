@@ -37,7 +37,7 @@ export function schemaOf(catalog: CatalogRelation[]): Snapshot["schema"] {
  * The snapshot of a run. The catalog, not the extract, gives the schema: a relation skipped over budget or dropped to
  * fit the model has no columns in the extract, and is listed all the same, marked as not examined.
  */
-export function toSnapshot(verified: Verified, catalog: CatalogRelation[], cfg: Config, meta: { toolVersion: string; serverVersionNum: number }): Snapshot {
+export function toSnapshot(verified: Verified, catalog: CatalogRelation[], cfg: Config, meta: { toolVersion: string; serverVersionNum: number }, hide: string[] = []): Snapshot {
   const examined = new Set(verified.tables.map((t) => t.name));
   const { fingerprint, relations } = schemaOf(catalog);
   return {
@@ -48,6 +48,8 @@ export function toSnapshot(verified: Verified, catalog: CatalogRelation[], cfg: 
     // The schema lists the settings a measurement depends on; parsing keeps just those.
     measuredWith: SnapshotSchema.shape.measuredWith.parse(cfg),
     schema: { fingerprint, relations: relations.map((r) => (examined.has(r.name) ? r : { ...r, examined: false as const })) },
+    // Only when something was hidden, so that a run without --hide writes the file it wrote before.
+    ...(hide.length > 0 ? { hidden: [...new Set(hide)].sort() } : {}),
     claims: verified.claims,
     verdicts: verified.verdicts,
   };

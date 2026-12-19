@@ -38,6 +38,12 @@ sample rows per relation that show only those columns, declared key columns
 that are not text, and a column named by `--reveal table.column`; every other
 cell is `"[hidden]"`. A hidden value is never read out of the database.
 
+**With `--hide table.column`** a column's values stay in the database whatever
+else would show them: no value list, no sample cell, no year range, no
+condition counted on it. The same flag works for `check` and `mcp`, and the
+snapshot records it so that `check` hides the column again. `dbtruth mcp`
+answers with no values at all unless it was started with `--with-samples`.
+
 **The second request** writes `context/README.md` and `context/ENTITIES.md`
 from the model's answer to the first: what it claimed, each claim's verdict
 with its numbers (counts, rates, and for a table suspected dead the age in
