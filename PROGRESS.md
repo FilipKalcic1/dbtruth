@@ -7415,3 +7415,18 @@ of each lost point, in the format of section 4.7 of the plan.
   two PgBouncer tests skip without the binary, as on main; T6.2, T8.2,
   T8.3, T9.7 and T9.8 have no checks.
 - Commit: T11.3: A join's orphans: the source sampled row by row, the target read whole (score 100)
+
+## T11.4 Release 0.5.2 prepared
+### Iteration 1: 100/100
+- Three release runs (50545163725 and 50545271127 for 0.5.2, 50545558922
+  for 0.5.3) failed at their first step: `package.json` on main said
+  0.5.1, which npm has had since 19:48 UTC. Not a code fault: the version
+  was never raised after T11.3 merged.
+- `npm version 0.5.2 --no-git-tag-version`; the CHANGELOG's and NOTES'
+  "Unreleased" sections become 0.5.2; T10.8's version and changelog checks
+  and T11.3's changelog check follow (named in NOTES).
+- Sabotage: the 0.5.2 section cut from CHANGELOG.md in memory: T11.4's and
+  T11.3's changelog checks fail, T10.8's passes; 3 ms for the three.
+- `npm run acceptance` as ubuntu, with pgbouncer: every task that has
+  checks at 100/100.
+- Commit: T11.4: Release 0.5.2 prepared (score 100)

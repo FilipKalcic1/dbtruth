@@ -3,7 +3,7 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.5.2 (2026-12-19)
 
 - A join's rows are now sampled one by one (`TABLESAMPLE BERNOULLI`), not a
   page at a time. Orphans that sit together on disk, such as one bad
