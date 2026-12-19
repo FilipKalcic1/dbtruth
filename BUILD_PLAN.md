@@ -375,6 +375,7 @@ Overview:
 | T11.1 | No API key: the user's coding agent as the model (`--claims`) | P0 |
 | T11.2 | The README says how dbtruth differs from Schemap and semlayer | P1 |
 | T11.3 | A join's orphans: the source sampled row by row, the target read whole | P0 |
+| T11.4 | Release 0.5.2 prepared | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2525,6 +2526,18 @@ shape in `test/verify.test.ts`; the old snapshot in
 - A3 A snapshot without the method is measured again on whole pages.
 
 **Docs.** `docs/how-it-works.md`, NOTES, CHANGELOG.
+
+#### T11.4 Release 0.5.2 prepared (P0)
+
+**Why.** 0.5.1 is on npm; T11.3 ships in 0.5.2. The release workflow
+publishes only the version `package.json` names, and refused 0.5.2 and
+0.5.3 while main said 0.5.1.
+
+**Build.** Version 0.5.2; the "Unreleased" sections of CHANGELOG and NOTES
+become 0.5.2. The version checks of earlier releases take any 0.5.x.
+Publishing, tags and the release are the maintainer's.
+
+**Acceptance.** A1 `npm run verify` and the whole acceptance run at 100.
 
 ---
 

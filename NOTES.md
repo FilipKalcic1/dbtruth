@@ -3832,7 +3832,22 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** No benchmark against them: none was run, so
     none is claimed.
 
-## Unreleased (after 0.5.1)
+## 0.5.2 (2026-12-19)
+
+- **T11.4: release 0.5.2 prepared.** The release workflow was run three
+  times for 0.5.2 and 0.5.3 after T11.3 merged, and each run stopped at its
+  first step, "package.json on main is not <version>": main was still
+  0.5.1, which npm had from 19:48 UTC. The workflow publishes only the
+  version `package.json` names, so a release needs the version raised
+  first. Version 0.5.2 in `package.json` and the lock, no tag; the
+  CHANGELOG's and NOTES' "Unreleased" sections become 0.5.2.
+  - **Checks changed with this release.** T10.8's `version` check pinned
+    0.5.1; it now takes any 0.5.x, as T10.6's does. T10.8's `changelog`
+    check allowed only an "Unreleased" section above 0.5.1; it now allows
+    any sections. T11.3's `changelog` check looked under "Unreleased", and
+    now looks under 0.5.2.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.5.2 once this is merged.
 
 - **T11.3: a join's orphans, the source sampled row by row, the target read
   whole.**
