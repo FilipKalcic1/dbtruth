@@ -752,6 +752,15 @@ can match every row while the key itself is broken. A row with a null in any
 of its key columns is not an orphan, which is what the server itself does
 (`MATCH SIMPLE`); those rows are counted apart, as a null single column is.
 
+A partitioned table is sampled leaf by leaf, not through its parent. Naming the
+parent pushes one percentage, derived from the whole tree, down to every
+partition, and `TABLESAMPLE SYSTEM` picks whole pages: over a partition of a
+few pages that returns all of its rows or none of them, never a share, so an
+anomaly that lives only in a small partition is lost on a page lottery that a
+rerun reproduces exactly. A partition of at most `sampleWholeLeafMaxPages`
+pages is therefore read whole, which costs a few pages, and the larger ones
+are sampled as before.
+
 Views and materialized views are included, with their SQL, so the model knows
 what they read. A partitioned table stands for its partitions: one entry, with
 the number of partitions and how many declare foreign keys of their own. A

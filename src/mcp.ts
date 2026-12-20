@@ -19,7 +19,7 @@ import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { remeasure, reportLines } from "./check.js";
 import type { Config } from "./config.js";
-import { extract, integerKeys, readCatalog, type Catalog } from "./extract.js";
+import { leafIndex, extract, integerKeys, readCatalog, type Catalog } from "./extract.js";
 import { errorMessage, type Connection, type Db } from "./safety.js";
 import { columnsOf, declares, findTable, relationshipId, type Relationship, type Table } from "./schemas.js";
 import { readSnapshot } from "./snapshot.js";
@@ -225,7 +225,7 @@ async function measureJoin(db: Db, cfg: Config, asked: Join): Promise<Reply> {
   // verify would call a relation the budget skipped unknown.
   if (extracted.skipped.length > 0) return refuse(notExamined(extracted.skipped[0]!));
   const claims = { entities: [], tables: [], relationships: [claim], suspicions: [], questions: [] };
-  const [measured] = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog));
+  const [measured] = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog), leafIndex(catalog));
   const verdict = decide(measured!, cfg);
   return reply(joinLine(claim, verdict), JSON.stringify({ claim: relationshipId(claim), ...verdict }, null, 2));
 }

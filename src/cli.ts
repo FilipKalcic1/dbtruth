@@ -13,7 +13,7 @@ import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } f
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
 import { contextualize } from "./contextualize.js";
 import { doctor } from "./doctor.js";
-import { extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
+import { leafIndex, extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
 import { createModel, DEFAULT_MODEL, type Model, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
@@ -112,7 +112,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const claims = await contextualize(ai, extracted, { effort });
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
-    const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog));
+    const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog), leafIndex(catalog));
     const verified = assemble(extracted, claims, measurements, cfg);
     const t2 = performance.now();
     opts.err(`verify: ${measurements.length} measurements, ${seconds(t2 - t1)}`);

@@ -11,7 +11,7 @@
 // itself.
 
 import type { Config } from "./config.js";
-import { extract, integerKeys, readCatalog } from "./extract.js";
+import { leafIndex, extract, integerKeys, readCatalog } from "./extract.js";
 import type { Db } from "./safety.js";
 import { columnsOf, CHECK_CLASSES, CHECK_REPORT_FORMAT, findTable, relationshipId, SnapshotSchema, suspicionId, type CheckClass, type CheckReport, type Claims, type ClaimCheck, type Snapshot, type Verdict } from "./schemas.js";
 import { schemaOf, settingsOf } from "./snapshot.js";
@@ -67,7 +67,7 @@ export async function remeasure(db: Db, cfg: Config, snapshot: Snapshot): Promis
     measuring.categoricalMaxValueLength > cfg.categoricalMaxValueLength ||
     measuring.categoricalMinRowsPerValue < cfg.categoricalMinRowsPerValue;
   const tables = wider ? extracted.tables.map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, visible: false })) })) : extracted.tables;
-  const measured = verdicts(await verify(db, measuring, { ...extracted, tables }, snapshot.claims, () => integerKeys(db, measuring, catalog)), measuring);
+  const measured = verdicts(await verify(db, measuring, { ...extracted, tables }, snapshot.claims, () => integerKeys(db, measuring, catalog), leafIndex(catalog)), measuring);
   return diff(snapshot, { database: db.database, schema: schemaOf(catalog), verdicts: measured }, cfg);
 }
 

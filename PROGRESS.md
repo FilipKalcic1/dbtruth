@@ -6731,3 +6731,62 @@ of each lost point, in the format of section 4.7 of the plan.
   every task 100 except T6.2, T8.3 and T6.3, which have none because they are
   not built.
 - Commit: T8.2: Composite foreign keys measured whole (score 100)
+
+## T8.8 Small partitions sampled, not gambled on
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, 5.2 on fixtures, and
+  T8.8 as written; `src/safety.ts` (`sampleSource`, `querySampled`),
+  `src/extract.ts` (`listRelations`, `estimateRows`, `profile`, `statistics`),
+  `src/verify.ts` (every `querySampled` call), `src/check.ts`, `src/mcp.ts`,
+  `src/cli.ts`, and `test/sampling.test.ts` for what partition sampling
+  already promised.
+- Where it came from: a reader of the Reddit thread, who described the
+  mechanism exactly. Reproduced before any code changed, over the ten seeds 1
+  to 10 on a tree built for it: two distinct values at seeds 1, 5 and 9, one
+  value at the other seven. The default seed is one of the three that catch
+  it, so the suite was green over a defect that loses a finding on 7 of 10
+  seeds and reproduces its loss on every rerun.
+- Checked before building, so the fix would stay contained: a plain relation
+  is not affected. Sampling begins above `sampleRows`, and a relation that big
+  has pages in proportion, so at 50,000 rows of 200,000 a 1,274-page table
+  samples some 318 pages. It is the parent's percentage over a leaf's few
+  pages that is unsafe. A test pins the plain statement byte for byte.
+- Measured both remedies the reader offered, on the fixture: `BERNOULLI`
+  returned 9 to 17 rows from the small leaf at every one of eight seeds and
+  never zero, against `SYSTEM`'s 50 or 0; cost 7.0 ms for `SYSTEM`, 9.6 ms for
+  `BERNOULLI`, 44.6 ms for a full scan. `BERNOULLI` reads every page, so its
+  cost against `SYSTEM` grows as 1/p. Reading only the small leaves whole buys
+  the same correctness for a few pages, which is the shape built.
+- The fixture first: `test/fixtures/skew.sql`, registered at `80-skew.sql`,
+  verified against its own header before a line of src changed: parent
+  `reltuples` -1, big leaf 200,000 rows over 1,274 pages, small leaf 50 rows
+  over 1 page, 2 distinct statuses in the tree.
+- Tests first, eight of them, red for the reason the task describes: the two
+  config numbers and the leaf parameter did not exist, so the unit tests did
+  not compile, and once they did, A1 failed at seed 2 with `SHIPPED` missing
+  from the value list.
+- Implemented in four steps, each driven by the compiler: the catalog's leaves
+  gained a schema and a name under a fixed order; `sampleSource` grew the
+  per-leaf form; `profile` and `statistics` carry the leaves; and `verify` is
+  given a `leafIndex` resolver so a join, a duplicate and an
+  `inconsistent_values` measurement sample a tree the way its statistics were
+  taken. `estimateRows` was deliberately left taking bare sizes: it sums, it
+  never names.
+- Two mistakes of my own, both found by running rather than reasoning. A test
+  asserted that the big leaf being sampled would show fewer than 364 distinct
+  days; at 25% over 549 rows a day every day appears, so the assertion was
+  meaningless and was replaced by one over the statement the real catalog
+  produces. And A5 as written in the plan said no leaf reaches the snapshot,
+  which is wrong: the statement a verdict carries names the leaves it sampled,
+  as R7 requires. The A-item was corrected to what it meant — no leaf is
+  described as a relation — and the test now asserts both halves.
+- One pre-existing looseness surfaced: a test helper builds catalog relations
+  from an untyped literal, so a fixture with nameless leaves compiled and then
+  crashed in `qualified`. The fixture was named; the helper's typing is left
+  as it was, since narrowing it is not this task's.
+- Sabotage, five, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 392 tests, 390 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.8`: 100/100 over
+  15 checks.
+- Commit: T8.8: Small partitions sampled, not gambled on (score 100)

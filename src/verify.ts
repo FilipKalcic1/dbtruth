@@ -16,8 +16,11 @@
 // costs a claim its own measurement.
 
 import type { Config } from "./config.js";
-import { DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult } from "./safety.js";
+import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult } from "./safety.js";
 import { columnsOf, declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type Relationship, type Suspicion, type Table } from "./schemas.js";
+
+/** The leaves of a partitioned relation, so a measurement samples a tree the way its statistics were taken (T8.8). */
+export type LeafLookup = (t: { name: string }) => Leaf[] | undefined;
 
 const SECONDS_PER_DAY = 86_400;
 
@@ -26,14 +29,14 @@ function plural(n: number): string {
   return `${n} column${n === 1 ? "" : "s"}`;
 }
 
-export async function verify(db: Db, cfg: Config, extract: Extract, claims: Claims, keys: () => Promise<IntegerKey[]>): Promise<Measurement[]> {
+export async function verify(db: Db, cfg: Config, extract: Extract, claims: Claims, keys: () => Promise<IntegerKey[]>, leaves: LeafLookup): Promise<Measurement[]> {
   const out: Measurement[] = [];
   const byConfidence = [...claims.relationships].sort((a, b) => b.confidence - a.confidence);
-  for (const r of byConfidence) out.push(await measureRelationship(db, cfg, extract, relationshipId(r), r));
+  for (const r of byConfidence) out.push(await measureRelationship(db, cfg, extract, relationshipId(r), r, leaves));
   // A suspicion is measured over the first table it names. One that names more says which beside its numbers, so that no
   // reader has to tell it from the order of the names.
   for (const s of claims.suspicions) {
-    const m = await measureSuspicion(db, cfg, extract, suspicionId(s), s);
+    const m = await measureSuspicion(db, cfg, extract, suspicionId(s), s, leaves);
     out.push(s.tables.length > 1 && Object.keys(m.numbers).length > 0 ? { ...m, over: s.tables[0]! } : m);
   }
   // The joins come first, in the order measured, so out[i] is the measurement of byConfidence[i].
@@ -41,14 +44,14 @@ export async function verify(db: Db, cfg: Config, extract: Extract, claims: Clai
   for (const [i, r] of byConfidence.entries()) {
     if (!worthWeighing(cfg, extract, r, out[i]!)) continue;
     dense ??= await denseKeys(db, cfg, await keys());
-    out[i] = await weigh(db, cfg, extract, r, out[i]!, dense);
+    out[i] = await weigh(db, cfg, extract, r, out[i]!, dense, leaves);
   }
   return out;
 }
 
 // ---------- relationship: hit rate of from.column in to.column on a sample ----------
 
-async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimId: string, r: Relationship): Promise<Measurement> {
+async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimId: string, r: Relationship, leaves: LeafLookup): Promise<Measurement> {
   const kind = "relationship";
   const from = findTable(extract.tables, r.from.table);
   const to = findTable(extract.tables, r.to.table);
@@ -105,7 +108,7 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
   FROM ${rows(source)} f`
       : `SELECT ${counts}, count(t.${single ? "v" : "v0"}) AS hits
   FROM ${rows(source)} f LEFT JOIN (SELECT DISTINCT ${toColumns.map((c, i) => `${q(c)}${cast} AS ${single ? "v" : `v${i}`}`).join(", ")} FROM ${qualified(to)}) t ON ${toColumns.map((_, i) => `t.${single ? "v" : `v${i}`} = ${cols[i]}${cast}`).join(" AND ")}`;
-  const { query: statement, result } = await runWithTextFallback(db, cfg, from, sql, params);
+  const { query: statement, result } = await runWithTextFallback(db, cfg, from, sql, params, "", leaves(from));
   const query = statement + note;
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
@@ -159,7 +162,7 @@ async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<Integ
  * kept is the join's statement, then this one. With no key to compare, or a statement that did not run, the
  * measurement is as it was: nothing is claimed either way.
  */
-async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: IntegerKey[]): Promise<Measurement> {
+async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: IntegerKey[], leaves: LeafLookup): Promise<Measurement> {
   const from = findTable(extract.tables, r.from.table)!;
   const to = findTable(extract.tables, r.to.table)!;
   // Only a join over one column is weighed (worthWeighing), so the column is that one.
@@ -172,7 +175,7 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
   const sql = (source: string) => `SELECT count(*) AS candidates, count(*) FILTER (WHERE k.lo <= v.lo AND k.hi >= v.hi) AS also_fits
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,
        (${arms.join("\n        UNION ALL ")}) k`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params);
+  const { source, result } = await querySampled(db, from, cfg, sql, params, leaves(from));
   if (!result.ok) return m;
   const row = result.rows[0];
   // The note, which gives $1 for both statements, stays last.
@@ -182,14 +185,14 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
 
 // ---------- suspicions ----------
 
-async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   switch (s.kind) {
     case "dead_table":
       return measureDeadTable(db, cfg, extract, claimId, s);
     case "inconsistent_values":
-      return measureInconsistentValues(db, cfg, extract, claimId, s);
+      return measureInconsistentValues(db, cfg, extract, claimId, s, leaves);
     case "duplicate_entity":
-      return measureDuplicateEntity(db, cfg, extract, claimId, s);
+      return measureDuplicateEntity(db, cfg, extract, claimId, s, leaves);
     case "missing_key":
       return measureMissingKey(extract, claimId, s);
     default:
@@ -257,7 +260,7 @@ async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: 
 }
 
 /** distinct values vs distinct canonical forms; canonical = lower(btrim(value)). */
-async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
@@ -268,7 +271,7 @@ async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, 
 
   const col = `${q(s.column)}::text`;
   const sql = (src: string) => `SELECT count(DISTINCT ${col}) AS distinct_values, count(DISTINCT lower(btrim(${col}))) AS canonical_forms FROM ${src} s`;
-  const { result, source } = await querySampled(db, table, cfg, sql);
+  const { result, source } = await querySampled(db, table, cfg, sql, [], leaves(table));
   const query = sql(source);
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const distinctValues = Number(result.rows[0]?.distinct_values);
@@ -283,7 +286,7 @@ async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, 
  * share of A's distinct sampled tuples on the shared columns that exist in B; of two views or materialized views,
  * whether the catalog gives them the same definition.
  */
-async function measureDuplicateEntity(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureDuplicateEntity(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   const kind = s.kind;
   const a = findTable(extract.tables, s.tables[0]);
   const b = findTable(extract.tables, s.tables[1]);
@@ -310,7 +313,7 @@ async function measureDuplicateEntity(db: Db, cfg: Config, extract: Extract, cla
     `WITH a AS MATERIALIZED (SELECT DISTINCT ${cols("a", cast)} FROM ${source} a)
 SELECT (SELECT count(*) FROM a) AS total,
        (SELECT count(*) FROM (SELECT * FROM a INTERSECT SELECT ${cols("b", cast)} FROM ${qualified(other)} b) i) AS matched`;
-  const { query, result, cast } = await runWithTextFallback(db, cfg, a, intersect(b));
+  const { query, result, cast } = await runWithTextFallback(db, cfg, a, intersect(b), [], "", leaves(a));
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const total = Number(result.rows[0]?.total);
   const matched = Number(result.rows[0]?.matched);
@@ -319,7 +322,7 @@ SELECT (SELECT count(*) FROM a) AS total,
   // The other way too, over b's sampled rows against all of a, from the cast the first way needed: a table that holds a
   // copy of a smaller one is its duplicate from the smaller one's side, whichever the claim named first. One that cannot
   // be measured leaves the first way's numbers and statement as they are.
-  const back = await runWithTextFallback(db, cfg, b, intersect(a), [], cast);
+  const back = await runWithTextFallback(db, cfg, b, intersect(a), [], cast, leaves(b));
   if (!back.result.ok) return { claimId, kind, query, numbers: { ...numbers, overlap: matched / total } };
   const totalReverse = Number(back.result.rows[0]?.total);
   const matchedReverse = Number(back.result.rows[0]?.matched);
@@ -348,12 +351,13 @@ async function runWithTextFallback(
   sql: (source: string, cast: string) => string,
   params: unknown[] = [],
   startCast = "",
+  leaves: Leaf[] | undefined = undefined,
 ): Promise<{ query: string; result: QueryResult; cast: string }> {
   let cast = startCast;
-  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params);
+  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, leaves);
   if (cast === "" && !result.ok && result.reason === "error" && result.sqlState !== undefined && DATATYPE_MISMATCH_STATES.includes(result.sqlState)) {
     cast = "::text";
-    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params));
+    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, leaves));
   }
   return { query: sql(source, cast), result, cast };
 }

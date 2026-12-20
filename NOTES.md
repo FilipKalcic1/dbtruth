@@ -3317,6 +3317,47 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     reason weighing is. Nothing orders the columns for the model: a key is
     sent in the catalog's order and claimed in it.
 
+- **T8.8: a small partition is sampled, not gambled on.** A partitioned parent
+  is no longer sampled by naming the parent. Its leaves are sampled one by
+  one: a leaf of at most `sampleWholeLeafMaxPages` pages is read whole, the
+  rest get `TABLESAMPLE SYSTEM` at the percentage the parent's estimate gives,
+  and the whole ones come first in the `UNION ALL` so a `LIMIT` that cuts takes
+  from the sampled share.
+  - **Why.** Reported by a reader of the Reddit thread and reproduced before a
+    line was changed. Naming the parent pushes one percentage over every leaf,
+    and `SYSTEM` picks whole pages, so a one-page leaf returns all 50 of its
+    rows or none of them. On the new `skew` fixture, 200,000 rows reading
+    `shipped` beside a 50-row leaf holding the only `SHIPPED`, the ten seeds 1
+    to 10 saw two distinct values three times and one value seven times: the
+    `inconsistent_values` finding was lost on seven of ten, the same way on
+    every rerun, because the seed is fixed. The default seed was one of the
+    three that caught it, which is why no test ever failed. The rows from the
+    small leaf were 50 or 0 and never between, which is the lottery in data.
+  - **What it costs.** Only a partition tree changes. A plain relation's
+    statement is byte for byte what it was, pinned by a test: sampling begins
+    above `sampleRows`, and a relation that big has pages in proportion, so
+    its percentage over its own pages was never the problem. For a tree, the
+    extra read is the small leaves, which are small by definition: at the
+    default threshold, 32 pages is 256 kB. Measured on the fixture, `SYSTEM`
+    over the parent took 7.0 ms, `BERNOULLI` over it 9.6 ms and a full scan
+    44.6 ms; the fix reads the 1,274-page leaf by `SYSTEM` as before and the
+    one-page leaf whole.
+  - **Why not BERNOULLI.** It was the first suggestion and it does fix the
+    correctness: over the same ten seeds it returned 9 to 17 rows from the
+    small leaf and never zero. But it samples rows, so it reads every page of
+    whatever it is applied to, and its cost against `SYSTEM` grows as 1/p: at
+    25% four times the I/O, at 1% on a five-million-row tree a hundred times.
+    Reading only the small leaves whole buys the same correctness for a few
+    pages, and the large leaves keep the sampling they had.
+  - **Deliberately not done.** A tree of more than `sampleMaxLeafBranches`
+    leaves is still sampled over the parent, and keeps the lottery: a thousand
+    branches cost more to plan than the sample costs to read. A tree that
+    large is a known limit, not a solved case. Nothing about a leaf was added
+    to `Table`: the model is shown the tree as one relation, as since 0.1.1,
+    and the snapshot lists one relation too, so the fingerprint does not move.
+    The statement a verdict carries does name the leaves it sampled, because
+    that is the query a human reruns (R7).
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

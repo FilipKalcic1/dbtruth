@@ -471,7 +471,16 @@ export const DESCRIBED_RELATIONS =
   "c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' " +
   "AND NOT pg_is_other_temp_schema(n.oid) AND n.oid <> pg_my_temp_schema()";
 
-export type SampleConfig = { sampleRows: number; sampleOversample: number; sampleSeed: number };
+export type SampleConfig = {
+  sampleRows: number;
+  sampleOversample: number;
+  sampleSeed: number;
+  sampleWholeLeafMaxPages: number;
+  sampleMaxLeafBranches: number;
+};
+
+/** One leaf of a partition tree: an ordinary table that holds rows, named so it can be sampled on its own. */
+export type Leaf = { schema: string; name: string; pages: number };
 
 /**
  * A bounded source of rows, wrapped in parentheses: a plain LIMIT when the table is no larger than
@@ -479,11 +488,36 @@ export type SampleConfig = { sampleRows: number; sampleOversample: number; sampl
  * to yield about sampleRows rows, repeatable so two statements see the same pages, and cut only
  * when the estimate was low by more than sampleOversample (pages come in file order, so a cut keeps
  * the oldest).
+ *
+ * Given the leaves of a partitioned parent, each is sampled on its own instead of the parent once.
+ * Naming the parent pushes one percentage, derived from the whole tree, down to every leaf, and
+ * SYSTEM picks whole pages: over a leaf of a few pages that returns all of its rows or none of
+ * them, never a share, so an anomaly that lives only there is lost on a page lottery the fixed seed
+ * reproduces. A leaf of at most sampleWholeLeafMaxPages pages is therefore read whole, which is a
+ * few pages and cannot be lost, and the rest are sampled at the same percentage as before. The
+ * whole ones come first, so a LIMIT that cuts takes from the sampled share, which is robust, and
+ * not from them. A tree of more leaves than sampleMaxLeafBranches is sampled over the parent as
+ * before: the statement would cost more to plan than the sample costs to read.
  */
-export function sampleSource(t: { schema: string; name: string; rowEstimate: number }, cfg: SampleConfig, random = true): string {
+export function sampleSource(
+  t: { schema: string; name: string; rowEstimate: number },
+  cfg: SampleConfig,
+  random = true,
+  leaves?: Leaf[],
+): string {
   if (!random || t.rowEstimate <= cfg.sampleRows) return `(SELECT * FROM ${qualified(t)} LIMIT ${cfg.sampleRows})`;
   const percent = Number(((cfg.sampleRows / t.rowEstimate) * 100).toPrecision(4));
-  return `(SELECT * FROM ${qualified(t)} TABLESAMPLE SYSTEM (${percent}) REPEATABLE (${cfg.sampleSeed}) LIMIT ${cfg.sampleRows * cfg.sampleOversample})`;
+  const sampled = (of: { schema: string; name: string }) =>
+    `SELECT * FROM ${qualified(of)} TABLESAMPLE SYSTEM (${percent}) REPEATABLE (${cfg.sampleSeed})`;
+  const limit = `LIMIT ${cfg.sampleRows * cfg.sampleOversample}`;
+  if (!leaves || leaves.length === 0 || leaves.length > cfg.sampleMaxLeafBranches) {
+    return `(${sampled(t)} ${limit})`;
+  }
+  // Whole first, then sampled; within each group the catalog's order is kept, so the statement is the same on a rerun.
+  const whole = leaves.filter((l) => l.pages <= cfg.sampleWholeLeafMaxPages);
+  const big = leaves.filter((l) => l.pages > cfg.sampleWholeLeafMaxPages);
+  const branches = [...whole.map((l) => `SELECT * FROM ${qualified(l)}`), ...big.map(sampled)];
+  return `(SELECT * FROM (${branches.join("\n       UNION ALL ")}) s ${limit})`;
 }
 
 /**
@@ -497,8 +531,9 @@ export async function querySampled(
   cfg: SampleConfig,
   build: (source: string) => string,
   params: unknown[] = [],
+  leaves?: Leaf[],
 ): Promise<{ source: string; result: QueryResult }> {
-  const sampled = sampleSource(t, cfg);
+  const sampled = sampleSource(t, cfg, true, leaves);
   const plain = sampleSource(t, cfg, false);
   let source = sampled;
   let result = await db.query(build(source), params);

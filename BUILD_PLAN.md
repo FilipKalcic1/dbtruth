@@ -357,6 +357,7 @@ Overview:
 | T8.5 | The fit to the model's input: sized once, least joined dropped first | P1 |
 | T8.6 | Distinct values counted without the database's collation | P1 |
 | T8.7 | `--dry-run`: the request, printed instead of sent | P1 |
+| T8.8 | Small partitions sampled, not gambled on | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1770,6 +1771,98 @@ to the full run; drop the stderr/stdout split.
 
 **Docs.** README: the flag in "What it sends, and what it never does", and in
 the commands list; NOTES entry; CHANGELOG; `--help`; Appendix E.
+
+---
+
+#### T8.8 Small partitions sampled, not gambled on (P0)
+
+**Why.** One sampled percentage is derived from a partitioned parent's total
+estimate and then applied to every leaf of the tree, because the statement
+names the parent and Postgres pushes `TABLESAMPLE` down. `SYSTEM` picks whole
+pages, so a leaf of a few pages is in or out on a page lottery: at 25% a
+one-page leaf contributes all of its rows or none of them, never a share.
+Reported from a reader of the Reddit thread and reproduced: a tree of 200,000
+rows whose `status` reads `shipped`, beside a 50-row leaf that is the only
+place `SHIPPED` lives, over the ten sample seeds 1 to 10.
+
+```
+seed  1 2 3 4 5 6 7 8 9 10
+seen  2 1 1 1 2 1 1 1 2 1     distinct values of status
+```
+
+Seven of ten seeds see one value and the column is reported clean, so the
+`inconsistent_values` finding the tool exists for is lost. The default seed is
+one of the three that catch it, which is why no test ever failed. The rows
+from the small leaf are 50 or 0 and never between, which is the page lottery
+stated in data.
+
+This is the worst class of defect for this tool: not a crash, not an
+unverifiable claim, but a confident wrong answer that a rerun reproduces
+exactly, because the seed is fixed.
+
+A plain relation is not affected and its statement does not change. Sampling
+only begins above `sampleRows`, and a relation that big has pages in
+proportion: at 50,000 rows of sample over 200,000 rows, a 1,274-page table
+samples some 318 pages. It is the parent's percentage over a leaf's few pages
+that is unsafe, not the percentage itself.
+
+**Build.**
+- The catalog's per-leaf sizes gain the leaf's schema and name, so a leaf can
+  be named in SQL. They stay in the catalog layer: nothing about a leaf is
+  added to `Table`, so the model's input and the snapshot do not change, and
+  neither does the schema fingerprint.
+- For a partitioned parent being sampled, the source is a `UNION ALL` over its
+  leaves instead of one statement over the parent: a leaf of more than
+  `sampleWholeLeafMaxPages` pages gets `TABLESAMPLE SYSTEM` at the same
+  percentage, as today; a leaf at or under it is read whole, which is a few
+  pages and has no lottery to lose.
+- The leaves read whole come first in the `UNION ALL`. The source keeps the
+  `LIMIT` it has, and at the oversample it does not normally cut; where it
+  does, it must cut the sampled share of the big leaves, which is robust, and
+  not the small leaves, which are the point.
+- A tree of more than `sampleMaxLeafBranches` leaves is sampled over the
+  parent as before, rather than sending a statement of a thousand branches.
+  Named as a known limit.
+- `verify` is given the catalog, as `extract` already is, so a join measured
+  over a partitioned parent samples it the same way its statistics were.
+- R5: both numbers in `config.ts` with a comment, a range, a `DBTRUTH_*`
+  variable and a flag. R8: a leaf is named in SQL only from the catalog,
+  through `qualified()`.
+
+**Edge cases.**
+- A tree whose every leaf is small: the parent's estimate is then at or under
+  `sampleRows` and the plain `LIMIT` form is used, as before, with no
+  sampling at all.
+- A tree with a foreign table in it has no leaves in the catalog (it already
+  carries none) and is sampled over the parent as before.
+- A leaf with no estimate and no pages counts as small and is read whole.
+- Sub-partitioning: the leaves are the ordinary tables at any depth, which is
+  what the catalog already collects.
+- `REPEATABLE` stays on every sampled branch, so a rerun still reproduces.
+- The fallback to the plain form when a sampled source is rejected stays.
+
+**Tests.** A new `skew` fixture: a tree of 200,000 rows beside a 50-row leaf
+holding the only `SHIPPED`. The anomaly is seen at every one of the seeds 1 to
+10, where seven of them missed it before. Unit tests over synthetic leaf lists
+pin the chosen SQL: which leaves are read whole, that they come first, that
+the cap falls back to the parent, and that a plain relation's statement is
+unchanged byte for byte. Sabotage: the whole-read branch dropped; the page
+threshold inverted; the small leaves put last; the cap applied always.
+
+**Acceptance.**
+- A1 On the `skew` fixture the anomaly in the small leaf is seen at every seed
+  from 1 to 10, and `status` reports two distinct values.
+- A2 A plain relation's sampled statement is byte for byte what it was.
+- A3 A leaf at or under the page threshold is read whole and comes before the
+  sampled leaves; one above it is sampled at the parent's percentage.
+- A4 A tree over the branch cap falls back to one statement over the parent.
+- A5 No leaf is described as a relation: not in `Table`, not in the model's
+  input, and not among the snapshot's relations, and the schema fingerprint
+  does not move. The statement a verdict carries does name the leaves it
+  sampled, because that is the query a human reruns (R7).
+
+**Docs.** README "How it works": how a partitioned table is sampled. NOTES
+entry; CHANGELOG; `--help` through the two new tunables.
 
 ---
 

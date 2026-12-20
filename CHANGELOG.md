@@ -5,6 +5,14 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 
 ## 0.4.5 (not released yet)
 
+- A partition small enough to fit in a few pages is read whole instead of
+  sampled, and a partitioned table is sampled leaf by leaf rather than through
+  its parent. One percentage derived from the whole tree used to be pushed
+  down to every partition, and because `TABLESAMPLE SYSTEM` picks whole pages,
+  a one-page partition returned all of its rows or none: on a tree of 200,000
+  rows beside a 50-row partition holding the only odd value, seven of the ten
+  sample seeds missed it and the column was reported clean, the same way on
+  every rerun. A plain table's statement is unchanged.
 - A foreign key over more than one column is measured whole, and a broken one
   no longer passes `check`. Up to 0.4.5 such a key was split into one
   relationship per column, each of which can match every row while the key

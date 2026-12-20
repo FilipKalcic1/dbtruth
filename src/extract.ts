@@ -27,7 +27,7 @@
 // claims keeps the rest.
 
 import type { Config } from "./config.js";
-import { bareName, DESCRIBED_RELATIONS, isIntegerType, q, qualified, querySampled, sampleSource, typeFamily, type Db, type QueryResult, type Row } from "./safety.js";
+import { type Leaf, bareName, DESCRIBED_RELATIONS, isIntegerType, q, qualified, querySampled, sampleSource, typeFamily, type Db, type QueryResult, type Row } from "./safety.js";
 import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Table } from "./schemas.js";
 
 
@@ -44,7 +44,17 @@ export const HIDDEN = "[hidden]";
  * The relations dbtruth describes, each with what the catalog says of its size, which extract turns into a row estimate,
  * and with the columns whose collation is nondeterministic, if it has any: extract's own, in nothing it returns.
  */
-export type Catalog = (CatalogRelation & { size: Size & { leaves?: Size[] }; nondeterministic?: string[] })[];
+export type Catalog = (CatalogRelation & { size: Size & { leaves?: LeafSize[] }; nondeterministic?: string[] })[];
+
+/**
+ * The leaves of each partitioned relation, by the display name a Table carries. A tree is sampled leaf by leaf (T8.8),
+ * and nothing about a leaf belongs on a Table: it would reach the model's input and the snapshot for nothing.
+ */
+export function leafIndex(catalog: Catalog): (t: { name: string }) => Leaf[] | undefined {
+  const byName = new Map<string, Leaf[]>();
+  for (const r of catalog) if (r.size.leaves) byName.set(r.name, r.size.leaves);
+  return (t) => byName.get(t.name);
+}
 
 /** Every relation dbtruth describes, partitions folded into their parent: the three catalog statements, outside the budget. */
 export async function readCatalog(db: Db): Promise<Catalog> {
@@ -90,7 +100,7 @@ export async function extract(db: Db, cfg: Config, catalog: Catalog, opts: Extra
       columns: columns.map((c) => ({ ...c, nullRate: 0, distinct: 0, maxLength: 0, visible: false })),
       samples: [],
     };
-    profiled.set(entry, await profile(db, cfg, opts, base, matchedReveal, new Set(nondeterministic)));
+    profiled.set(entry, await profile(db, cfg, opts, base, matchedReveal, new Set(nondeterministic), size.leaves));
   }
 
   // In catalog order, whatever order they were read in: the model, the files and the snapshot see the one order.
@@ -170,6 +180,9 @@ export function fitToContext(extract: Extract, cfg: Config): { extract: Extract;
 /** A relation's size as the catalog has it: reltuples, and relpages from the same ANALYZE, or with no estimate the pages its file holds now. */
 export type Size = { estimate: number; pages: number };
 
+/** A leaf of a partition tree: its size, and the name T8.8 samples it by. Catalog only: no leaf reaches a Table. */
+export type LeafSize = Size & { schema: string; name: string };
+
 type Relation = Size & {
   oid: number;
   schema: string;
@@ -181,7 +194,7 @@ type Relation = Size & {
   definition?: string;
   populated?: boolean;
   /** A partitioned table's leaf tables, at every level of sub-partitioning: it has no storage of its own. */
-  leaves?: Size[];
+  leaves?: LeafSize[];
 };
 
 async function listRelations(db: Db): Promise<Relation[]> {
@@ -202,11 +215,13 @@ async function listRelations(db: Db): Promise<Relation[]> {
             CASE WHEN c.relkind = 'p' AND NOT EXISTS (
               SELECT FROM pg_partition_tree(c.oid) t JOIN pg_class f ON f.oid = t.relid WHERE f.relkind = 'f'
             ) THEN (
-              SELECT coalesce(json_agg(json_build_object('estimate', l.reltuples::float8, 'pages',
+              SELECT coalesce(json_agg(json_build_object('schema', ln.nspname, 'name', l.relname,
+                       'estimate', l.reltuples::float8, 'pages',
                        CASE WHEN l.reltuples <= 0 THEN pg_relation_size(l.oid) / current_setting('block_size')::int
-                            ELSE l.relpages END)), '[]')
+                            ELSE l.relpages END) ORDER BY ln.nspname, l.relname), '[]')
                 FROM pg_partition_tree(c.oid) t
                 JOIN pg_class l ON l.oid = t.relid
+                JOIN pg_namespace ln ON ln.oid = l.relnamespace
                WHERE l.relkind = 'r'
             ) END AS leaves
        FROM pg_class c
@@ -232,7 +247,7 @@ async function listRelations(db: Db): Promise<Relation[]> {
       // A plain view has no rows of its own; the sample decides.
       estimate: kind === "view" ? -1 : Number(row.estimate),
       pages: Number(row.pages),
-      ...(row.leaves ? { leaves: row.leaves as Size[] } : {}),
+      ...(row.leaves ? { leaves: row.leaves as LeafSize[] } : {}),
     };
   });
 }
@@ -412,7 +427,7 @@ export function isCategorical(s: ColumnStats, cfg: Pick<Config, "categoricalMaxD
   );
 }
 
-async function profile(db: Db, cfg: Config, opts: ExtractOptions, table: Table, matchedReveal: Set<string>, nondeterministic: Set<string>): Promise<Table> {
+async function profile(db: Db, cfg: Config, opts: ExtractOptions, table: Table, matchedReveal: Set<string>, nondeterministic: Set<string>, leaves?: Leaf[]): Promise<Table> {
   const cols = table.columns;
   if (cols.length === 0) return table;
   const shownRegardless = shownWhateverTheValues(table, opts.reveal, matchedReveal);
@@ -421,7 +436,7 @@ async function profile(db: Db, cfg: Config, opts: ExtractOptions, table: Table, 
   // A materialized view that was never refreshed cannot be read at all: schema only, nothing shown.
   if (table.populated === false) return { ...keysOnly(), rowEstimate: 0, unmeasured: "a materialized view that has never been refreshed cannot be read" };
 
-  const { source, stats } = await statistics(db, cfg, table, nondeterministic);
+  const { source, stats } = await statistics(db, cfg, table, nondeterministic, leaves);
   // Statistics unavailable: keep the schema, show only declared keys, sample nothing, and say why. The estimate stands,
   // except a 0 that nothing confirmed, which becomes unknown and so has no source.
   if (!stats.ok) {
@@ -476,7 +491,7 @@ function shownWhateverTheValues(table: Table, reveal: Set<string>, matchedReveal
  * deterministic collation calls two values equal only when their bytes are. A column whose own collation is
  * nondeterministic keeps it, since there the collation decides what is one value, and its value list is drawn so too.
  */
-async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: Set<string>): Promise<{ source: string; stats: QueryResult }> {
+async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: Set<string>, leaves?: Leaf[]): Promise<{ source: string; stats: QueryResult }> {
   const aggregates = table.columns
     .map((c, i) => {
       const byBytes = nondeterministic.has(c.name) ? "" : ' COLLATE "C"';
@@ -486,7 +501,7 @@ async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: S
     })
     .join(", ");
   const statsQuery = (source: string) => `SELECT count(*) AS n, ${aggregates} FROM ${source} s`;
-  let { source, result: stats } = await querySampled(db, table, cfg, statsQuery);
+  let { source, result: stats } = await querySampled(db, table, cfg, statsQuery, [], leaves);
   if (stats.ok && Number(stats.rows[0]?.n) === 0 && source !== sampleSource(table, cfg, false)) {
     source = sampleSource(table, cfg, false);
     stats = await db.query(statsQuery(source));
