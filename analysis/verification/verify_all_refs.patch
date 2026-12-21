@@ -1,0 +1,77 @@
+--- a/verification/verify_all_refs.sh
++++ b/verification/verify_all_refs.sh
+@@ -82,10 +82,17 @@
+ echo ""
+ echo "[3/5] Verifying references against actual code..."
+ 
+-while IFS=':' read -r prefix file line rest; do
+-    # Skip malformed entries
+-    if [ -z "$file" ] || [ -z "$line" ]; then
+-        echo -e "${RED}❌ MALFORMED: $prefix:$file:$line${NC}"
++while IFS=':' read -r file line rest; do
++    # FIX 1: the sed above already removed "[VERIFY: ", so the first field is the file, not a prefix.
++    # The documents show the tag format once, as the literal example "path:line": not a reference.
++    if [ "$file" = "path" ] && [ "$line" = "line" ]; then
++        continue
++    fi
++    # FIX 2: a tag may cite a range a-b; check both ends.
++    first=${line%%-*}
++    last=${line##*-}
++    if [ -z "$file" ] || ! [[ "$first" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ ]]; then
++        echo -e "${RED}❌ MALFORMED: $file:$line${NC}"
+         ERRORS=$((ERRORS + 1))
+         continue
+     fi
+@@ -97,20 +104,17 @@
+         continue
+     fi
+ 
+-    # Check if line number is valid
+-    TOTAL_LINES=$(wc -l < "$file")
+-    if [ "$line" -lt 1 ] || [ "$line" -gt "$TOTAL_LINES" ]; then
+-        echo -e "${RED}❌ LINE $line OUT OF RANGE in $file (file has $TOTAL_LINES lines)${NC}"
++    # FIX 3: wc -l misses a last line with no newline after it.
++    TOTAL_LINES=$(awk 'END { print NR }' "$file")
++    if [ "$first" -lt 1 ] || [ "$first" -gt "$last" ] || [ "$last" -gt "$TOTAL_LINES" ]; then
++        echo -e "${RED}❌ LINES $line OUT OF RANGE in $file (file has $TOTAL_LINES lines)${NC}"
+         ERRORS=$((ERRORS + 1))
+         continue
+     fi
+ 
+-    # Extract code at referenced line
+-    CODE_AT_LINE=$(sed -n "${line}p" "$file")
+-
+-    # Check if line is empty (might be in a gap)
+-    if [ -z "$CODE_AT_LINE" ]; then
+-        echo -e "${YELLOW}⚠ WARNING: Line $line in $file is empty${NC}"
++    # Check if the cited lines are all blank (might be in a gap)
++    if [ -z "$(sed -n "${first},${last}p" "$file" | tr -d '[:space:]')" ]; then
++        echo -e "${YELLOW}⚠ WARNING: Lines $line in $file are blank${NC}"
+         WARNINGS=$((WARNINGS + 1))
+     fi
+ 
+@@ -126,11 +130,21 @@
+ echo "[4/5] Checking for common issues..."
+ 
+ # Check for claims without [VERIFY:] tags
+-# This is a heuristic - looks for paragraphs that don't have VERIFY nearby
+-CLAIMS_WITHOUT_VERIFY=$(grep -P -c '(?<!\[VERIFY: [^\]]*\]\n)(?=^#{2,}|\*\*Claim\*\*|The system|This algorithm)' "$DOCUMENT" || true)
++# FIX 4: the original PCRE pattern has a variable-length lookbehind, which grep -P refuses, so this check never ran.
++# Same intent, as a heuristic that runs: sections (from one heading to the next, code blocks included) that hold
++# prose but no [VERIFY:] tag. Contents, checklists and reading guides are expected to appear here.
++UNTAGGED=$(awk '
++    function flush() { if (head != "" && words > 0 && tags == 0) print head; }
++    /^#{1,6} / { flush(); head = $0; words = 0; tags = 0; next }
++    /\[VERIFY: / { tags++ }
++    NF > 0 { words += NF }
++    END { flush() }
++' "$DOCUMENT")
++CLAIMS_WITHOUT_VERIFY=$(printf '%s' "$UNTAGGED" | grep -c . || true)
+ 
+ if [ "$CLAIMS_WITHOUT_VERIFY" -gt 0 ]; then
+-    echo -e "${YELLOW}⚠ WARNING: Found ~$CLAIMS_WITHOUT_VERIFY potential claims without [VERIFY:] tags${NC}"
++    echo -e "${YELLOW}⚠ WARNING: Found $CLAIMS_WITHOUT_VERIFY sections with no [VERIFY:] tag:${NC}"
++    echo "$UNTAGGED" | sed 's/^/    /'
+     echo "Please review manually to ensure all claims have code evidence"
+     WARNINGS=$((WARNINGS + 1))
+ fi

@@ -1,0 +1,101 @@
+--- a/verification/verify_analysis.sh
++++ b/verification/verify_analysis.sh
+@@ -23,16 +23,17 @@
+ 
+ log_error() {
+     echo -e "${RED}[ERROR]${NC} $1"
+-    ((failed_checks++))
++    # FIX 1 (and every counter below): ((n++)) returns 1 when n is 0, and set -e then ends the script.
++    failed_checks=$((failed_checks + 1))
+ }
+ 
+ log_warning() {
+     echo -e "${YELLOW}[WARNING]${NC} $1"
+-    ((warnings++))
++    warnings=$((warnings + 1))
+ }
+ 
+ log_check() {
+-    ((total_checks++))
++    total_checks=$((total_checks + 1))
+     echo -e "\n${GREEN}➜${NC} Checking: $1"
+ }
+ 
+@@ -44,7 +45,7 @@
+ 
+     if [ -f "$file" ]; then
+         log_info "✓ File exists"
+-        ((passed_checks++))
++        passed_checks=$((passed_checks + 1))
+         return 0
+     else
+         log_error "✗ File not found: $file"
+@@ -64,11 +65,14 @@
+         return 1
+     fi
+ 
+-    local total_lines=$(wc -l < "$file")
++    # FIX 2: wc -l misses a last line with no newline after it.
++    local total_lines=$(awk 'END { print NR }' "$file")
+ 
+-    if [ "$line" -le "$total_lines" ] 2>/dev/null; then
++    # FIX 3: a range a-b is checked at both ends.
++    local first=${line%%-*} last=${line##*-}
++    if [[ "$first" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ ]] && [ "$first" -ge 1 ] && [ "$first" -le "$last" ] && [ "$last" -le "$total_lines" ]; then
+         log_info "✓ Line $line exists (file has $total_lines lines)"
+-        ((passed_checks++))
++        passed_checks=$((passed_checks + 1))
+         return 0
+     else
+         log_error "✗ Line $line out of range (file has $total_lines lines)"
+@@ -91,7 +95,7 @@
+     if grep -q "$func" "$file"; then
+         local matches=$(grep -c "$func" "$file")
+         log_info "✓ Found $matches occurrence(s) of '$func'"
+-        ((passed_checks++))
++        passed_checks=$((passed_checks + 1))
+         return 0
+     else
+         log_error "✗ Function '$func' not found"
+@@ -113,7 +117,7 @@
+ 
+     if grep -q "struct $struct\|class $struct" "$file"; then
+         log_info "✓ Struct/Class '$struct' found"
+-        ((passed_checks++))
++        passed_checks=$((passed_checks + 1))
+         return 0
+     else
+         log_error "✗ Struct/Class '$struct' not found"
+@@ -138,13 +142,13 @@
+ 
+     if echo "$actual" | grep -q "$expected"; then
+         log_info "✓ Code quote matches"
+-        ((passed_checks++))
++        passed_checks=$((passed_checks + 1))
+         return 0
+     else
+         log_warning "Code quote may not match exactly"
+         log_info "Expected: $expected"
+         log_info "Actual: $actual"
+-        ((warnings++))
++        warnings=$((warnings + 1))
+         return 0
+     fi
+ }
+@@ -185,11 +189,14 @@
+         echo "Description: $desc"
+ 
+         # Verify file exists
+-        verify_file_exists "$file"
++        # The documents show the tag format once, as the literal example "path:line": not a reference.
++        if [ "$file" = "path" ] && [ "$line" = "line" ]; then continue; fi
++        # FIX 4: a failed check returns 1, which set -e would also turn into the end of the run.
++        verify_file_exists "$file" || continue
+ 
+         # Verify line exists (if line number provided)
+         if [ "$line" != "$desc" ]; then
+-            verify_line_number "$file" "$line"
++            verify_line_number "$file" "$line" || true
+         fi
+     done <<< "$verify_tags"
+ 
