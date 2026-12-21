@@ -358,6 +358,7 @@ Overview:
 | T8.6 | Distinct values counted without the database's collation | P1 |
 | T8.7 | `--dry-run`: the request, printed instead of sent | P1 |
 | T8.8 | Small partitions sampled, not gambled on | P0 |
+| T8.10 | Fan-out measured on a non-unique key | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -1863,6 +1864,91 @@ threshold inverted; the small leaves put last; the cap applied always.
 
 **Docs.** README "How it works": how a partitioned table is sampled. NOTES
 entry; CHANGELOG; `--help` through the two new tunables.
+
+---
+
+#### T8.10 Fan-out measured on a non-unique key (P0)
+
+**Why.** The join measurement asks whether every non-null value of the
+from-column is a key of the to-table. It answers with `EXISTS`, which says
+"at least one match": it never counts how many. A join to a key that is not
+unique therefore reads 100% hit rate, zero orphans and `confirmed`, while an
+inner join over it multiplies rows and inflates every sum taken through it.
+
+Reproduced on a scratch database: `orders` of 500 rows joined to
+`customer_emails`, where 10 of 100 customers hold a second row.
+
+```
+left rows                        500
+rows with a match                500      hit rate 100%, 0 orphans, confirmed
+OUTPUT rows of the inner join    550
+max rows per key on the right      2
+SUM(total_cents) truth       500,000
+SUM after the join           550,000
+```
+
+Asked for by two readers of the Reddit thread independently, which is some
+evidence it is the first thing a person misses. It is the same class as T8.8
+and T8.3 and the worst of the three: an orphan drops a row, which someone
+eventually notices, and a duplicate key inflates a total, which nobody does.
+
+**Build.**
+- Alongside the hit rate, for a relationship whose target is not proved
+  unique: `maxRowsPerKey`, the most rows any one matched key holds in the
+  target, and `fanOut`, the rows an inner join would return per matched
+  left row. `fanOut` of 1 is a join that keeps its row count; 1.1 multiplies
+  by a tenth.
+- One statement more, over the sampled left rows grouped by their key, with
+  one lookup per *distinct* key rather than per row, so an indexed target
+  costs one index probe per key.
+- Measured only where fan-out is possible. Where the target columns are the
+  target's primary key, one row per key is a fact of the schema and no
+  statement is sent: the common declared-key join pays nothing.
+- The verdict does not change. A join that matches every row is a true
+  relationship, and fanning out is a fact about using it, not about whether
+  it holds, so the status stays `confirmed` and the written line says what an
+  agent must do: that an aggregate through this join double-counts, and to
+  deduplicate or aggregate before joining.
+- `measure_join` and the per-table files carry the numbers. `check` compares
+  them like any other, so a key that becomes non-unique after the snapshot is
+  a change the report shows.
+- Each measurement also says whether it was `exact` or sampled, so a caller
+  can tell a clean check over a whole small table from one over a sample of a
+  large one.
+- R7: the statement is in the verdict, so a human reruns it. R5: no new
+  threshold — "more than one row per key" is the definition of not unique,
+  not a judgement to tune.
+
+**Edge cases.**
+- Target is the primary key: no statement, and no `maxRowsPerKey` in the
+  numbers, so nothing in the output implies a measurement that was not taken.
+- A composite relationship (T8.2): the whole tuple is the key, grouped whole.
+- A conditional branch (T8.3's `when`): measured over the branch's rows only.
+- No matched row at all: `fanOut` has no denominator and is left out.
+- A filtered relation (T8.3) or an unreadable one: no statement, as now.
+- The budget: the statement is a measurement like any other and is skipped
+  when the budget is gone, leaving the hit rate it already has.
+
+**Tests.** A `fanout` fixture: 500 orders against 100 customers of whom 10
+hold two rows, so the join is 100% with `maxRowsPerKey` 2 and `fanOut` 1.1,
+and a second join to a primary key that takes no statement and reports no
+fan-out. The written line tells an agent to deduplicate. `check` reports a
+key that gains a duplicate after the snapshot. Sabotage: the statement
+dropped; `maxRowsPerKey` read as the count of keys; the primary-key shortcut
+applied to every target; `fanOut` inverted.
+
+**Acceptance.**
+- A1 A join to a non-unique key reports `maxRowsPerKey` and `fanOut` beside
+  its hit rate, with the numbers the fixture's header gives.
+- A2 The written line says an aggregate through it double-counts and what to
+  do instead.
+- A3 A join to a primary key sends no extra statement and carries no fan-out
+  numbers.
+- A4 Every measurement says whether it was exact or sampled.
+- A5 `check` reports a key that becomes non-unique after the snapshot.
+
+**Docs.** README "How it works": what fan-out is and why a 100% join can
+still be wrong. NOTES entry; CHANGELOG.
 
 ---
 

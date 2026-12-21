@@ -1,5 +1,5 @@
--- fixture_template and composite_template: untouched copies of fixture and of composite, for the
--- tests that must change data. Each makes a copy of its own, CREATE DATABASE <name> TEMPLATE
+-- fixture_template, composite_template and fanout_template: untouched copies of fixture, composite and
+-- fanout, for the tests that must change data. Each makes a copy of its own, CREATE DATABASE <name> TEMPLATE
 -- <template>, and drops it after. Every choice below is deliberate.
 --
 --   1. It is made by the last init file, from the postgres database: a database cannot be copied
@@ -10,3 +10,4 @@
 \connect postgres
 CREATE DATABASE fixture_template TEMPLATE fixture IS_TEMPLATE true ALLOW_CONNECTIONS false;
 CREATE DATABASE composite_template TEMPLATE composite IS_TEMPLATE true ALLOW_CONNECTIONS false;
+CREATE DATABASE fanout_template TEMPLATE fanout IS_TEMPLATE true ALLOW_CONNECTIONS false;

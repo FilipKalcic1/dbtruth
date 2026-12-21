@@ -207,7 +207,7 @@ test("A4 measure_join measures a column list, and refuses one that does not line
     for (const one of ["country", ["country"]]) {
       const single = await ask({ from_table: "visits", from_column: one, to_table: "regions", to_column: one });
       assert.equal(single.isError, false, single.text);
-      assert.match(single.text, /^visits\.country -> regions\.country: confirmed, 100\.0% of 110 sampled rows match \(inferred\)\.$/m, single.text);
+      assert.match(single.text, /^visits\.country -> regions\.country: confirmed, 100\.0% of 110 sampled rows match \(inferred\)\./m, single.text);
     }
     for (const reply of [whole, uneven, nope, empty]) assert.doesNotMatch(reply.text, CANARY);
   } finally {

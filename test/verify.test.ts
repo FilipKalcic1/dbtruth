@@ -124,18 +124,21 @@ test("one statement measures the hit rate over non-null references and counts th
   const db = fakeDb(answer({ total: "400", nulls: "100", hits: "352" }));
   const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
   assert.equal(db.queries.length, 1);
-  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100 });
+  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100, exact: 1 });
   assert.match(m?.query ?? "", /count\(\*\) - count\(f\."customer_id"\) AS nulls/);
   assert.match(m?.query ?? "", /EXISTS \(SELECT 1 FROM "public"\."customers" t WHERE t\."id" = f\."customer_id"\)/, "the target column is its key, so each row probes the index");
 });
 
 test("a target column that does not lead the primary key is read once, deduplicated and joined", async () => {
-  const db = fakeDb(answer({ total: "400", nulls: "100", hits: "352" }));
+  // id alone is not the whole primary key, so it is not unique either: the join is measured, and then T8.10 measures
+  // how far it fans out. Two statements, in that order.
+  const db = fakeDb(answer({ total: "400", nulls: "100", hits: "352" }), answer({ matched_left: "352", output_rows: "352", max_rows_per_key: "1" }));
   const composite = table("customers", 250, { primaryKey: ["tenant_id", "id"] });
   const [m] = await verify(db, config, extractOf(table("orders", 500), composite), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
-  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100 });
+  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100, exact: 1, maxRowsPerKey: 1, fanOut: 1 });
   assert.match(m?.query ?? "", /LEFT JOIN \(SELECT DISTINCT "id" AS v FROM "public"\."customers"\) t ON t\.v = f\."customer_id"/);
-  assert.doesNotMatch(m?.query ?? "", /EXISTS/, "an index on (tenant_id, id) cannot be probed by id alone");
+  assert.doesNotMatch(db.queries[0]!, /EXISTS/, "an index on (tenant_id, id) cannot be probed by id alone");
+  assert.match(db.queries[1]!, /max\(r\.rc\) AS max_rows_per_key/, db.queries[1]!);
 });
 
 test("a datatype mismatch is compared as text once, and text has no index, so even a key is then read once", async () => {
@@ -271,7 +274,7 @@ test("a condition filters the sampled rows by a bound value, shown only in a not
   assert.deepEqual(db.params[0], ["photo"], "the value travels as a parameter");
   assert.doesNotMatch(db.queries[0]!, /photo'/, "and never as text in the statement");
   assert.equal(m?.query, db.queries[0] + "\n-- $1 = 'photo'", "the query kept is the one run, before a note that gives $1");
-  assert.deepEqual(m?.numbers, { total: 180, hits: 120, orphans: 60, hit: 120 / 180, nulls: 0 });
+  assert.deepEqual(m?.numbers, { total: 180, hits: 120, orphans: 60, hit: 120 / 180, nulls: 0, exact: 1 });
 });
 
 test("the plain-form retry and the text fallback send the condition's value too", async () => {
@@ -307,23 +310,31 @@ test("against an integer key it leads, the join also counts the orphans past eit
     ', count(*) FILTER (WHERE f."customer_id" > (SELECT max(t."id") FROM "public"."customers" t)) AS orphans_above' +
     ', count(*) FILTER (WHERE f."customer_id" < (SELECT min(t."id") FROM "public"."customers" t)) AS orphans_below';
   assert.ok(db.queries[0]!.includes(`AS hits${ends}\n`), db.queries[0]!);
-  assert.deepEqual(m?.numbers, { total: 500, hits: 440, orphans: 60, hit: 0.88, nulls: 0, orphansAbove: 60, orphansBelow: 0 });
+  assert.deepEqual(m?.numbers, { total: 500, hits: 440, orphans: 60, hit: 0.88, nulls: 0, exact: 1, orphansAbove: 60, orphansBelow: 0 });
 });
 
 test("no orphan ends where a column is not an integer or the column does not lead the key", async () => {
   const counted = { total: "400", nulls: "0", hits: "352" };
-  const numbers = { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 0 };
+  const numbers = { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 0, exact: 1 };
   const join = claims({ relationships: [relationship("orders", "customers")] });
-  const cases: [string, Extract][] = [
-    ["a numeric from-column", extractOf(table("orders", 500, { columns: [column("customer_id", "numeric", 250, false)] }), table("customers", 250))],
-    ["a numeric key", extractOf(table("orders", 500), table("customers", 250, { columns: [column("id", "numeric", 250, true)] }))],
-    ["a column second in the key", extractOf(table("orders", 500), table("customers", 250, { primaryKey: ["tenant_id", "id"] }))],
+  // The third target is only part of its key, so it is not unique and T8.10 measures its fan-out as well: that case
+  // answers two statements and carries the two numbers more.
+  const fan = answer({ matched_left: "352", output_rows: "352", max_rows_per_key: "1" });
+  const cases: [string, Extract, QueryResult[], Record<string, number>][] = [
+    ["a numeric from-column", extractOf(table("orders", 500, { columns: [column("customer_id", "numeric", 250, false)] }), table("customers", 250)), [], numbers],
+    ["a numeric key", extractOf(table("orders", 500), table("customers", 250, { columns: [column("id", "numeric", 250, true)] })), [], numbers],
+    [
+      "a column second in the key",
+      extractOf(table("orders", 500), table("customers", 250, { primaryKey: ["tenant_id", "id"] })),
+      [fan],
+      { ...numbers, maxRowsPerKey: 1, fanOut: 1 },
+    ],
   ];
-  for (const [label, extract] of cases) {
-    const db = fakeDb(answer(counted));
+  for (const [label, extract, more, expected] of cases) {
+    const db = fakeDb(answer(counted), ...more);
     const [m] = await verify(db, config, extract, join, noKeys, noLeaves);
     assert.doesNotMatch(db.queries[0]!, /orphans_/, label);
-    assert.deepEqual(m?.numbers, numbers, label);
+    assert.deepEqual(m?.numbers, expected, label);
   }
 });
 
@@ -358,7 +369,7 @@ test("a join confirmed on inference from an integer column is weighed last, agai
     "over the rows the join was measured on, against every dense key but the target",
   );
   assert.equal(m?.query, `${db.queries[0]};\n${db.queries[5]}`, "the query kept is the join's statement, then this one");
-  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, candidates: 2, alsoFits: 2 });
+  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, exact: 1, candidates: 2, alsoFits: 2 });
 
   const sampled = await run(500_000);
   const source = "(SELECT * FROM \"public\".\"orders\" TABLESAMPLE SYSTEM (10) REPEATABLE (1) LIMIT 150000) f";
@@ -436,7 +447,7 @@ test("out of budget, the weighing claims nothing either way", async () => {
   const db = fakeDb(allMatch(500), span(250), span(500), spent);
   const [m] = await verify(db, config, tables, join, keys, noLeaves);
   assert.equal(db.queries.length, 4, "the weighing was tried");
-  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0 }, "the join's own numbers: an alsoFits of 0 would say that no other key holds its values");
+  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, exact: 1 }, "the join's own numbers: an alsoFits of 0 would say that no other key holds its values");
   assert.equal(m?.query, db.queries[0]);
   assert.equal(m?.skipped, undefined, "the join itself was measured");
   assert.equal(decide(m!, config).status, "confirmed");

@@ -3388,6 +3388,47 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     would state something false. A filtered relation is still sent to the
     model, since its schema is correct whatever its rows.
 
+- **T8.10: a join that matches every row can still multiply them.** Beside the
+  hit rate, a relationship whose target is not its whole primary key now
+  carries `maxRowsPerKey` and `fanOut`, and every measurement carries `exact`.
+  - **Why.** The measurement asks `EXISTS`: at least one match. It never
+    counted how many. A join to a key that is not unique therefore read 100%,
+    zero orphans and `confirmed`, and an inner join over it multiplied rows.
+    On the new `fanout` fixture, 500 orders against 100 customers of whom 10
+    hold two email rows: 550 rows out of the inner join, and
+    `SUM(total_cents)` reading 550,000 against a truth of 500,000. Asked for
+    by two readers of the Reddit thread independently, which is some evidence
+    it is the first thing a person misses. Of the three defects readers found,
+    this is the worst: an orphan drops a row and someone eventually notices, a
+    duplicate key inflates a total and nobody does.
+  - **Leading the key is not being the key.** `keyed`, which decides whether
+    the target can be probed through its index, is true when the target
+    columns *lead* the primary key. Uniqueness needs them to *be* it: a join
+    to the first column of a two-column key uses the index happily and still
+    fans out. So the shortcut has its own test, `unique()`, and the unit test
+    for a column second in the key now measures a fan-out where it measured
+    none.
+  - **What it costs.** One statement, and only where fan-out is possible. The
+    sampled left rows are grouped by their key and each distinct key is looked
+    up once, so an indexed target costs one index probe per key rather than
+    per row. A join to a whole primary key, which is the common declared-key
+    case, sends nothing and carries no fan-out numbers, so nothing in the
+    output implies a measurement that was not taken.
+  - **The verdict does not move.** A join that matches every row is a true
+    relationship; fanning out is a fact about using it, not about whether it
+    holds. The status stays `confirmed` and the written line says what to do:
+    that an aggregate through it double-counts, and to aggregate the other
+    side first or join on a distinct set of keys. Same shape as T2.2's
+    weak-evidence note.
+  - **Deliberately not done.** Uniqueness is read from the primary key alone,
+    not from unique constraints or unique indexes: a target covered by a
+    `UNIQUE` constraint pays for a statement that will report
+    `maxRowsPerKey: 1`, which costs a probe per key and states something true.
+    Reading `pg_index.indisunique` would remove that cost and is the obvious
+    next step. No threshold was added: "more than one row per key" is the
+    definition of not unique, not a judgement to tune, so there is no number
+    for `config.ts` to hold.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

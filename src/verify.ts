@@ -108,17 +108,76 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
   FROM ${rows(source)} f`
       : `SELECT ${counts}, count(t.${single ? "v" : "v0"}) AS hits
   FROM ${rows(source)} f LEFT JOIN (SELECT DISTINCT ${toColumns.map((c, i) => `${q(c)}${cast} AS ${single ? "v" : `v${i}`}`).join(", ")} FROM ${qualified(to)}) t ON ${toColumns.map((_, i) => `t.${single ? "v" : `v${i}`} = ${cols[i]}${cast}`).join(" AND ")}`;
-  const { query: statement, result } = await runWithTextFallback(db, cfg, from, sql, params, "", leaves(from));
-  const query = statement + note;
-  if (!result.ok) return skip(claimId, kind, result.message, query);
+  const { query: statement, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", leaves(from));
+  if (!result.ok) return skip(claimId, kind, result.message, statement + note);
   const row = result.rows[0];
   const total = Number(row?.total);
   const hits = Number(row?.hits);
   const nulls = Number(row?.nulls);
-  if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, query, { total, nulls });
+  if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, statement + note, { total, nulls });
   // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
   const split: Record<string, number> = row && "orphans_above" in row ? { orphansAbove: Number(row.orphans_above), orphansBelow: Number(row.orphans_below) } : {};
-  return { claimId, kind, query, numbers: { total, hits, orphans: total - hits, hit: hits / total, nulls, ...split } };
+  // Whether the rows tested are all the rows there are: the sampled source is the plain whole-relation read exactly
+  // when the estimate is at or under the sample, so an agent can tell a clean check on a small table from a sampled
+  // one on a large table without reading the statement.
+  const exact = from.rowEstimate >= 0 && from.rowEstimate <= cfg.sampleRows ? 1 : 0;
+
+  // How far the join fans out, where it can. The hit rate answers "does every value find a match" and never "how
+  // many": a target whose key is not unique matches every row and still multiplies them, so an aggregate through the
+  // join double-counts with no orphan to show for it. Where the target columns ARE its whole primary key, one row per
+  // key is a fact of the schema and no statement is sent (T8.10).
+  const fan = unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, leaves(from));
+  const query = statement + (fan?.query ? `;\n${fan.query}` : "") + note;
+  return {
+    claimId,
+    kind,
+    query,
+    numbers: { total, hits, orphans: total - hits, hit: hits / total, nulls, exact, ...split, ...(fan?.numbers ?? {}) },
+  };
+}
+
+/** Whether these columns are the relation's whole primary key, in its order: then each value names at most one row. */
+function unique(to: Table, columns: string[]): boolean {
+  const pk = to.primaryKey;
+  return pk !== null && pk.length === columns.length && columns.every((c, i) => pk[i] === c);
+}
+
+/**
+ * One statement more: the sampled left rows grouped by their key, and for each distinct key the rows the target holds
+ * for it. One lookup per distinct key rather than per row, so an indexed target costs one index probe per key.
+ * Returns maxRowsPerKey, the most rows any one sampled key holds, and fanOut, the rows an inner join returns per
+ * matched left row: 1 keeps the row count, 1.1 multiplies it by a tenth. A failure leaves the hit rate as it stands.
+ */
+async function measureFanOut(
+  db: Db,
+  cfg: Config,
+  from: Table,
+  to: Table,
+  fromColumns: string[],
+  toColumns: string[],
+  r: Relationship,
+  cast: string,
+  leaves: Leaf[] | undefined,
+): Promise<{ query: string; numbers: Record<string, number> } | undefined> {
+  const { rows, params } = claimRows(r);
+  const keys = fromColumns.map((c, i) => `${q(c)}${cast} AS k${i}`).join(", ");
+  const notNull = fromColumns.map((c) => `${q(c)} IS NOT NULL`).join(" AND ");
+  const match = toColumns.map((c, i) => `t.${q(c)}${cast} = l.k${i}`).join(" AND ");
+  const sql = (source: string) =>
+    `SELECT sum(l.lc) FILTER (WHERE r.rc > 0) AS matched_left, sum(l.lc * r.rc) AS output_rows, max(r.rc) AS max_rows_per_key
+  FROM (SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
+  CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) r`;
+  const { source, result } = await querySampled(db, from, cfg, sql, params, leaves);
+  if (!result.ok) return undefined;
+  const row = result.rows[0];
+  const matchedLeft = Number(row?.matched_left);
+  const outputRows = Number(row?.output_rows);
+  const maxRowsPerKey = Number(row?.max_rows_per_key);
+  if (!Number.isFinite(maxRowsPerKey)) return undefined;
+  const numbers: Record<string, number> = { maxRowsPerKey };
+  // No matched row leaves fanOut without a denominator, and a number it cannot stand behind is worse than none.
+  if (matchedLeft > 0) numbers.fanOut = Number((outputRows / matchedLeft).toPrecision(4));
+  return { query: sql(source), numbers };
 }
 
 // ---------- weighing: would the same values match other keys too? ----------

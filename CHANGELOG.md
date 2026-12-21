@@ -5,6 +5,14 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 
 ## 0.4.5 (not released yet)
 
+- A join is now measured for fan-out as well as for orphans. A join to a key
+  that is not unique matches every row, reports no orphan and still multiplies
+  rows: on the new `fanout` fixture it turns 500 rows into 550 and a
+  `SUM(total_cents)` of 500,000 into 550,000. Such a join carries
+  `maxRowsPerKey` and `fanOut` and says in words that an aggregate through it
+  double-counts. A join to a whole primary key sends no extra statement, since
+  one row per key is a fact of the schema. Every measurement also says whether
+  it was `exact` or taken on a sample.
 - A relation that row level security filters for the connected role is no
   longer measured: every claim over it is `unverifiable` with the reason,
   where a filtered table used to be reported as a confirmed dead table and a

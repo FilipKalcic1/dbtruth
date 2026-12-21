@@ -165,14 +165,28 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
     // A join confirmed on inference whose values other keys would hold too is not stated as a fact: the line leads with
     // the weak evidence, and the summary counts it apart.
     if (n.alsoFits) {
-      return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${n.alsoFits} other key${n.alsoFits === 1 ? "" : "s"}, so the match alone does not prove this join (inferred).${nulls}`;
+      return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${n.alsoFits} other key${n.alsoFits === 1 ? "" : "s"}, so the match alone does not prove this join (inferred).${nulls}${fanOut(n)}`;
     }
-    return `${edge}: confirmed, ${match}${inferred}.${nulls}`;
+    return `${edge}: confirmed, ${match}${inferred}.${nulls}${fanOut(n)}`;
   }
-  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${pct(n.hit!)} match (${n.hits} of ${n.total} sampled), ${n.orphans} orphans${orphanShape(n, side(r.to))}${inferred}. An inner join drops the orphans: use LEFT JOIN, or filter them on purpose.${nulls}`;
+  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${pct(n.hit!)} match (${n.hits} of ${n.total} sampled), ${n.orphans} orphans${orphanShape(n, side(r.to))}${inferred}. An inner join drops the orphans: use LEFT JOIN, or filter them on purpose.${nulls}${fanOut(n)}`;
   if (verdict.status === "rejected") return `${edge}: rejected, ${pct(n.hit!)} of ${n.total} sampled rows match: these columns do not relate; find the right key.`;
   const status = verdict.skipped ? `not measured: ${verdict.skipped}` : verdict.status;
   return `${edge} (${r.basis === "stated" ? status : `inferred, ${status}`})`;
+}
+
+/**
+ * How far a join multiplies its rows, when verify measured it: a target whose key is not unique matches every row and
+ * still fans it out, so a sum taken through the join double-counts with no orphan to show for it. Said only when it
+ * does multiply; a key that holds one row per value is the ordinary case and needs no sentence.
+ */
+function fanOut(n: Record<string, number>): string {
+  if (!n.maxRowsPerKey || n.maxRowsPerKey <= 1) return "";
+  const times = n.fanOut === undefined ? "" : ` ${n.fanOut}x`;
+  return (
+    ` **Fans out${times}**: one key holds up to ${n.maxRowsPerKey} rows there, so an inner join returns more rows than it reads` +
+    " and any sum, count or average taken through it double-counts. Aggregate the other side first, or join on a distinct set of keys."
+  );
 }
 
 /** Where a join's orphans fall against the key it points at, when verify counted them: the place, never a cause. */

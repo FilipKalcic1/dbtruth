@@ -6842,3 +6842,50 @@ of each lost point, in the format of section 4.7 of the plan.
   (live), 0 fail, exit 0. `npm run acceptance -- --task T8.3`: 100/100 over
   11 checks and the sabotage item.
 - Commit: T8.3: Row level security detected (score 100)
+
+## T8.10 Fan-out measured on a non-unique key
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, 5.2 on fixtures;
+  `src/verify.ts` (`measureRelationship`, `claimRows`, `runWithTextFallback`),
+  `src/write.ts` (`joinLine`), `src/safety.ts` (`querySampled`), and T2.2's
+  weak-evidence note as the precedent for saying something beside a verdict
+  without changing it.
+- Asked for by two readers of the Reddit thread independently, which decided
+  the priority: the same defect found twice by different people is the first
+  thing a person misses.
+- Reproduced before any code changed, on a scratch database: 500 orders
+  against 100 customers of whom 10 hold a second email row. dbtruth reported
+  `confirmed`, `hit: 1`, `orphans: 0` — and the inner join returns 550 rows,
+  with `SUM(total_cents)` reading 550,000 against a truth of 500,000.
+- The design decision that mattered: `keyed`, which decides whether the target
+  is probed through its index, is true when the target columns *lead* the
+  primary key. Uniqueness needs them to *be* it. Reusing `keyed` as the
+  shortcut would have silently skipped the measurement for a join to the first
+  column of a two-column key, which is exactly a case that fans out. So
+  `unique()` is its own test, and the unit test for "a column second in the
+  key" now measures a fan-out where it measured none.
+- Tests first, red for the reason the task describes: A1 missing
+  `maxRowsPerKey` and `fanOut`, A2 with no sentence in the line, A4 with no
+  `exact`. A3's two tests were green from the start, which is what they are
+  for; sabotage 2 proved they are real.
+- One regression of my own, caught by the suite rather than by me: rewriting
+  the measurement's tail I swapped `skip`'s arguments, so a failed statement
+  reported the query text as its reason. `test/joins.test.ts`, "a
+  discriminator value is always a bind parameter", caught it with the expected
+  `a value could not be read (SQLSTATE 22021)` against the statement.
+- Seven unit tests in `verify.test.ts` and one assertion in
+  `composite.test.ts` moved with the A-items, named here because 4.4 requires
+  it: every relationship measurement now carries `exact` (A4), and a
+  non-unique target sends a second statement (A1). None was loosened — the
+  deduplicated-join test gained an assertion that the second statement is the
+  fan-out one, and the "no orphan ends" test now states its three cases'
+  expectations apart instead of sharing one.
+- Measured: a join to a whole primary key sends no extra statement, so the
+  common declared-key case pays nothing. Where it does run, each distinct
+  sampled key is looked up once, not each row.
+- Sabotage, six, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 404 tests, 402 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.10`: 100/100 over
+  13 checks and the sabotage item.
+- Commit: T8.10: Fan-out measured on a non-unique key (score 100)

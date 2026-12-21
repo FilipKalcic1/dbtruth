@@ -765,6 +765,18 @@ rerun reproduces exactly. A partition of at most `sampleWholeLeafMaxPages`
 pages is therefore read whole, which costs a few pages, and the larger ones
 are sampled as before.
 
+A join can be right about every row and still be wrong to use. The hit rate
+answers whether every value finds a match; it never answers how many. Where
+the column a join points at is not the target's whole primary key, dbtruth
+measures that too: `maxRowsPerKey`, the most rows any one matched key holds,
+and `fanOut`, the rows an inner join returns per matched left row. A `fanOut`
+of 1 keeps the row count; 1.1 multiplies it by a tenth, so every sum, count
+and average taken through that join reads a tenth too high, with no orphan
+and no broken join to show for it. Where the target is its whole primary key,
+one row per key is a fact of the schema and no statement is sent. Each
+measurement also says whether it was `exact`, over the whole relation, or
+taken on a sample.
+
 Views and materialized views are included, with their SQL, so the model knows
 what they read. A partitioned table stands for its partitions: one entry, with
 the number of partitions and how many declare foreign keys of their own. A
