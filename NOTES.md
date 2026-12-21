@@ -3899,7 +3899,35 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** No benchmark against them: none was run, so
     none is claimed.
 
-## Unreleased
+## 0.6.0 (2026-12-21)
+
+- **T11.6: release 0.6.0 prepared.** The release workflow was run for 0.6.0
+  and stopped at its first step, "package.json on main is not 0.6.0": main
+  was still 0.5.2, which npm has. The workflow publishes only the version
+  `package.json` names, so a release needs the version raised first. Version
+  0.6.0 in `package.json` and the lock, no tag; the CHANGELOG's and NOTES'
+  "Unreleased" sections become 0.6.0.
+  - **Why a minor and not a patch.** Three of the six changes are not patch
+    shaped: `dbtruth mcp` no longer sends values by default, which changes
+    what an agent already connected to the server receives; a relation that
+    row level security filters stops being reported as a confirmed dead
+    table and becomes `unverifiable`, so a verdict a person may have acted
+    on changes; and a database that declares a composite foreign key sees
+    its schema fingerprint move once, since its description was wrong
+    before.
+  - **Checks changed with this release.** T10.6's and T10.8's `version`
+    checks took any 0.5.x and now take any 0.x, as T11.4's did. T11.4's
+    `version` check pinned 0.5.2 exactly and now takes any 0.x; its
+    `changelog` check allowed only an "Unreleased" section above 0.5.2 and
+    now allows any sections, as T10.8's did after 0.5.2 was cut. The
+    `changelog` checks of T8.2, T8.3, T8.8, T8.10 and T11.5 looked under
+    "Unreleased" and now look under 0.6.0.
+  - **Deliberately not done.** No `docs/release-0.6.0.md`. 0.5.0 has one
+    because its behaviour change needed more words than a changelog section
+    gives; the workflow fills the GitHub release from the CHANGELOG section
+    either way, and this release's section says what changed.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.6.0 once this is merged.
 
 - **T11.5: `describe_table` sends no values by default, and `--hide
   table.column`.**

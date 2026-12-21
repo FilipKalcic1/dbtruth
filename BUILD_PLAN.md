@@ -377,6 +377,7 @@ Overview:
 | T11.3 | A join's orphans: the source sampled row by row, the target read whole | P0 |
 | T11.4 | Release 0.5.2 prepared | P0 |
 | T11.5 | `describe_table` sends no values by default; `--hide table.column` | P0 |
+| T11.6 | Release 0.6.0 prepared | P0 |
 | T8.8 | Small partitions sampled, not gambled on | P0 |
 | T8.10 | Fan-out measured on a non-unique key | P0 |
 
@@ -2569,6 +2570,22 @@ so that `check` hides it again.
 
 **Docs.** `docs/agents.md`, `docs/privacy.md`, `docs/setup.md`, SECURITY,
 README, the skill, NOTES, CHANGELOG.
+#### T11.6 Release 0.6.0 prepared (P0)
+
+**Why.** 0.5.2 is on npm; T8.2, T8.3, T8.8, T8.10 and T11.5 ship in 0.6.0.
+The release workflow publishes only the version `package.json` names, and
+refused 0.6.0 while main said 0.5.2. A minor, not a patch: `dbtruth mcp` no
+longer sends values by default, a relation that row level security filters
+stops being reported as a confirmed dead table, and a database with a
+composite key sees its schema fingerprint move once.
+
+**Build.** Version 0.6.0; the "Unreleased" sections of CHANGELOG and NOTES
+become 0.6.0. The version checks of earlier releases take any 0.x.
+Publishing, tags and the release are the maintainer's.
+
+**Acceptance.** A1 `npm run verify`, and the acceptance run no lower than it
+stands, with no task of this release below 100.
+
 #### T8.7 `--dry-run`: the request, printed instead of sent (SUPERSEDED by T11.x)
 
 Built on this branch as a flag that printed the contextualize request to

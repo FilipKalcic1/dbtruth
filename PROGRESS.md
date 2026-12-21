@@ -7799,3 +7799,45 @@ of each lost point, in the format of section 4.7 of the plan.
   verified on Postgres 16 only, because `apt.postgresql.org` is unreachable from
   this container. Pull request #37 is the first time the 12/14/16/18 x Node
   20/22 matrix sees any of it.
+
+## T11.6 Release 0.6.0 prepared
+### Iteration 1: version raised, sections cut, checks repinned
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, then T11.4's own task
+  body and its NOTES entry, which is the project's record of how a release is
+  prepared. This followed it rather than inventing a procedure.
+- Why: the maintainer ran the release workflow for 0.6.0 and it stopped at its
+  first step, `package.json on main is not 0.6.0`. The workflow's first step
+  has four gates: the version typed must equal `package.json`'s, the version
+  must not be on npm, it must not be tagged, and `CHANGELOG.md` must have a
+  section for it. Only the first had failed, and cutting the section without
+  raising the version would have failed the fourth next, so both were done
+  together.
+- Version 0.6.0 in `package.json` and `package-lock.json` (`npm version
+  --no-git-tag-version`, so no tag: tagging is the workflow's). The
+  "Unreleased" sections of CHANGELOG and NOTES became `## 0.6.0 (2026-12-21)`.
+- Nine checks repinned, all of them pins that a release necessarily moves, and
+  all named in NOTES: three `version` checks, T11.4's `changelog` check, and
+  the five `changelog` checks that looked under "Unreleased".
+- Gates: `npm run verify` green, 457 tests, 455 pass, 0 fail, 2 skipped (live).
+- Acceptance: 94/100 over 50 tasks, no FAIL lines. T11.6 and T11.5 both score
+  100. The only tasks below 100 are T6.2, T9.7 and T9.8, which have no checks
+  and had none before this release; adding T11.6 at 100 took the overall from
+  93 to 94.
+- Two findings on the way, both fixed at the cause: replacing `^## Unreleased$`
+  with `^## 0\.6\.0 ` left T11.5's check expecting whitespace where the date
+  now sits, and T11.6 had no invariants check, which is 5 of the 100 points,
+  so it scored 95 until it got one.
+- One run to not chase: the run before last reported every `verify` gate
+  failing and 42/100. The acceptance harness runs a full `verify` per task, and
+  one of those nested runs failed `test/integration.test.ts`'s "a connection the
+  server closes while the model answers", which deliberately kills a backend.
+  It passed 3 of 3 in isolation, a standalone `npm run verify` passed before and
+  after, and the only edits between the 93 run and the 42 run were one regex and
+  one added check, neither of which can change whether `verify` exits 0. One
+  re-run came back clean at 94. Environmental, under the harness's load; the
+  same ghost is recorded against the T8.x iterations.
+- Not done here: no sabotage check. A version bump and a section rename add no
+  behaviour to break; the release's five behaviour tasks carry their own
+  sabotage records.
+- Not done here, and not this session's to do: publishing. The maintainer runs
+  the release workflow with 0.6.0 once this is on main.
