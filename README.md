@@ -127,11 +127,14 @@ those at a pooler in transaction mode, where your application's writes then
 failed for a while. A pooler in statement mode allows no transaction, and
 dbtruth reads nothing outside one, so there it stops before reading.
 
-**Row level security.** A role that row level security filters sees only its
-own rows, so a full table can come out empty and a good join rejected, and
-dbtruth does not tell that from the data yet (planned for 0.5.0). Until it
-does, run dbtruth on a copy, as a role that bypasses it (the tables' owner, or
-a role with `BYPASSRLS`).
+**Row level security.** A role that row level security filters sees only the
+rows its policies allow, so a full table can come out empty and a good join
+rejected. dbtruth reads this from the catalog and refuses to measure such a
+relation: every claim over it is `unverifiable` with the reason, never a
+confirmed dead table or a rejected join. `doctor` counts them before a run and
+the summary repeats the count. To measure them, run on a copy as a role that
+bypasses the policies: a superuser, a role with `BYPASSRLS`, or the relations'
+owner where they do not `FORCE ROW LEVEL SECURITY`.
 
 No key yet? Leave its line out: `doctor` checks everything else without one.
 A third line, `ANTHROPIC_MODEL=<model id>`, picks the model; any Claude model
@@ -239,6 +242,7 @@ in its own words.
 | `dbtruth sends one statement at a time, and this text holds a semicolon` | A table or a column has a semicolon in its name, so no statement that names it is sent: dbtruth sends no text with a semicolon in it, which is what keeps a statement from ending the read-only transaction it runs in. The relation is described from the catalog and reported unmeasured, a join over it unverifiable, and the rest of the run is as ever. Rename it, or read that one by hand. |
 | `the driver answered one statement with something other than one result` | A fault in dbtruth or in the database driver it uses, not in your database: nothing was written, and the run stops. Report it with the dbtruth version and the Postgres version. |
 | `a value could not be read (SQLSTATE <code>)` | A statement over a relation failed on a value, so nothing was measured there: most often a view whose expression fails on some row, such as a cast of text to a number or a date, or a function it calls that raises an error; else a condition's value the server cannot take, such as one holding a NUL byte (`22021`). It follows `not measured: ` in `context/tables/`, is the reason in `check`'s report, and from `mcp` is a relation's `unmeasured` or a verdict's `skipped`. The code is the server's SQLSTATE: class `22` for a value that does not fit its type, `P0` for an error a function raised. The server's own message is left out, since it quotes the value. To read it, run the verdict's query, or select from the relation, as a user who may see the data; then fix the row or the expression. |
+| `row level security filters <relation> for this role: the rows it can read are not all of its rows`<br>`note row level security filters <n> of <n> relations for <role>: their measurements are not taken, since the rows read are not all the rows; run on a copy as a role that bypasses it (the relations' owner, where they do not force it, or a role with BYPASSRLS)`<br>`row level security filters <n> relations for this role: their measurements are not taken, since the rows read are not all the rows` | A policy on the relation shows the connected role only the rows it allows, so what dbtruth reads is a slice of the table. An empty table and a join with no match would then be facts about the role, not about the data: up to 0.4.5 they were reported as a confirmed dead table and a rejected join. Every measurement over such a relation is now `unverifiable` with this reason, `doctor` counts them before a run and the summary repeats the count. To measure them, run on a copy as a role that bypasses the policies: a superuser, a role with `BYPASSRLS`, or the relations' owner where they do not `FORCE ROW LEVEL SECURITY`. |
 | `no API key found. Set ANTHROPIC_API_KEY ...` | `ANTHROPIC_API_KEY` is in neither the environment nor the `.env` that was read: add it to the `.env`. `doctor` reports a missing key on a `note` line, not as a failure, because only a full run needs one: `doctor` and `check` do not. |
 | `could not send a request to the Anthropic API: <reason>. Check the key in ANTHROPIC_API_KEY.` | Node refused to build the request. `Cannot convert argument to a ByteString` means the key holds a character an HTTP header cannot carry, such as a curly quote pasted with it: copy the key again. `Invalid URL` means `ANTHROPIC_BASE_URL` in the environment is not a URL. |
 | `the Anthropic API's reply broke off: <reason>. Run again.` | The connection dropped during the model's reply, after the line that starts `Sending to`; the reason is the SDK's, such as `terminated`. Run again. |

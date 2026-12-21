@@ -125,7 +125,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const saved = persist(opts.cwd, { ...files, [SNAPSHOT]: snapshot });
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
     if (opts.json) opts.out(JSON.stringify(verified, null, 2));
-    for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped)) opts.err(line);
+    for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped, extracted.tables.filter((t) => t.rowSecurity).length)) opts.err(line);
     const used = ai.usage();
     if (used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
     if (used.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
@@ -368,7 +368,7 @@ function notExamined(skipped: string[]): string[] {
   return [`not examined: ${skipped.slice(0, NOT_EXAMINED_NAMED).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`];
 }
 
-function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { contextualize: number; write: number }, skipped: string[]): string[] {
+function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { contextualize: number; write: number }, skipped: string[], filtered: number): string[] {
   const count = (prefix: string, status: string) => Object.entries(v.verdicts).filter(([id, x]) => id.startsWith(prefix) && x.status === status).length;
   const rel = (s: string) => count("relationship:", s);
   const sus = (s: string) => count("suspicion:", s);
@@ -382,6 +382,11 @@ function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { con
     `dbtruth: ${v.database}`,
     `relations: ${v.relations}${v.fitsInContext ? " (fits in an agent's context)" : ""}`,
     ...notExamined(skipped),
+    ...(filtered > 0
+      ? [
+          `row level security filters ${filtered} relation${filtered === 1 ? "" : "s"} for this role: their measurements are not taken, since the rows read are not all the rows`,
+        ]
+      : []),
     `relationships: ${rel("confirmed") - weak} confirmed, ${weak} on weak evidence, ${rel("broken")} broken, ${rel("rejected")} rejected, ${rel("unverifiable")} unverifiable, ${rel("empty")} empty`,
     ...broken,
     `suspicions: ${sus("confirmed")} confirmed, ${sus("rejected")} rejected, ${sus("unverifiable")} unverifiable, ${sus("empty")} empty`,

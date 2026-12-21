@@ -18,6 +18,7 @@ services:
       - ./test/fixtures/polymorph.sql:/docker-entrypoint-initdb.d/60-polymorph.sql:ro
       - ./test/fixtures/composite.sql:/docker-entrypoint-initdb.d/70-composite.sql:ro
       - ./test/fixtures/skew.sql:/docker-entrypoint-initdb.d/80-skew.sql:ro
+      - ./test/fixtures/rls.sql:/docker-entrypoint-initdb.d/85-rls.sql:ro
       - ./test/fixtures/template.sql:/docker-entrypoint-initdb.d/90-template.sql:ro
     healthcheck:
       # TCP on purpose: during init the entrypoint runs a socket-only server, and a socket check passes too early.

@@ -3358,6 +3358,36 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     The statement a verdict carries does name the leaves it sampled, because
     that is the query a human reruns (R7).
 
+- **T8.3: a relation row level security filters is not measured.** The catalog
+  says whether a policy filters each relation for the connected role, and no
+  measurement is taken over one: the claim comes back `unverifiable` with the
+  reason, `doctor` counts them before a run, and the summary repeats the count.
+  - **Why.** A filtered role sees only the rows its policies allow, so a table
+    counts 0 rows and a join finds no match. Both were reported as findings
+    about the data: on the new `rls` fixture, `tickets` holds 300 rows and
+    `tenant_blind` sees none, and up to 0.4.5 that was a **confirmed dead
+    table** with `count: 0`, beside a rejected join out of it. Asked for by a
+    reader of the Reddit thread in the same words the task already used, which
+    is some evidence the diagnosis was right.
+  - **The three bypasses.** A superuser, a role with `BYPASSRLS`, and the
+    owner of a relation that does not `FORCE ROW LEVEL SECURITY`. The third is
+    the one easy to get wrong, so the fixture holds both: `tickets_owner` owns
+    `tickets`, which does not force it, and sees all 300 rows; it owns
+    `forced`, which does, and sees none of its 50. Verified against all three
+    roles before a line was written.
+  - **Where it is not read.** Nothing matches a policy's text or name, and
+    nothing asks what a policy means: the catalog's `relrowsecurity`,
+    `relforcerowsecurity`, `relowner`, `rolsuper` and `rolbypassrls` are flags,
+    and the comparison is to `current_user` (R4).
+  - **Deliberately not done.** The count of rows a policy hides is not
+    measured: finding it would mean reading the table as another role, which
+    dbtruth cannot and should not do. `describe_table` still describes a
+    filtered relation, with its null rates and distinct counts over the rows
+    the role can read, because the agent asked about the relation and the
+    answer is true of what it can see; the join measurements are the ones that
+    would state something false. A filtered relation is still sent to the
+    model, since its schema is correct whatever its rows.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

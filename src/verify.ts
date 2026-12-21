@@ -238,6 +238,11 @@ async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: 
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
+  // A table row level security filters counts 0 rows for this role and holds however many it holds: not a dead table,
+  // and not measurable from here (T8.3).
+  if (table.rowSecurity) {
+    return skip(claimId, kind, filteredBy(table), `-- from the schema: pg_class.relrowsecurity is true for ${table.name} and this role does not bypass it`);
+  }
   if (table.populated === false) {
     return {
       claimId,
@@ -378,11 +383,20 @@ function skipEmpty(claimId: string, kind: Measurement["kind"], reason: string, q
  */
 function nothingToMeasure(claimId: string, kind: Measurement["kind"], source: Table, target?: Table): Measurement | undefined {
   const empty = (t: Table, noRows: string): Measurement | undefined => {
+    // Row level security comes first: a relation it filters shows this role only the rows its policies allow, so an
+    // empty table and a join with no match are facts about the role and not about the data. Neither can be measured
+    // here, and saying so is the only honest answer (T8.3).
+    if (t.rowSecurity) return skip(claimId, kind, filteredBy(t), `-- from the schema: pg_class.relrowsecurity is true for ${t.name} and this role does not bypass it`);
     if (t.populated === false) return skipEmpty(claimId, kind, NEVER_REFRESHED, `-- from the schema: pg_class.relispopulated is false for ${t.name}`);
     if (t.rowEstimate === 0) return skipEmpty(claimId, kind, noRows, `-- from the extract: ${t.name} has no rows`);
     return undefined;
   };
   return empty(source, EMPTY_SOURCE) ?? (target && empty(target, EMPTY_TARGET));
+}
+
+/** Why a relation row level security filters cannot be measured, in the words doctor and the summary use. */
+export function filteredBy(t: Pick<Table, "name">): string {
+  return `row level security filters ${t.name} for this role: the rows it can read are not all of its rows`;
 }
 
 /**

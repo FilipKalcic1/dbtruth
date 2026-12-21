@@ -467,6 +467,19 @@ export function qualified(t: { schema: string; name: string }): string {
  * schema: another session's cannot be read from this one, and this session's own, behind a pooler that shares server
  * sessions, are another client's. Partitions match too; the extract folds them into their parent.
  */
+/**
+ * Whether row level security filters the relation `c` for the connected role: the role sees only the rows its policies
+ * allow, so what a measurement reads is a slice of the table. A role bypasses the policies three ways, and all three
+ * have to be here or a bypassing role is told its relations are filtered: a superuser, a role with BYPASSRLS, and the
+ * owner of a relation that does not FORCE ROW LEVEL SECURITY. Read by `extract` for the relations and by `doctor` for
+ * its count; one definition, so neither can drift from the other (T8.3).
+ */
+export const FILTERED_BY_ROW_SECURITY =
+  `(c.relrowsecurity
+     AND NOT (SELECT r.rolsuper OR r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user)
+     AND NOT (c.relowner = (SELECT r.oid FROM pg_roles r WHERE r.rolname = current_user)
+              AND NOT c.relforcerowsecurity))`;
+
 export const DESCRIBED_RELATIONS =
   "c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' " +
   "AND NOT pg_is_other_temp_schema(n.oid) AND n.oid <> pg_my_temp_schema()";

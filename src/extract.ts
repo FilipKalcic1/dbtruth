@@ -27,7 +27,7 @@
 // claims keeps the rest.
 
 import type { Config } from "./config.js";
-import { type Leaf, bareName, DESCRIBED_RELATIONS, isIntegerType, q, qualified, querySampled, sampleSource, typeFamily, type Db, type QueryResult, type Row } from "./safety.js";
+import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, isIntegerType, q, qualified, querySampled, sampleSource, typeFamily, type Db, type QueryResult, type Row } from "./safety.js";
 import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Table } from "./schemas.js";
 
 
@@ -75,6 +75,7 @@ export async function readCatalog(db: Db): Promise<Catalog> {
         ...(rel.comment ? { comment: rel.comment } : {}),
         ...(rel.definition ? { definition: rel.definition } : {}),
         ...(rel.populated !== undefined ? { populated: rel.populated } : {}),
+        ...(rel.rowSecurity ? { rowSecurity: rel.rowSecurity } : {}),
         ...(partitions ? { partitions } : {}),
         primaryKey: keysByOid.get(rel.oid)?.primaryKey ?? null,
         foreignKeys: keysByOid.get(rel.oid)?.foreignKeys ?? [],
@@ -193,6 +194,7 @@ type Relation = Size & {
   comment?: string;
   definition?: string;
   populated?: boolean;
+  rowSecurity?: true;
   /** A partitioned table's leaf tables, at every level of sub-partitioning: it has no storage of its own. */
   leaves?: LeafSize[];
 };
@@ -207,6 +209,7 @@ async function listRelations(db: Db): Promise<Relation[]> {
   const r = await db.catalog(
     `SELECT c.oid::bigint AS oid, n.nspname AS schema, c.relname AS "table", c.relkind::text AS relkind,
             c.relispartition AS is_partition, i.inhparent::bigint AS parent, c.relispopulated AS populated,
+            ${FILTERED_BY_ROW_SECURITY} AS filtered,
             c.reltuples::float8 AS estimate,
             CASE WHEN c.relkind IN ('r', 'm') AND c.reltuples <= 0 THEN pg_relation_size(c.oid) / current_setting('block_size')::int
                  ELSE c.relpages END AS pages,
@@ -240,6 +243,7 @@ async function listRelations(db: Db): Promise<Relation[]> {
       table: String(row.table),
       kind,
       isPartition: Boolean(row.is_partition),
+      ...(row.filtered ? { rowSecurity: true as const } : {}),
       ...(row.parent !== null && row.parent !== undefined ? { parent: Number(row.parent) } : {}),
       ...(row.comment ? { comment: String(row.comment) } : {}),
       ...(row.definition ? { definition: String(row.definition).trim() } : {}),

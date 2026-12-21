@@ -5,6 +5,12 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 
 ## 0.4.5 (not released yet)
 
+- A relation that row level security filters for the connected role is no
+  longer measured: every claim over it is `unverifiable` with the reason,
+  where a filtered table used to be reported as a confirmed dead table and a
+  good join out of it as rejected. `doctor` counts them before a run and the
+  summary repeats the count. Bypassing roles are unaffected: a superuser, a
+  role with `BYPASSRLS`, or the relations' owner where they do not force it.
 - A partition small enough to fit in a few pages is read whole instead of
   sampled, and a partitioned table is sampled leaf by leaf rather than through
   its parent. One percentage derived from the whole tree used to be pushed

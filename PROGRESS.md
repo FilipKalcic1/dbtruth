@@ -6790,3 +6790,55 @@ of each lost point, in the format of section 4.7 of the plan.
   (live), 0 fail, exit 0. `npm run acceptance -- --task T8.8`: 100/100 over
   15 checks.
 - Commit: T8.8: Small partitions sampled, not gambled on (score 100)
+
+## T8.3 Row level security detected
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, 5.2 on fixtures, and
+  T8.3 as written; `src/doctor.ts`, `src/extract.ts` (`listRelations`,
+  `readCatalog`), `src/verify.ts` (`nothingToMeasure`, `measureDeadTable`),
+  `src/cli.ts` (`summary`), `src/safety.ts` (`DESCRIBED_RELATIONS`, as the
+  home of a shared SQL fragment), and `test/fixtures/roles.sql` for how a
+  fixture makes a role.
+- Asked for by a reader of the Reddit thread, in nearly the words the task
+  already used: a policy that hides parent rows looks exactly like orphans.
+- The fixture first: `test/fixtures/rls.sql`, registered at `85-rls.sql`, with
+  the three bypasses separated. Verified against all three roles before a line
+  of src was written: `dbtruth` (superuser) sees 300 tickets, 50 forced, 20
+  agents; `tenant_blind` sees 0, 0, 20; `tickets_owner` sees 300, 0, 20 —
+  owner of `tickets`, which does not force the policy, and filtered by
+  `forced`, which does. The detection predicate was then run as each of the
+  three roles and gave exactly those answers before being wired in.
+- Tests first, red for the reason the task describes: with `tenant_blind`,
+  `tickets` was a **confirmed dead table** reading `{"exact":1,"count":0}`
+  over a table holding 300 rows, and the join out of it was rejected. A3 was
+  green from the start, which is what it is for: a bypassing role must not
+  move.
+- Implemented in four places: the catalog reads the predicate per relation;
+  `Table.rowSecurity` carries it, and nothing else is added, so the model
+  still sees the relation's schema, which is true whatever its rows;
+  `nothingToMeasure` and `measureDeadTable` refuse to measure a filtered
+  relation and say why; `doctor` counts them before a run, and the summary
+  repeats the count. `check` and `measure_join` inherit it through `verify`.
+- The sabotage check found a real defect. Five sabotages went red at once,
+  but ignoring `FORCE ROW LEVEL SECURITY` stayed **green**: the predicate had
+  been written twice, in `extract.ts` and in `doctor.ts`, so breaking one left
+  the other right, and no test measured over a forced relation at all — only
+  doctor's count covered the difference. Fixed at the cause: one
+  `FILTERED_BY_ROW_SECURITY` in `safety.ts` beside `DESCRIBED_RELATIONS`, used
+  by both, and A3 extended with the owner of `forced`. Rerun: A1 and the new
+  test both red, so the hole is closed.
+- One existing check amended, named here because 4.4 requires it: T8.4's
+  `readme` check pinned `(planned for 0.5.0)` in the README's row level
+  security paragraph, and T8.3's Docs removes that promise. T8.4's A1 is "No
+  'next release' in the README", which `readme.test.ts` already guards with
+  "the README promises nothing for a release it does not name", so the check
+  now runs that test instead of pinning text a later task is meant to delete.
+  Not loosened: the guard is stronger, since it covers the whole README.
+- One transient to note, not a defect: a full `npm run acceptance` reported
+  every `verify` gate failing at once. Postgres had been stopped underneath
+  it; `verify` on its own exited 0 immediately after, and the next full run
+  was clean. Worth knowing before chasing a ghost.
+- Gates as a non-root user: `npm run verify` 397 tests, 395 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.3`: 100/100 over
+  11 checks and the sabotage item.
+- Commit: T8.3: Row level security detected (score 100)

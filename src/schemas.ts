@@ -34,6 +34,8 @@ export type Table = {
   rowEstimate: number; // -1 when unknown: a view, or a table nothing could size, holding at least the sample size of rows
   estimateSource?: "catalog" | "partitions" | "pilot"; // where rowEstimate came from; none when it is a count, or unknown
   unmeasured?: string; // why the sample could not be read; null rates and distinct counts are then 0, since nothing was measured
+  /** row level security filters this relation for the connected role: the rows read are not all of its rows (T8.3). */
+  rowSecurity?: true;
   primaryKey: string[] | null;
   /** One entry per declared foreign key, its columns kept together in the catalog's order; one column is a list of one. */
   foreignKeys: { columns: string[]; refTable: string; refColumns: string[] }[];
