@@ -17,6 +17,38 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   on it. Repeatable; for a full run, `check` and `mcp`. A run records the
   hidden columns in `context/snapshot.json`, and `check` hides them again
   unasked. A name that matches no column is warned about.
+- A foreign key over more than one column is measured whole, and a broken one
+  no longer passes `check`. Up to 0.4.5 such a key was split into one
+  relationship per column, each of which can match every row while the key
+  itself is broken: on the new `composite` fixture the pair matches 75 of 100
+  rows where each column alone matches every one. A row with a null in any of
+  its key columns is not an orphan, as a null single column was not. Nothing
+  moves for a key over one column: same id, same statement, same numbers, and
+  a snapshot written by 0.4.x still checks unchanged. A database that declares
+  a composite key sees its schema fingerprint move once, since its
+  description was wrong before.
+- A join is now measured for fan-out as well as for orphans. A join to a key
+  that is not unique matches every row, reports no orphan and still multiplies
+  rows: on the new `fanout` fixture it turns 500 rows into 550 and a
+  `SUM(total_cents)` of 500,000 into 550,000. Such a join carries
+  `maxRowsPerKey` and `fanOut` and says in words that an aggregate through it
+  double-counts. A join to a whole primary key sends no extra statement, since
+  one row per key is a fact of the schema. Every measurement also says whether
+  it was `exact` or taken on a sample.
+- A relation that row level security filters for the connected role is no
+  longer measured: every claim over it is `unverifiable` with the reason,
+  where a filtered table used to be reported as a confirmed dead table and a
+  good join out of it as rejected. `doctor` counts them before a run and the
+  summary repeats the count. Bypassing roles are unaffected: a superuser, a
+  role with `BYPASSRLS`, or the relations' owner where they do not force it.
+- A partition small enough to fit in a few pages is read whole instead of
+  sampled, and a partitioned table is sampled leaf by leaf rather than through
+  its parent. One percentage derived from the whole tree used to be pushed
+  down to every partition, and because `TABLESAMPLE SYSTEM` picks whole pages,
+  a one-page partition returned all of its rows or none: on a tree of 200,000
+  rows beside a 50-row partition holding the only odd value, seven of the ten
+  sample seeds missed it and the column was reported clean, the same way on
+  every rerun. A plain table's statement is unchanged.
 
 ## 0.5.2 (2026-12-19)
 
@@ -93,48 +125,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   is refused.
 - Not in this release, though the documentation named 0.5.0 for them:
   composite foreign keys measured whole, and row level security detected.
-  Both are still planned; the pages no longer name a release.
+  Both are built and are in Unreleased above; the pages no longer name a
+  release for anything.
 
 ## 0.4.5 (2026-12-08)
 
-- A join is now measured for fan-out as well as for orphans. A join to a key
-  that is not unique matches every row, reports no orphan and still multiplies
-  rows: on the new `fanout` fixture it turns 500 rows into 550 and a
-  `SUM(total_cents)` of 500,000 into 550,000. Such a join carries
-  `maxRowsPerKey` and `fanOut` and says in words that an aggregate through it
-  double-counts. A join to a whole primary key sends no extra statement, since
-  one row per key is a fact of the schema. Every measurement also says whether
-  it was `exact` or taken on a sample.
-- A relation that row level security filters for the connected role is no
-  longer measured: every claim over it is `unverifiable` with the reason,
-  where a filtered table used to be reported as a confirmed dead table and a
-  good join out of it as rejected. `doctor` counts them before a run and the
-  summary repeats the count. Bypassing roles are unaffected: a superuser, a
-  role with `BYPASSRLS`, or the relations' owner where they do not force it.
-- A partition small enough to fit in a few pages is read whole instead of
-  sampled, and a partitioned table is sampled leaf by leaf rather than through
-  its parent. One percentage derived from the whole tree used to be pushed
-  down to every partition, and because `TABLESAMPLE SYSTEM` picks whole pages,
-  a one-page partition returned all of its rows or none: on a tree of 200,000
-  rows beside a 50-row partition holding the only odd value, seven of the ten
-  sample seeds missed it and the column was reported clean, the same way on
-  every rerun. A plain table's statement is unchanged.
-- A foreign key over more than one column is measured whole, and a broken one
-  no longer passes `check`. Up to 0.4.5 such a key was split into one
-  relationship per column, each of which can match every row while the key
-  itself is broken: on the new `composite` fixture the pair matches 75 of 100
-  rows where each column alone matches every one. A row with a null in any of
-  its key columns is not an orphan, as a null single column was not. Nothing
-  moves for a key over one column: same id, same statement, same numbers, and
-  a snapshot written by 0.4.x still checks unchanged. A database that declares
-  a composite key sees its schema fingerprint move once, since its
-  description was wrong before.
-- `--dry-run` prints the request a run would send to the model, and sends
-  nothing. It needs no API key, writes no file and exits `0`, so the README's
-  claims about what leaves the machine can be checked against your own
-  database before you have a key: `npx dbtruth --dry-run > request.json`. What
-  it prints is byte for byte what a full run would send, which a test pins.
-  `--no-samples` and `--reveal` change it as they change a real run.
 - A schema too large for the model's input loses its least joined tables
   first, by how many foreign keys each declares or is pointed at by, where it
   lost the end of the alphabet. Choosing them took 21.9 s on 3,000 relations
