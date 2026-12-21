@@ -106,6 +106,11 @@ test("missing_key: from the schema", () => {
   assert.equal(decide(m("missing_key", { hasPrimaryKey: 1 }), config).status, "rejected");
 });
 
+test("missing_key: a relation that cannot have a primary key is missing none, so the suspicion is rejected", () => {
+  assert.equal(decide(m("missing_key", { canHavePrimaryKey: 0 }), config).status, "rejected", "measured from the catalog, and disproved: not unverifiable");
+  assert.equal(decide(m("missing_key", { canHavePrimaryKey: 0, hasPrimaryKey: 0 }), config).status, "rejected", "whatever else the numbers say, a key that cannot exist is never a finding");
+});
+
 test("other kinds are unverifiable", () => {
   assert.equal(decide(m("other", {}), config).status, "unverifiable");
 });

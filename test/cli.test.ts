@@ -110,12 +110,13 @@ test("--dotenv reads the file it names, and a missing one exits 1 with one line 
   const { root, api } = repository();
   mkdirSync(join(root, "settings"));
   writeFileSync(join(root, "settings", "db.env"), "DATABASE_URL=postgres://nobody:pw@localhost:1/none\n");
-  // The URL is only in the named file, so the run gets past it and stops for want of a key, before any network.
+  // The URL is only in the named file, so the run gets past it and, with no key to stop for, fails on the database the
+  // URL names, where nothing listens.
   const file = join("..", "..", "settings", "db.env");
   const named = cli(["--dotenv", file], api);
   assert.equal(named.status, 1);
   assert.equal(named.stderr.split("\n")[0], `reading settings from ${file}`);
-  assert.match(named.stderr, /^dbtruth: no API key found\. /m);
+  assert.match(named.stderr, /^dbtruth: could not connect to the database: nothing is listening at the host and port in the URL/m);
 
   const missing = cli(["--dotenv", "nope.env"], api);
   assert.equal(missing.status, 1);
@@ -154,22 +155,20 @@ test("--dry-run is listed in --help, with the run command's other flags", () => 
   const result = cli(["--help"], cwd);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^\s*--dry-run\s+\S/m, "the flag and one line on what it does");
-  assert.match(result.stdout, /print the request .*instead of sending it/, result.stdout);
+  assert.match(result.stdout, /write the request a run sends first to this file/, result.stdout);
 });
 
-test("--dry-run needs no API key: it stops before the model, and says what it is doing on stderr", () => {
-  // The URL points at a port nothing listens on, so a run that got past the settings would fail to connect. The point
-  // here is the order: with no key, a full run stops at the API check, and a dry run must get past it to the database.
+test("--dry-run needs no API key, and fails at the database it cannot reach, never at a key check", () => {
+  // The URL points at a port nothing listens on, so a run that got past the settings fails to connect. The point here
+  // is the order: a dry run builds the request from the database, so it must reach the database, and it must never
+  // stop to look for a key on the way. Since 0.5.0 a run without a key does not stop for one either: it measures the
+  // joins the schema declares, so the key check is no longer what separates the two.
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-cli-"));
   writeFileSync(join(cwd, ".env"), "DATABASE_URL=postgres://nobody:pw@127.0.0.1:1/none\n");
-
-  const full = cli([], cwd);
-  assert.equal(full.status, 1);
-  assert.match(full.stderr, /no API key found/, "a full run stops at the API check");
 
   const dry = cli(["--dry-run"], cwd);
   assert.equal(dry.status, 1, "it still has to reach the database");
   assert.doesNotMatch(dry.stderr, /API key/, "a dry run never looks for a key");
   assert.match(dry.stderr, /could not connect to the database/, dry.stderr);
-  assert.equal(dry.stdout, "", "nothing is printed when there is no request to print");
+  assert.equal(dry.stdout, "", "stdout is data only, and there is no request to write");
 });

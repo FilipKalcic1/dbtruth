@@ -82,8 +82,8 @@ test("A1 the composite id lists its columns, and the query it carries reruns to 
     assert.ok(again.ok, `the query a human would rerun must run: ${again.ok ? "" : again.message}\n${query}`);
     const row = again.rows[0]!;
     assert.deepEqual(
-      { total: Number(row.total), hits: Number(row.hits), nulls: Number(row.nulls) },
-      { total: numbers.total, hits: numbers.hits, nulls: numbers.nulls },
+      { total: Number(row.total), orphans: Number(row.orphans), nulls: Number(row.nulls) },
+      { total: numbers.total, orphans: numbers.orphans, nulls: numbers.nulls },
       `rerunning the stored query gave other numbers:\n${query}`,
     );
   } finally {
@@ -150,8 +150,15 @@ test("A3 a single-column relationship's id, query and numbers did not move", LIM
   const { status, measurement } = verified.verdicts[id]!;
   assert.equal(status, "broken");
   assert.deepEqual(pick(measurement.numbers, NUMBERS), { total: 500, hits: 440, orphans: 60, hit: 0.88, nulls: 0 });
-  // The statement a single column produces, word for word as every 0.4.x wrote it.
-  assert.match(measurement.query, /^SELECT count\(f\."customer_id"\) AS total, count\(\*\) - count\(f\."customer_id"\) AS nulls, count\(\*\) FILTER \(WHERE EXISTS \(/, measurement.query);
+  // The statement a single column produces, word for word what a single-column key produces without this task: one
+  // value kept as v, counted by count(f.v), and looked up by the plain NOT EXISTS, with no FILTER over a column list
+  // and no vN anywhere. Generalizing the key to a list of columns must leave a key of one exactly as it was.
+  assert.match(
+    measurement.query,
+    /^WITH f AS MATERIALIZED \(SELECT s\."customer_id" AS v FROM .* s\)\nSELECT count\(f\.v\) AS total, count\(\*\) - count\(f\.v\) AS nulls,\n {7}\(SELECT count\(\*\) FROM f o WHERE o\.v IS NOT NULL AND NOT EXISTS \(SELECT 1 FROM "public"\."customers" t WHERE t\."id" = o\.v\)\) AS orphans/,
+    measurement.query,
+  );
+  assert.doesNotMatch(measurement.query, /\bv0\b|FILTER \(WHERE f\.v0/, "a key of one column is not spelled as a list of one");
   assert.deepEqual(pick(measurement.numbers, ["orphansAbove", "orphansBelow"]), { orphansAbove: 60, orphansBelow: 0 }, "and it is still weighed by where its orphans fall");
 });
 

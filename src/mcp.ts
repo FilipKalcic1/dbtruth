@@ -8,7 +8,8 @@
 //
 // No model is called, so no API key is needed. A name from the agent is a key to look up in the catalog that same call
 // reads, never SQL, and a condition's value is only ever $1. An answer carries only what a full run's outputs carry:
-// names, types, counts, rates, the values of categorical columns, and queries. One connection, opened by the first call
+// names, types, counts, rates and queries; the values of categorical columns only when the server was started with
+// --with-samples, as a full run sends them only with it; and never a value of a column --hide names. One connection, opened by the first call
 // that needs it and closed when the client goes; the calls that use it run one at a time, each with a budget of its own.
 // stdout carries the protocol and nothing else.
 
@@ -30,6 +31,14 @@ import { confine, joinLine, OUTPUT_DIR, SNAPSHOT_FILE, tableFileName } from "./w
 export type Opened = { db: Connection; cfg: Config };
 export type Reply = { content: { type: "text"; text: string }[]; isError?: true };
 
+/**
+ * What the person who started the server lets its answers carry, never the agent: the values of categorical columns
+ * (--with-samples, off by default as for a full run), and the columns no value is read of (--hide).
+ */
+export type Exposure = { samples: boolean; hide: string[] };
+
+const NOTHING_SHOWN: Exposure = { samples: false, hide: [] };
+
 // A key the tool does not take is refused, never dropped, and so is half a condition: either would measure the whole
 // join in place of the branch asked for.
 // A column is one name, or the names of a key over more than one, in its own order: given apart, a key over two
@@ -48,7 +57,8 @@ const JoinSchema = z
 export type Join = z.infer<typeof JoinSchema>;
 
 /** The four tools' handlers over project's context/ and one connection, opened when a call first needs it; exported for in-process tests. */
-export function tools(project: string, open: () => Promise<Opened>) {
+export function tools(project: string, open: () => Promise<Opened>, exposure: Exposure = NOTHING_SHOWN) {
+  const hide = new Set(exposure.hide);
   let held: Opened | undefined;
   // Each call that uses the database waits for the one before. None rejects, so one that fails never stops the next.
   let turn: Promise<unknown> = Promise.resolve();
@@ -109,16 +119,16 @@ export function tools(project: string, open: () => Promise<Opened>) {
       return reply(readFileSync(path, "utf8"));
     },
 
-    describeTable: ({ table }: { table: string }) => withDatabase((db, cfg) => describeTable(db, cfg, table)),
+    describeTable: ({ table }: { table: string }) => withDatabase((db, cfg) => describeTable(db, cfg, table, { samples: exposure.samples, hide })),
 
-    measureJoin: (asked: Join) => withDatabase((db, cfg) => measureJoin(db, cfg, asked)),
+    measureJoin: (asked: Join) => withDatabase((db, cfg) => measureJoin(db, cfg, asked, hide)),
 
     async check(): Promise<Reply> {
       // Read and checked before anything connects, as by dbtruth check.
       const snapshot = readSnapshot(project, join(project, OUTPUT_DIR, SNAPSHOT_FILE));
       if (typeof snapshot === "string") return refuse(snapshot);
       return withDatabase(async (db, cfg) => {
-        const report = await remeasure(db, cfg, snapshot);
+        const report = await remeasure(db, cfg, snapshot, exposure.hide);
         return reply(reportLines(report).join("\n"), JSON.stringify(report, null, 2));
       });
     },
@@ -126,8 +136,9 @@ export function tools(project: string, open: () => Promise<Opened>) {
 }
 
 /** Serves the tools on stdin and stdout until the client closes stdin or the process is stopped, then closes the connection. */
-export async function serve(opts: { project: string; version: string; open: () => Promise<Opened>; err: (line: string) => void }): Promise<void> {
-  const handlers = tools(opts.project, opts.open);
+export async function serve(opts: { project: string; version: string; open: () => Promise<Opened>; err: (line: string) => void; exposure?: Exposure }): Promise<void> {
+  const exposure = opts.exposure ?? NOTHING_SHOWN;
+  const handlers = tools(opts.project, opts.open, exposure);
   await new Promise<void>((closed) => {
     const handle = serveStdio(
       () => {
@@ -145,7 +156,9 @@ export async function serve(opts: { project: string; version: string; open: () =
           "describe_table",
           {
             description:
-              "A table or view as the database holds it now: keys, size (rowEstimate -1 is unknown), and per column the type, null rate and distinct count on a sample, with the allowed values of a column that has a few short ones. Use it for a table context/ has no file for, or when the schema may have changed. Name it as context/ does: table, or schema.table outside public.",
+              "A table or view as the database holds it now: keys, size (rowEstimate -1 is unknown), and per column the type, null rate and distinct count on a sample" +
+              (exposure.samples ? ", with the allowed values of a column that has a few short ones" : "; no values (the server was started without --with-samples)") +
+              ". Use it for a table context/ has no file for, or when the schema may have changed. Name it as context/ does: table, or schema.table outside public.",
             inputSchema: z.strictObject({ table: z.string() }),
           },
           handlers.describeTable,
@@ -181,12 +194,15 @@ export async function serve(opts: { project: string; version: string; open: () =
   await handlers.close();
 }
 
-/** describe_table: the relation as the catalog and a sample describe it now. */
-async function describeTable(db: Db, cfg: Config, table: string): Promise<Reply> {
+/**
+ * describe_table: the relation as the catalog and a sample describe it now. Values only as a full run sends them: none
+ * unless the server was started with --with-samples, and then only the value lists of categorical columns.
+ */
+async function describeTable(db: Db, cfg: Config, table: string, shown: { samples: boolean; hide: Set<string> }): Promise<Reply> {
   const found = lookUp(await readCatalog(db), table);
   if (typeof found === "string") return refuse(found);
-  // No sample row is shown, so none is read: only the value lists of categorical columns leave the database.
-  const { tables, skipped } = await extract(db, { ...cfg, sampleRowsShown: 0 }, [found], { samples: true, reveal: new Set() });
+  // No sample row is shown, so none is read: at most the value lists of categorical columns leave the database.
+  const { tables, skipped } = await extract(db, { ...cfg, sampleRowsShown: 0 }, [found], { samples: shown.samples, reveal: new Set(), hide: shown.hide });
   if (skipped.length > 0) return refuse(notExamined(found.name));
   return reply(JSON.stringify(described(tables[0]!), null, 2));
 }
@@ -197,7 +213,7 @@ function plural(n: number): string {
 }
 
 /** measure_join: one join, claimed as prompt A would claim it, measured and decided as a full run measures and decides it. */
-async function measureJoin(db: Db, cfg: Config, asked: Join): Promise<Reply> {
+async function measureJoin(db: Db, cfg: Config, asked: Join, hide: Set<string>): Promise<Reply> {
   const catalog = await readCatalog(db);
   // Every column of either side is looked up in the catalog before any of them is written into SQL (R8).
   const fromColumns = columnsOf({ column: asked.from_column });
@@ -221,7 +237,7 @@ async function measureJoin(db: Db, cfg: Config, asked: Join): Promise<Reply> {
     confidence: 1,
     reason: "measure_join",
   };
-  const extracted = await extract(db, cfg, catalog.filter((r) => r === from || r === to), { samples: false, reveal: new Set() });
+  const extracted = await extract(db, cfg, catalog.filter((r) => r === from || r === to), { samples: false, reveal: new Set(), hide });
   // verify would call a relation the budget skipped unknown.
   if (extracted.skipped.length > 0) return refuse(notExamined(extracted.skipped[0]!));
   const claims = { entities: [], tables: [], relationships: [claim], suspicions: [], questions: [] };
@@ -280,6 +296,7 @@ function described(t: Table) {
       nullable: c.nullable,
       ...(t.unmeasured === undefined ? { nullRate: c.nullRate, distinct: c.distinct } : {}),
       values: c.values,
+      ...(c.hidden ? { hidden: true } : {}),
     })),
   };
 }

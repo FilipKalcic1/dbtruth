@@ -207,20 +207,18 @@ test("a connection the server closes while the model answers stops the run with 
   assert.equal(model.requests.length, 1, "stopped at the first statement after the model's answer");
 });
 
-test("the CLI exits 1 with a clear message when no API key can be resolved, before touching the database", () => {
-  // Empty ANTHROPIC_API_KEY makes the SDK fail credential resolution client-side, so this needs no network.
-  // The bad database URL proves the order: the API is checked first, so "could not connect" never appears.
+test("the CLI with no API key does not stop for it: it goes on to the database, which here fails, and exits 1 for that", () => {
+  // Since 0.5.0 a missing key is not an error: the run measures without a model. The bad database URL is what fails.
   const result = spawnSync(process.execPath, ["--import", TSX, fileURLToPath(CLI), "--url", "postgres://nobody:pw@localhost:1/none"], {
     cwd: mkdtempSync(join(tmpdir(), "dbtruth-it-")),
     encoding: "utf8",
     env: { ...process.env, ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", DATABASE_URL: "" },
   });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /no API key found/);
-  assert.match(result.stderr, /ANTHROPIC_API_KEY/);
+  assert.match(result.stderr, /could not connect/);
+  assert.doesNotMatch(result.stderr, /no API key found/);
   assert.doesNotMatch(result.stderr, /Could not resolve authentication method/, "the SDK's own sentence, which names ways to sign in dbtruth does not use");
-  assert.doesNotMatch(result.stderr, /could not connect/, "the database must not be touched before the API check");
-  assert.doesNotMatch(result.stdout, /Sending to/);
+  assert.doesNotMatch(result.stdout + result.stderr, /Sending to/);
 });
 
 test("the CLI exits 1 when no URL is configured", () => {
@@ -509,6 +507,23 @@ test("the fingerprint changes when a column is added in a copy of fixture_templa
   assert.notEqual(await fingerprint(copy.url), original);
 });
 
+test("a view redefined in a copy of fixture_template, its columns unchanged, changes the fingerprint", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  const schema = async () => {
+    const db = await connect(copy.url, config);
+    try {
+      return schemaOf(await readCatalog(db));
+    } finally {
+      await db.close();
+    }
+  };
+  const before = await schema();
+  await copy.sql("CREATE OR REPLACE VIEW shipped_orders AS SELECT id, customer_id, total_cents, created_at FROM orders WHERE lower(btrim(status)) = 'pending'");
+  const after = await schema();
+  assert.deepEqual(after.relations, before.relations, "the same relations, columns and types");
+  assert.notEqual(after.fingerprint, before.fingerprint);
+});
+
 test("a relation whose name needs quoting is listed as the catalog names it", { timeout: 60_000 }, async (t) => {
   const copy = await copyOfFixture(t);
   await copy.sql('CREATE SCHEMA "odd schema"');
@@ -539,115 +554,33 @@ test("two views are one relation when the catalog gives them the same definition
   );
 });
 
+test("a missing key claimed of the fixture's view and materialized view is rejected from the catalog: a run that claims only those finds nothing and exits 0", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-it-"));
+  const out: string[] = [];
+  const suspicions = ["shipped_orders", "order_totals"].map((name) => ({ kind: "missing_key" as const, tables: [name], detail: "no primary key" }));
+  const model = fakeModel({ ...cannedClaims, relationships: [], suspicions });
+  const started = performance.now();
+  const code = await run({ url: FIXTURE_URL, samples: true, reveal: [], json: true, flags: {}, cwd, env: {}, out: (l) => out.push(l), err: () => {} }, { transport: model.transport });
+  const { verdicts } = JSON.parse(out.join("\n")) as Verified;
+  assert.deepEqual(
+    suspicions.map((s) => verdicts[suspicionId(s)]),
+    [
+      { status: "rejected", measurement: { query: "-- from the schema: pg_class.relkind is 'v' for shipped_orders, a view, which cannot have a primary key", numbers: { canHavePrimaryKey: 0 } } },
+      { status: "rejected", measurement: { query: "-- from the schema: pg_class.relkind is 'm' for order_totals, a materialized view, which cannot have a primary key", numbers: { canHavePrimaryKey: 0 } } },
+    ],
+    "Postgres refuses a primary key on either, so neither is missing one; order_totals was never refreshed, and the catalog answers all the same",
+  );
+  assert.equal(code, 0, "no finding: the run exits 0, where a key that cannot exist made it exit 2");
+  const tableFile = (name: string) => readFileSync(join(cwd, "context", "tables", `${name}.md`), "utf8");
+  assert.deepEqual(
+    ["shipped_orders", "order_totals"].map((name) => tableFile(name).includes("missing_key")),
+    [false, false],
+    "a rejected suspicion appears in neither relation's file",
+  );
+  assert.ok(performance.now() - started < 60_000);
+});
+
 const liveKey = process.env.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_AUTH_TOKEN;
-
-test("--dry-run prints the contextualize request byte for byte, writes nothing and sends nothing", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
-  const common = { url: FIXTURE_URL, samples: true, reveal: [], json: false, flags: {}, env: {} } satisfies Partial<RunOptions>;
-
-  // The request a real run would send, recorded by the offline transport.
-  const sent = mkdtempSync(join(tmpdir(), "dbtruth-dry-sent-"));
-  const model = fakeModel();
-  const full = await run({ ...common, cwd: sent, out: () => {}, err: () => {} }, { transport: model.transport });
-  assert.equal(full, 2, "the fixture has findings");
-  const request = JSON.parse(model.requests[0]!) as { messages: { content: string }[] };
-  const userMessage = request.messages[0]!.content;
-
-  // The same request, printed instead of sent. A transport that throws proves the model is never reached.
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await run(
-    { ...common, dryRun: true, cwd, out: (l) => out.push(l), err: (l) => err.push(l) },
-    {
-      transport: () => {
-        throw new Error("a dry run must not reach the model");
-      },
-    },
-  );
-
-  assert.equal(code, 0, `a dry run measures nothing, so it has no findings: ${err.join("\n")}`);
-  assert.equal(out.length, 1, "one line on stdout: the request");
-  assert.equal(out[0], userMessage, "the printed request is the one a run would send, byte for byte");
-  JSON.parse(out[0]!) as unknown;
-  assert.deepEqual(readdirSync(cwd), [], "a dry run writes no context/ and no snapshot");
-  assert.match(err[0]!, /^Sending to claude-sonnet-5 at effort low /, "the disclosure line still comes first, on stderr");
-  for (const line of [...out, ...err]) assert.doesNotMatch(line, CANARY, "no hidden value on either stream");
-});
-
-test("--dry-run: stdout carries only the request, so it can be redirected to a file", () => {
-  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-dry-"));
-  // No key in the environment: the flag has to work without one.
-  const env = { ...process.env, DATABASE_URL: FIXTURE_URL, ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "" };
-  const result = spawnSync(process.execPath, ["--import", TSX, fileURLToPath(CLI), "--dry-run"], { cwd, env, encoding: "utf8", timeout: 60_000 });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
-  const printed = JSON.parse(result.stdout) as Extract;
-  assert.equal(result.stdout, `${JSON.stringify(printed)}\n`, "the whole of stdout is the request and one newline");
-  assert.equal(printed.tables.length, 11);
-  assert.match(result.stderr, /Nothing else leaves this machine\.$/m, "the human-facing lines are on stderr");
-  assert.doesNotMatch(result.stdout, CANARY);
-  assert.doesNotMatch(result.stderr, CANARY);
-  assert.equal(existsSync(join(cwd, "context")), false);
-});
-
-test("--dry-run with --json says on stderr that the JSON is the request, not the analysis", async () => {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await run(
-    { url: FIXTURE_URL, samples: true, reveal: [], json: true, dryRun: true, flags: {}, env: {}, cwd: mkdtempSync(join(tmpdir(), "dbtruth-dry-")), out: (l) => out.push(l), err: (l) => err.push(l) },
-    { transport: () => Promise.reject(new Error("never called")) },
-  );
-  assert.equal(code, 0);
-  assert.equal(out.length, 1, "--json adds nothing to stdout: there is no Verified object to print");
-  assert.ok(
-    err.some((l) => l === "--dry-run: the JSON on stdout is the request, not the analysis, which a dry run never builds"),
-    err.join("\n"),
-  );
-});
-
-test("--dry-run shows what --no-samples and --reveal do before anything is sent", async () => {
-  const request = async (over: Partial<RunOptions>) => {
-    const out: string[] = [];
-    const code = await run(
-      {
-        url: FIXTURE_URL,
-        samples: true,
-        reveal: [],
-        json: false,
-        flags: {},
-        env: {},
-        dryRun: true,
-        cwd: mkdtempSync(join(tmpdir(), "dbtruth-dry-")),
-        out: (l) => out.push(l),
-        err: () => {},
-        ...over,
-      },
-      { transport: () => Promise.reject(new Error("never called")) },
-    );
-    assert.equal(code, 0);
-    return { text: out[0]!, extract: JSON.parse(out[0]!) as Extract };
-  };
-  const emailOf = (e: Extract) => e.tables.find((t) => t.name === "customers")!.columns.find((c) => c.name === "email")!;
-
-  const byDefault = await request({});
-  assert.equal(emailOf(byDefault.extract).visible, false, "a high-cardinality column is hidden by default");
-  assert.doesNotMatch(byDefault.text, CANARY, "so its values are not in the request");
-  assert.ok(
-    byDefault.extract.tables.some((t) => t.samples.length > 0),
-    "sample rows are sent by default",
-  );
-
-  const without = await request({ samples: false });
-  assert.ok(
-    without.extract.tables.every((t) => t.samples.length === 0),
-    "--no-samples empties every samples array, and the printed request shows it",
-  );
-  assert.ok(without.text.length < byDefault.text.length, "which makes the request smaller");
-
-  const revealed = await request({ reveal: ["customers.email"] });
-  assert.equal(emailOf(revealed.extract).visible, true, "--reveal shows the column");
-  assert.match(revealed.text, CANARY, "and really does put its values in the request, which is why this flag exists: a dry run shows the cost before it is paid");
-});
 
 test("live: every seeded problem appears in context/README.md", { skip: !liveKey && "set ANTHROPIC_API_KEY to run the live test" }, async () => {
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-live-"));

@@ -63,6 +63,8 @@ export type SafetyOptions = {
 
 // Postgres SQLSTATE codes and classes.
 const READ_ONLY_SQL_TRANSACTION = "25006";
+/** Where docs/setup.md shows the SQL for a role that can only read, which the warning for an unproven session points to. */
+const READ_ONLY_ROLE = "https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#a-role-that-can-only-read";
 const QUERY_CANCELED = "57014";
 const INVALID_CATALOG_NAME = "3D000";
 const CONNECTION_EXCEPTION_CLASS = "08";
@@ -212,6 +214,8 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
   } catch (e) {
     throw new Error(connectFailure(e, opts.statementTimeoutSeconds));
   }
+  // Before anything is read: the password has crossed already, and the rows would follow it.
+  if (plainTextAcrossNetwork(client.host, Boolean(client.ssl), url, process.env.PGSSLMODE)) opts.warn?.(PLAIN_TEXT_ACROSS_NETWORK);
 
   // What opens the transaction every statement runs in. A pooler in transaction mode keeps one server connection for
   // a whole transaction, so both settings hold for the statement, and neither outlives it.
@@ -226,7 +230,7 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
     throw new Error(`the server accepted the connection but refused to set up a read-only session${state ? ` (${state})` : ""}`);
   }
   if (!proof.proven) {
-    opts.warn?.(`the session asked for read-only mode but could not prove it: ${proof.detail}. dbtruth still issues only SELECT statements.`);
+    opts.warn?.(`the session asked for read-only mode but could not prove it: ${proof.detail}. dbtruth still issues only SELECT statements. Connect as a role that can only read: ${READ_ONLY_ROLE}`);
   }
 
   let budgetMs = opts.budgetSeconds * MS_PER_SECOND;
@@ -269,7 +273,7 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
       results = await charged(() => client.query(`${begin};\n${sql}\n; ROLLBACK`));
     } catch (e) {
       // The server skips what follows a failed statement, the rollback with it, and the transaction stays open.
-      await client.query("ROLLBACK");
+      if (!endedSession(e)) await client.query("ROLLBACK");
       throw e;
     }
     return Array.isArray(results) ? results[STATEMENT_RESULT] : results;
@@ -294,7 +298,12 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
       result = await inTurn(() => inOwnTransaction(sql, params, budgeted));
     } catch (e) {
       const state = sqlState(e);
-      if (isConnectionLoss(state)) throw new Error(`database connection lost: ${errorMessage(e)}`);
+      if (isConnectionLoss(state)) {
+        // The server's reason, when it gave one, is truer than the driver's words for the socket it closed after it,
+        // which the listener may have heard first.
+        if (state !== undefined) lost = errorMessage(e);
+        throw new Error(`database connection lost: ${errorMessage(e)}`);
+      }
       if (state === QUERY_CANCELED) return { ok: false, reason: "timeout", message: errorMessage(e), sqlState: state };
       // The server's words for a value that does not fit its type, or that a function raised an error on, quote it.
       const quotesData = state?.startsWith(DATA_EXCEPTION_CLASS) || state?.startsWith(PLPGSQL_ERROR_CLASS);
@@ -340,7 +349,7 @@ async function inTransaction<T>(client: pg.Client, begin: string, work: () => Pr
     await client.query(begin);
     result = await work();
   } catch (e) {
-    await client.query("ROLLBACK");
+    if (!endedSession(e)) await client.query("ROLLBACK");
     throw e;
   }
   await client.query("ROLLBACK");
@@ -398,6 +407,45 @@ function connectFailure(e: unknown, timeoutSeconds: number): string {
   }
   if (code) return `could not connect to the database (${code})`;
   return "could not connect to the database";
+}
+
+/**
+ * The server answered the statement by ending the session: a class 08 connection exception or a class 57 shutdown,
+ * not a cancelled statement. No transaction is left to roll back, and a rollback sent anyway fails on the closed
+ * connection in the driver's words, which would be thrown in place of the server's. A driver error, with no SQLSTATE,
+ * is not taken for one: the connection may still be open, its transaction with it.
+ */
+function endedSession(e: unknown): boolean {
+  const state = sqlState(e);
+  return state !== undefined && isConnectionLoss(state);
+}
+
+/** What connect warns of a connection that crosses a network in plain text. It names no host, user or database. */
+export const PLAIN_TEXT_ACROSS_NETWORK =
+  "the connection is not encrypted, and the server is not on this machine: the password and the rows dbtruth reads cross the network as plain text. End the URL with ?sslmode=verify-full, or with ?sslmode=disable if a plain connection is meant";
+
+/** The sslmode that says a plain connection is meant, in the URL or in PGSSLMODE, as libpq and pg read it. */
+const SSLMODE_DISABLE = "disable";
+
+/**
+ * Whether the connection crosses a network in plain text without having been asked to. pg encrypts a connection only
+ * when the URL or PGSSLMODE asks it to, and one that asked and could not have it fails to connect: pg falls back to
+ * nothing. So a connection made without TLS is plain text, and it crosses a network unless the server is on this
+ * machine: localhost, an address in 127.0.0.0/8, ::1, or a Unix socket's directory. sslmode=disable, in the URL's own
+ * parameter or in PGSSLMODE, says plain text is meant. A URL the URL parser cannot read names no sslmode here, so such a
+ * connection is warned of.
+ */
+export function plainTextAcrossNetwork(host: string, encrypted: boolean, url: string, pgsslmode: string | undefined): boolean {
+  if (encrypted || onThisMachine(host)) return false;
+  const sslmode = URL.canParse(url) ? new URL(url).searchParams.get("sslmode") : null;
+  return sslmode !== SSLMODE_DISABLE && pgsslmode !== SSLMODE_DISABLE;
+}
+
+/** A host that names this machine: a Unix socket's directory, localhost, an address in 127.0.0.0/8, or ::1. */
+function onThisMachine(host: string): boolean {
+  if (host.startsWith("/")) return true;
+  const bare = host.replace(/^\[(.*)\]$/, "$1");
+  return bare === "localhost" || bare === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bare);
 }
 
 /** A client-side failure (no SQLSTATE), a class 08 connection exception, or a class 57 shutdown. */
@@ -496,32 +544,44 @@ export type SampleConfig = {
 export type Leaf = { schema: string; name: string; pages: number };
 
 /**
+ * How TABLESAMPLE picks rows. SYSTEM takes whole pages, so it reads only the pages it keeps, but rows that sit together
+ * on disk, such as one bad import's, come into a sample all together or not at all. BERNOULLI keeps each row on its
+ * own, which reads every page, as a full scan does, and gives a share that moves far less from one seed to another.
+ */
+export type SampleMethod = "system" | "bernoulli";
+
+/** The SQL keyword of each method, so that the text of a statement never comes from the setting itself. */
+const SAMPLE_METHOD_SQL: Record<SampleMethod, string> = { system: "SYSTEM", bernoulli: "BERNOULLI" };
+
+/**
  * A bounded source of rows, wrapped in parentheses: a plain LIMIT when the table is no larger than
- * the sample or when random is false, otherwise TABLESAMPLE SYSTEM sized from the row estimate
- * to yield about sampleRows rows, repeatable so two statements see the same pages, and cut only
- * when the estimate was low by more than sampleOversample (pages come in file order, so a cut keeps
- * the oldest).
+ * the sample or when random is false, otherwise TABLESAMPLE by method, SYSTEM unless given, sized from
+ * the row estimate to yield about sampleRows rows, repeatable so two statements see the same rows, and
+ * cut only when the estimate was low by more than sampleOversample (rows come in file order, so a cut
+ * keeps the oldest).
  *
- * Given the leaves of a partitioned parent, each is sampled on its own instead of the parent once.
- * Naming the parent pushes one percentage, derived from the whole tree, down to every leaf, and
- * SYSTEM picks whole pages: over a leaf of a few pages that returns all of its rows or none of
- * them, never a share, so an anomaly that lives only there is lost on a page lottery the fixed seed
- * reproduces. A leaf of at most sampleWholeLeafMaxPages pages is therefore read whole, which is a
- * few pages and cannot be lost, and the rest are sampled at the same percentage as before. The
- * whole ones come first, so a LIMIT that cuts takes from the sampled share, which is robust, and
- * not from them. A tree of more leaves than sampleMaxLeafBranches is sampled over the parent as
- * before: the statement would cost more to plan than the sample costs to read.
+ * Given the leaves of a partitioned parent, each is read on its own instead of the parent once. Naming the
+ * parent pushes one percentage, derived from the whole tree, down to every leaf, and SYSTEM picks whole
+ * pages: over a leaf of a few pages that returns all of its rows or none of them, never a share, so an
+ * anomaly that lives only there is lost on a page lottery the fixed seed reproduces. A leaf of at most
+ * sampleWholeLeafMaxPages pages is therefore read whole, which is a few pages and cannot be lost, and the
+ * rest are sampled by the same method and percentage as before. The whole ones come first, so a LIMIT that
+ * cuts takes from the sampled share, which is robust, and not from them. A tree of more leaves than
+ * sampleMaxLeafBranches is sampled over the parent as before: the statement would cost more to plan than
+ * the sample costs to read. BERNOULLI narrows the same gap by reading every page, at a cost that grows as
+ * the share shrinks; reading the small leaves whole costs a few pages whatever the method.
  */
 export function sampleSource(
   t: { schema: string; name: string; rowEstimate: number },
   cfg: SampleConfig,
   random = true,
+  method: SampleMethod = "system",
   leaves?: Leaf[],
 ): string {
   if (!random || t.rowEstimate <= cfg.sampleRows) return `(SELECT * FROM ${qualified(t)} LIMIT ${cfg.sampleRows})`;
   const percent = Number(((cfg.sampleRows / t.rowEstimate) * 100).toPrecision(4));
   const sampled = (of: { schema: string; name: string }) =>
-    `SELECT * FROM ${qualified(of)} TABLESAMPLE SYSTEM (${percent}) REPEATABLE (${cfg.sampleSeed})`;
+    `SELECT * FROM ${qualified(of)} TABLESAMPLE ${SAMPLE_METHOD_SQL[method]} (${percent}) REPEATABLE (${cfg.sampleSeed})`;
   const limit = `LIMIT ${cfg.sampleRows * cfg.sampleOversample}`;
   if (!leaves || leaves.length === 0 || leaves.length > cfg.sampleMaxLeafBranches) {
     return `(${sampled(t)} ${limit})`;
@@ -544,9 +604,10 @@ export async function querySampled(
   cfg: SampleConfig,
   build: (source: string) => string,
   params: unknown[] = [],
+  method: SampleMethod = "system",
   leaves?: Leaf[],
 ): Promise<{ source: string; result: QueryResult }> {
-  const sampled = sampleSource(t, cfg, true, leaves);
+  const sampled = sampleSource(t, cfg, true, method, leaves);
   const plain = sampleSource(t, cfg, false);
   let source = sampled;
   let result = await db.query(build(source), params);

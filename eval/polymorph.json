@@ -1,0 +1,60 @@
+{
+  "key": 1,
+  "database": "polymorph",
+  "source": "test/fixtures/polymorph.sql, loaded by docker-compose.yml",
+  "fingerprints": [
+    {
+      "fingerprint": "sha256:b46a07aad68a1edc40b39ceed42091f4d32d1a8008a992ed535a90bbe8cc7fa1",
+      "takenOn": "Postgres 12, 14, 16 and 18"
+    }
+  ],
+  "complete": true,
+  "premises": [],
+  "problems": [
+    {
+      "claim": "relationship:comments.commentable_id->photos.id[commentable_type=photo]",
+      "status": "broken",
+      "why": "polymorph.sql, problem 1: the photo rows point at photos 1 to 60, and photos stops at 40.",
+      "proof": "SELECT count(*) = 180 AND count(p.id) = 120 AS holds FROM comments c LEFT JOIN photos p ON p.id = c.commentable_id WHERE c.commentable_type = 'photo'"
+    },
+    {
+      "claim": "relationship:invoices.account_id->accounts.id",
+      "status": "broken",
+      "why": "polymorph.sql, problem 2: accounts 10 to 19 are missing, and invoices point at them.",
+      "proof": "SELECT count(*) = 200 AND count(a.id) = 160 AS holds FROM invoices i LEFT JOIN accounts a ON a.id = i.account_id"
+    },
+    {
+      "claim": "relationship:refunds.account_id->accounts.id",
+      "status": "broken",
+      "why": "polymorph.sql, problem 3: five refunds point at accounts -1 to -5.",
+      "proof": "SELECT count(*) = 20 AND count(a.id) = 15 AS holds FROM refunds r LEFT JOIN accounts a ON a.id = r.account_id"
+    },
+    {
+      "claim": "suspicion:missing_key:refunds",
+      "status": "confirmed",
+      "why": "polymorph.sql, problem 3: refunds has no key.",
+      "proof": "SELECT NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'refunds'::regclass AND contype = 'p') AS holds"
+    }
+  ],
+  "facts": [
+    {
+      "claim": "relationship:comments.commentable_id->posts.id[commentable_type=post]",
+      "status": "confirmed",
+      "why": "polymorph.sql, problem 1: the post rows point at posts 1 to 100, and all exist.",
+      "proof": "SELECT count(*) = 300 AND count(p.id) = 300 AS holds FROM comments c LEFT JOIN posts p ON p.id = c.commentable_id WHERE c.commentable_type = 'post'"
+    }
+  ],
+  "traps": [
+    {
+      "claim": "relationship:comments.commentable_id->posts.id",
+      "why": "polymorph.sql, problem 1: without its condition the reference matches every row, because every photo id from 1 to 60 is also a post id; the 180 photo rows do not point at posts.",
+      "proof": "SELECT count(*) FILTER (WHERE commentable_type = 'photo') = 180 AS holds FROM comments"
+    },
+    {
+      "claim": "relationship:comments.commentable_id->photos.id",
+      "why": "The 300 post rows do not point at photos, so the column as a whole does not reference photos; only the photo branch does, and that branch is the problem.",
+      "proof": "SELECT count(*) FILTER (WHERE commentable_type = 'post') = 300 AS holds FROM comments"
+    }
+  ],
+  "neutral": []
+}

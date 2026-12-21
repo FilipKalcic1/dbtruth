@@ -16,8 +16,23 @@
 // costs a claim its own measurement.
 
 import type { Config } from "./config.js";
-import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult } from "./safety.js";
-import { columnsOf, declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type Relationship, type Suspicion, type Table } from "./schemas.js";
+import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult, type SampleMethod } from "./safety.js";
+import {
+  columnsOf,
+  declares,
+  findTable,
+  relationshipId,
+  sqlString,
+  suspicionId,
+  type Claims,
+  type Extract,
+  type IntegerKey,
+  type Measurement,
+  type RelationKind,
+  type Relationship,
+  type Suspicion,
+  type Table,
+} from "./schemas.js";
 
 /** The leaves of a partitioned relation, so a measurement samples a tree the way its statistics were taken (T8.8). */
 export type LeafLookup = (t: { name: string }) => Leaf[] | undefined;
@@ -79,40 +94,46 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
     return skip(claimId, kind, `${r.from.table}.${on.name} is not categorical, so no condition on it is measured`);
   }
 
+  // Only the source is sampled; each sampled row is then looked up in the whole target, so an orphan is a value no row
+  // of the target holds, never one that only fell outside a sample of it. The sample is kept once (MATERIALIZED), and
+  // the orphans are counted by a plain NOT EXISTS in the WHERE of a statement over it, which the planner makes an anti
+  // join: a hash of the target, or a probe of its index, but never a scan of the target per row. The sample's rows are
+  // picked one by one (joinSampleMethod), so orphans that sit together on disk do not come into it all together or not
+  // at all. Once a datatype mismatch forces it, both sides are compared as text.
+  //
   // The whole key is matched at once: a pair of values no row of the target holds is an orphan even where each value
-  // alone is held by some row. The target is probed per row through its index when the key's columns lead the primary
-  // key in its order and are compared as they are; otherwise, or once a datatype mismatch forces a comparison as text
-  // that no index serves, it is read once, deduplicated and hashed, which the planner batches to disk when it is
-  // large. A row with a null in any of its key columns is not an orphan, as a null single column is not: Postgres's
-  // default MATCH SIMPLE takes such a key for satisfied, so those rows leave total and are counted as nulls instead.
-  // With one column each expression below is what every 0.4.x sent, word for word.
+  // alone is held by some row. A row with a null in any of its key columns is not an orphan, as a null single column is
+  // not: Postgres's default MATCH SIMPLE takes such a key for satisfied, so those rows leave total and are counted as
+  // nulls instead. With one column every expression below is what a single-column key has always sent, word for word.
   const single = fromColumns.length === 1;
-  const keyed = toColumns.every((c, i) => to.primaryKey?.[i] === c);
-  const cols = fromColumns.map((c) => `f.${q(c)}`);
-  const counts = single
-    ? `count(${cols[0]}) AS total, count(*) - count(${cols[0]}) AS nulls`
-    : `count(*) FILTER (WHERE ${cols.map((c) => `${c} IS NOT NULL`).join(" AND ")}) AS total` +
-      `, count(*) FILTER (WHERE ${cols.map((c) => `${c} IS NULL`).join(" OR ")}) AS nulls`;
+  const vs = fromColumns.map((_, i) => (single ? "v" : `v${i}`));
   const { rows, params, note } = claimRows(r);
-  // Where the key is one integer column probed through the index, the orphans past its highest and past its lowest
-  // value are counted too: a value past either end matches nothing, and each end is one lookup in the key's index. The
-  // ends themselves never leave the database. A key over more than one column has no one range to fall outside of.
-  const ends =
-    single && isIntegerColumn(from, fromColumns[0]!) && isIntegerColumn(to, toColumns[0]!)
-      ? `, count(*) FILTER (WHERE ${cols[0]} > (SELECT max(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_above` +
-        `, count(*) FILTER (WHERE ${cols[0]} < (SELECT min(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_below`
-      : "";
-  const sql = (source: string, cast: string) =>
+  const kept = fromColumns.map((c, i) => `s.${q(c)} AS ${vs[i]}`).join(", ");
+  const counts = single
+    ? "count(f.v) AS total, count(*) - count(f.v) AS nulls"
+    : `count(*) FILTER (WHERE ${vs.map((v) => `f.${v} IS NOT NULL`).join(" AND ")}) AS total` +
+      `, count(*) FILTER (WHERE ${vs.map((v) => `f.${v} IS NULL`).join(" OR ")}) AS nulls`;
+  // Where the target column leads its primary key and both columns are integers, compared as they are, the orphans past
+  // the key's highest and past its lowest value are counted too: a value past either end matches nothing, and each end
+  // is one lookup in the key's index. The ends themselves never leave the database. A key over more than one column has
+  // no one range to fall outside of.
+  const keyed = single && to.primaryKey?.[0] === toColumns[0] && isIntegerColumn(from, fromColumns[0]!) && isIntegerColumn(to, toColumns[0]!);
+  const ends = (cast: string) =>
     keyed && !cast
-      ? `SELECT ${counts}, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${toColumns.map((c, i) => `t.${q(c)} = ${cols[i]}`).join(" AND ")})) AS hits${ends}
-  FROM ${rows(source)} f`
-      : `SELECT ${counts}, count(t.${single ? "v" : "v0"}) AS hits
-  FROM ${rows(source)} f LEFT JOIN (SELECT DISTINCT ${toColumns.map((c, i) => `${q(c)}${cast} AS ${single ? "v" : `v${i}`}`).join(", ")} FROM ${qualified(to)}) t ON ${toColumns.map((_, i) => `t.${single ? "v" : `v${i}`} = ${cols[i]}${cast}`).join(" AND ")}`;
-  const { query: statement, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", leaves(from));
-  if (!result.ok) return skip(claimId, kind, result.message, statement + note);
+      ? `, count(*) FILTER (WHERE f.v > (SELECT max(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_above` +
+        `, count(*) FILTER (WHERE f.v < (SELECT min(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_below`
+      : "";
+  const sql = (source: string, cast: string) => `WITH f AS MATERIALIZED (SELECT ${kept} FROM ${rows(source)} s)
+SELECT ${counts},
+       (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${toColumns.map((c, i) => `t.${q(c)}${cast} = o.${vs[i]}${cast}`).join(" AND ")})) AS orphans${ends(cast)}
+  FROM f`;
+  const { query: statement, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod, leaves(from));
+  const query = statement + note;
+  if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
   const total = Number(row?.total);
-  const hits = Number(row?.hits);
+  const orphans = Number(row?.orphans);
+  const hits = total - orphans;
   const nulls = Number(row?.nulls);
   if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, statement + note, { total, nulls });
   // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
@@ -127,12 +148,11 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
   // join double-counts with no orphan to show for it. Where the target columns ARE its whole primary key, one row per
   // key is a fact of the schema and no statement is sent (T8.10).
   const fan = unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, leaves(from));
-  const query = statement + (fan?.query ? `;\n${fan.query}` : "") + note;
   return {
     claimId,
     kind,
-    query,
-    numbers: { total, hits, orphans: total - hits, hit: hits / total, nulls, exact, ...split, ...(fan?.numbers ?? {}) },
+    query: query + (fan?.query ? `;\n${fan.query}` : ""),
+    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...split, ...(fan?.numbers ?? {}) },
   };
 }
 
@@ -167,7 +187,7 @@ async function measureFanOut(
     `SELECT sum(l.lc) FILTER (WHERE r.rc > 0) AS matched_left, sum(l.lc * r.rc) AS output_rows, max(r.rc) AS max_rows_per_key
   FROM (SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
   CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) r`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params, leaves);
+  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves);
   if (!result.ok) return undefined;
   const row = result.rows[0];
   const matchedLeft = Number(row?.matched_left);
@@ -234,7 +254,7 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
   const sql = (source: string) => `SELECT count(*) AS candidates, count(*) FILTER (WHERE k.lo <= v.lo AND k.hi >= v.hi) AS also_fits
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,
        (${arms.join("\n        UNION ALL ")}) k`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params, leaves(from));
+  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves(from));
   if (!result.ok) return m;
   const row = result.rows[0];
   // The note, which gives $1 for both statements, stays last.
@@ -264,7 +284,8 @@ async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: 
  * Always an aggregate, so it returns exactly one row whatever the table's size.
  */
 export function deadTableQuery(table: Table, cfg: Pick<Config, "sampleRows">): { query: string; exact: boolean; fromSchema?: Record<string, number> } {
-  const timeColumns = table.columns.filter((c) => typeFamily(c.type) === "time");
+  // A hidden column's newest value is a value (--hide): it dates nothing.
+  const timeColumns = table.columns.filter((c) => typeFamily(c.type) === "time" && c.hidden !== true);
   const exact = table.rowEstimate >= 0 && table.rowEstimate <= cfg.sampleRows;
   // Whole days, so the number kept is the one the statement reruns to on the same day, and a snapshot of an unchanged
   // database stays the same until the data is a day older. Rounded up, so it is over a whole staleAfterDays exactly when
@@ -335,7 +356,7 @@ async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, 
 
   const col = `${q(s.column)}::text`;
   const sql = (src: string) => `SELECT count(DISTINCT ${col}) AS distinct_values, count(DISTINCT lower(btrim(${col}))) AS canonical_forms FROM ${src} s`;
-  const { result, source } = await querySampled(db, table, cfg, sql, [], leaves(table));
+  const { result, source } = await querySampled(db, table, cfg, sql, [], "system", leaves(table));
   const query = sql(source);
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const distinctValues = Number(result.rows[0]?.distinct_values);
@@ -377,7 +398,7 @@ async function measureDuplicateEntity(db: Db, cfg: Config, extract: Extract, cla
     `WITH a AS MATERIALIZED (SELECT DISTINCT ${cols("a", cast)} FROM ${source} a)
 SELECT (SELECT count(*) FROM a) AS total,
        (SELECT count(*) FROM (SELECT * FROM a INTERSECT SELECT ${cols("b", cast)} FROM ${qualified(other)} b) i) AS matched`;
-  const { query, result, cast } = await runWithTextFallback(db, cfg, a, intersect(b), [], "", leaves(a));
+  const { query, result, cast } = await runWithTextFallback(db, cfg, a, intersect(b), [], "", "system", leaves(a));
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const total = Number(result.rows[0]?.total);
   const matched = Number(result.rows[0]?.matched);
@@ -386,7 +407,7 @@ SELECT (SELECT count(*) FROM a) AS total,
   // The other way too, over b's sampled rows against all of a, from the cast the first way needed: a table that holds a
   // copy of a smaller one is its duplicate from the smaller one's side, whichever the claim named first. One that cannot
   // be measured leaves the first way's numbers and statement as they are.
-  const back = await runWithTextFallback(db, cfg, b, intersect(a), [], cast, leaves(b));
+  const back = await runWithTextFallback(db, cfg, b, intersect(a), [], cast, "system", leaves(b));
   if (!back.result.ok) return { claimId, kind, query, numbers: { ...numbers, overlap: matched / total } };
   const totalReverse = Number(back.result.rows[0]?.total);
   const matchedReverse = Number(back.result.rows[0]?.matched);
@@ -394,18 +415,28 @@ SELECT (SELECT count(*) FROM a) AS total,
   return { claimId, kind, query: `${query};\n${back.query}`, numbers: { ...numbers, overlap: matched / total, totalReverse, matchedReverse, overlapReverse } };
 }
 
-/** From the schema: is there a primary key? */
+/**
+ * From the schema: is there a primary key? Of a view or a materialized view, which Postgres refuses one, whether it can
+ * have one, and it cannot: answered by the catalog, even of a materialized view never refreshed, which cannot be read.
+ */
 function measureMissingKey(extract: Extract, claimId: string, s: Suspicion): Measurement {
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
+  if (table.kind !== "table") {
+    const query = `-- from the schema: pg_class.relkind is '${KEYLESS_RELKIND[table.kind]}' for ${table.name}, a ${table.kind}, which cannot have a primary key`;
+    return { claimId, kind, query, numbers: { canHavePrimaryKey: 0 } };
+  }
   return { claimId, kind, query: `-- from the schema: pg_constraint with contype = 'p' on ${table.name}`, numbers: { hasPrimaryKey: table.primaryKey ? 1 : 0 } };
 }
+
+/** The pg_class.relkind of each kind of relation that cannot have a primary key; a table, partitioned or not, can. */
+const KEYLESS_RELKIND: Record<Exclude<RelationKind, "table">, string> = { view: "v", "materialized view": "m" };
 
 // ---------- helpers ----------
 
 /**
- * Runs the native comparison over a sampled source, or from startCast the comparison as text; if the server reports a
+ * Runs the native comparison over a source sampled by method, or from startCast the comparison as text; if the server reports a
  * datatype mismatch on the native one, compares as text once. Returns the cast the statement ran with.
  */
 async function runWithTextFallback(
@@ -415,13 +446,14 @@ async function runWithTextFallback(
   sql: (source: string, cast: string) => string,
   params: unknown[] = [],
   startCast = "",
+  method: SampleMethod = "system",
   leaves: Leaf[] | undefined = undefined,
 ): Promise<{ query: string; result: QueryResult; cast: string }> {
   let cast = startCast;
-  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, leaves);
+  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves);
   if (cast === "" && !result.ok && result.reason === "error" && result.sqlState !== undefined && DATATYPE_MISMATCH_STATES.includes(result.sqlState)) {
     cast = "::text";
-    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, leaves));
+    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves));
   }
   return { query: sql(source, cast), result, cast };
 }

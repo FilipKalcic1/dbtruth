@@ -11,14 +11,14 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } from "./check.js";
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
-import { contextualize } from "./contextualize.js";
+import { contextualize, declaredClaims } from "./contextualize.js";
 import { doctor } from "./doctor.js";
 import { leafIndex, extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
-import { createModel, DEFAULT_MODEL, type Model, type Transport } from "./model.js";
+import { createModel, DEFAULT_MODEL, requestBody, validate, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
-import type { Verified } from "./schemas.js";
-import { readSnapshot, serialize, toSnapshot } from "./snapshot.js";
+import { claimsSchema, type Claims, type Verified } from "./schemas.js";
+import { readInputFile, readSnapshot, serialize, toSnapshot } from "./snapshot.js";
 import { assemble, describeKinds, EXIT_FAILURE, EXIT_FINDINGS, EXIT_OK, exitCode } from "./verdict.js";
 import { verify } from "./verify.js";
 import { OUTPUT_DIR, persist, SNAPSHOT_FILE, write } from "./write.js";
@@ -26,6 +26,7 @@ import { OUTPUT_DIR, persist, SNAPSHOT_FILE, write } from "./write.js";
 // package.json is one level up from both src/ under tsx and dist/ once installed.
 const VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const SNAPSHOT = `${OUTPUT_DIR}/${SNAPSHOT_FILE}`;
+const DRY_RUN = `${OUTPUT_DIR}/dry-run-payload.json`;
 // The skill, beside package.json in the package, and in .claude/ at the repository root once init --skill installs it.
 const SKILL = "skills/dbtruth/SKILL.md";
 
@@ -35,9 +36,16 @@ export type RunOptions = {
   dotenv?: string;
   samples: boolean;
   reveal: string[];
+  /** "table.column" entries whose values never leave the database (--hide), recorded in the snapshot for check. */
+  hide?: string[];
   json: boolean;
-  /** Build the request and print it on out instead of sending it: no model, no key, no file written. */
-  dryRun?: boolean;
+  /** The file, relative to cwd, to write the first request's body to in place of sending anything. */
+  dryRun?: string;
+  /**
+   * The file, relative to cwd, that holds the answer to the request --dry-run writes, from a model the user runs
+   * themselves (their coding agent), read in place of asking the API.
+   */
+  claims?: string;
   flags: Overrides;
   cwd: string;
   env: Record<string, string | undefined>;
@@ -56,22 +64,28 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
   if (!found) return EXIT_FAILURE;
   const { env, cfg, url } = found;
 
-  // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id.
-  // A dry run creates no model at all: it prints the request instead of sending one, so it needs no key, and the
-  // check that would reject a missing one must not stand between a user and seeing what their database would send.
+  // 2. Prove the API is reachable with this key and model before touching the database. Sends only the model id. A dry
+  // run sends nothing at all, and nor does a run without a key: it measures what the schema declares.
+  // An answer from a file is read, kind and size checked, before anything connects; it is validated once the tables are
+  // known. A run with one sends nothing to a model, with a key or without.
   const model = env.ANTHROPIC_MODEL || DEFAULT_MODEL;
-  let ai: Model | undefined;
-  if (!opts.dryRun) {
-    ai = createModel({
-      rawDir: join(opts.cwd, OUTPUT_DIR),
-      model,
-      maxOutputTokens: cfg.modelMaxOutputTokens,
-      ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
-      ...(deps.transport ? { transport: deps.transport } : {}),
-    });
-    await ai.preflight();
+  const answer = opts.claims === undefined ? undefined : readInputFile(opts.cwd, opts.claims, `--claims ${opts.claims}: no such file`);
+  if (typeof answer === "object") {
+    opts.err(answer.error);
+    return EXIT_FAILURE;
   }
-  if (opts.dryRun && opts.json) opts.err("--dry-run: the JSON on stdout is the request, not the analysis, which a dry run never builds");
+  const keyless = opts.dryRun === undefined && answer === undefined && !env.ANTHROPIC_API_KEY && !deps.transport;
+  const ai =
+    opts.dryRun === undefined && answer === undefined && !keyless
+      ? createModel({
+          rawDir: join(opts.cwd, OUTPUT_DIR),
+          model,
+          maxOutputTokens: cfg.modelMaxOutputTokens,
+          ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
+          ...(deps.transport ? { transport: deps.transport } : {}),
+        })
+      : undefined;
+  await ai?.preflight();
 
   // 3. Connect through safety, prove read-only.
   const db = await connect(url, { ...cfg, warn: (message) => opts.err(`WARNING: ${message}`) });
@@ -81,35 +95,43 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const version = await db.catalog("SELECT current_setting('server_version_num')::int AS num");
     if (!version.ok) throw new Error(`could not read the server version: ${version.message}`);
     const serverVersionNum = Number(version.rows[0]!.num);
-    const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal) });
+    const hide = opts.hide ?? [];
+    const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal), hide: new Set(hide) });
     for (const miss of raw.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
-    const { extract: extracted, reduced } = fitToContext(raw, cfg);
+    for (const miss of raw.unmatchedHide ?? []) opts.err(unmatchedHide(miss));
+    // Trimmed to the model's input only where there is one to send it to.
+    const { extract: extracted, reduced } = keyless || answer !== undefined ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
     const effort = effortFor(extracted.schemaTokens, cfg);
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
-    opts.err(
-      `Sending to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
+    if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare");
+    else if (opts.claims !== undefined) opts.err(`--claims ${opts.claims}: nothing is sent to a model; the run measures the claims in that file`);
+    else opts.err(
+      `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
         `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
         (extracted.skipped.length ? ` (${extracted.skipped.length} skipped)` : "") +
-        `, schema and per-column statistics, ` +
         (opts.samples
-          ? `${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--no-samples off, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
-          : `no sample rows (--no-samples on, --reveal ignored)`) +
+          ? `, schema, per-column statistics, the values of categorical columns and ${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--with-samples on, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
+          : `, schema and per-column statistics; no sample rows and no lists of values (--with-samples off, --reveal ignored)`) +
+        (hide.length ? `; never the values of ${hide.join(", ")} (--hide)` : "") +
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
-
-    // 6. A dry run stops here and prints what step 7 would have sent. There is no model exactly when --dry-run was
-    // given, so the absence of one is the test. It is the same object, serialized by the same call model.ask() makes,
-    // so the two cannot drift: an integration test pins them byte for byte.
-    if (!ai) {
-      opts.out(JSON.stringify(extracted));
-      return EXIT_OK;
-    }
+    if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
 
     // 7. Contextualize. 8. Verify. 9. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
-    const claims = await contextualize(ai, extracted, { effort });
+    let claims: Claims;
+    if (ai) claims = await contextualize(ai, extracted, { effort });
+    else if (answer !== undefined) {
+      // Checked as the API's reply is, against this database's tables. Unlike the API, a file is not asked twice.
+      const read = validate(answer, claimsSchema(extracted.tables));
+      if (!read.ok) {
+        opts.err(`--claims ${opts.claims}: not an answer to the request --dry-run writes: ${read.error}`);
+        return EXIT_FAILURE;
+      }
+      claims = read.value;
+    } else claims = declaredClaims(extracted);
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
     const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog), leafIndex(catalog));
@@ -120,19 +142,61 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const modelMs = { contextualize: t1 - t0, write: performance.now() - t2 };
     opts.err(`write: ${Object.keys(files).length} files, ${seconds(modelMs.write)}${withheld ? `; ${withheld}` : ""}`);
 
-    // 10. Write the files and the snapshot, print the summary, exit. The snapshot lists every relation of the catalog.
-    const snapshot = serialize(toSnapshot(verified, catalog, cfg, { toolVersion: VERSION, serverVersionNum }));
+    // 9. Write the files and the snapshot, print the summary, exit. The snapshot lists every relation of the catalog.
+    const snapshot = serialize(toSnapshot(verified, catalog, cfg, { toolVersion: VERSION, serverVersionNum }, hide));
     const saved = persist(opts.cwd, { ...files, [SNAPSHOT]: snapshot });
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
     if (opts.json) opts.out(JSON.stringify(verified, null, 2));
     for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped, extracted.tables.filter((t) => t.rowSecurity).length)) opts.err(line);
-    const used = ai.usage();
-    if (used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
-    if (used.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
+    const used = ai?.usage();
+    if (used && used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
+    if (used?.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
+    if (keyless) for (const line of withoutModel(claims.relationships.length)) opts.err(line);
+    if (opts.claims !== undefined) for (const line of fromAgent(opts.claims)) opts.err(line);
     return exitCode(verified);
   } finally {
     await db.close();
   }
+}
+
+/** A --hide entry that named no column: said loudly, since the user meant something to stay hidden and nothing was. */
+function unmatchedHide(entry: string): string {
+  return `WARNING: --hide ${entry}: no such column, nothing hidden; name it as table.column, or schema.table.column outside public`;
+}
+
+/** What a run without a key wrote, what it did not and why, and how to get the rest. */
+function withoutModel(joins: number): string[] {
+  return [
+    `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
+    "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+    "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
+    `or with no key: have your coding agent answer the request npx dbtruth --dry-run writes, and run npx dbtruth --claims <file> with its answer; see ${AGENT_AS_MODEL}`,
+  ];
+}
+
+/** Where the docs say how a user's own coding agent answers prompt A in place of the API. */
+const AGENT_AS_MODEL = "https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model";
+
+/** What a run with --claims wrote, and what it did not and why. */
+function fromAgent(file: string): string[] {
+  return [
+    `from ${file}: context/tables/ and context/snapshot.json written, every claim in it measured on the database`,
+    "not written: context/README.md and context/ENTITIES.md, which a run writes from a second request to the model; the per-table files hold what each table is for",
+  ];
+}
+
+/** Writes the body of the request a run sends first to file, relative to cwd, and says so: 0, or 1 when it cannot be written. */
+function dryRun(opts: Pick<RunOptions, "cwd" | "err">, file: string, body: object): number {
+  try {
+    const path = resolve(opts.cwd, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(body, null, 2) + "\n");
+  } catch (e) {
+    opts.err(`could not write ${file}: ${errorMessage(e)}`);
+    return EXIT_FAILURE;
+  }
+  opts.err(`dry run: nothing was sent; ${file} holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.`);
+  return EXIT_OK;
 }
 
 export type CheckOptions = {
@@ -146,6 +210,8 @@ export type CheckOptions = {
   json: boolean;
   /** The comment file, relative to cwd. */
   markdown?: string;
+  /** Hidden besides the columns the snapshot names as hidden. */
+  hide?: string[];
   flags: Overrides;
   cwd: string;
   env: Record<string, string | undefined>;
@@ -168,7 +234,7 @@ export async function runCheck(opts: CheckOptions): Promise<number> {
   }
   const db = await connect(found.url, { ...found.cfg, warn: (message) => opts.err(`WARNING: ${message}`) });
   try {
-    const report = await remeasure(db, found.cfg, snapshot);
+    const report = await remeasure(db, found.cfg, snapshot, opts.hide ?? []);
     for (const line of reportLines(report)) opts.err(line);
     // The comment first: a check that cannot write it has not done what it was asked, and prints no JSON.
     if (opts.markdown !== undefined) {
@@ -190,6 +256,10 @@ export async function runCheck(opts: CheckOptions): Promise<number> {
 export type McpOptions = Pick<RunOptions, "url" | "dotenv" | "flags" | "cwd" | "env" | "err"> & {
   /** The directory whose context/ the tools read and whose .env is looked for first, relative to cwd. */
   project?: string;
+  /** describe_table lists the values of categorical columns, as a full run's --with-samples does; off by default. */
+  samples?: boolean;
+  /** "table.column" entries no tool reads a value of. */
+  hide?: string[];
 };
 
 /**
@@ -218,7 +288,7 @@ export async function runMcp(opts: McpOptions): Promise<number> {
     if (!found) throw new Error(lines.join("\n"));
     return { db: await connect(found.url, { ...found.cfg, warn: (message) => opts.err(`WARNING: ${message}`) }), cfg: found.cfg };
   };
-  await serve({ project, version: VERSION, open, err: opts.err });
+  await serve({ project, version: VERSION, open, err: opts.err, exposure: { samples: opts.samples ?? false, hide: opts.hide ?? [] } });
   return EXIT_OK;
 }
 
@@ -236,10 +306,10 @@ const DOTENV = [
 ].join("\n");
 
 /**
- * What init prints last, word for word as README.md's quick start shows it, less the steps already done in dir: filling
+ * What init prints last, word for word as the quick start of docs/setup.md shows it, less the steps already done in dir: filling
  * in the .env once it sets both settings, as a run reads it (one that cannot be read, or the one init writes, sets
  * none), and the run once a snapshot is beside it. On native Windows npx is a batch file, which Claude Code
- * starts only through cmd. test/init.test.ts holds these and the README equal.
+ * starts only through cmd. test/init.test.ts holds these and that page equal.
  */
 function nextSteps(dir: string, platform: NodeJS.Platform): string[] {
   const values = readDotEnv(dir);
@@ -425,20 +495,29 @@ export async function main(argv: string[]): Promise<number> {
     // Options after a subcommand's name are its own, so doctor's --url is not taken for the full run's.
     .enablePositionalOptions();
   withDatabaseOptions(program)
-    .option("--reveal <table.column>", "show one hidden column's values to the model (repeatable)", collect)
-    .option("--no-samples", "send schema and statistics only, no sample rows")
+    .option("--reveal <table.column>", "with --with-samples, show one hidden column's values to the model (repeatable)", collect)
+    .option(HIDE_FLAG, HIDE_HELP, collect)
+    .addOption(new Option("--with-samples", "also send the values of categorical columns and a few sample rows, other columns hidden").conflicts("samples"))
+    .option("--no-samples", "the default since 0.5.0, kept so that scripts using it still run: schema and statistics only")
     .option("--json", "print the Verified object as JSON to stdout")
-    .option("--dry-run", "print the request that would be sent to the model instead of sending it; needs no API key")
+    .option("--dry-run [file]", `write the request a run sends first to this file (default ${DRY_RUN}) and send nothing; no API key needed`)
+    .addOption(
+      new Option("--claims <file>", "measure the answer to that request that your own coding agent wrote to this file, in place of asking the API; no API key needed").conflicts("dryRun"),
+    )
     .option(`--${EFFORT_FLAG} <level>`, `auto, low, medium, high, xhigh or max (env ${EFFORT_ENV})`);
   withTunables(program);
   program.action(async (o) => {
+    if (o.samples === false) err("note: --no-samples is the default since 0.5.0 and changes nothing; --with-samples sends sample rows and value lists");
     code = await run({
       url: o.url,
       dotenv: o.dotenv,
-      samples: o.samples !== false,
+      samples: Boolean(o.withSamples),
       reveal: o.reveal ?? [],
+      hide: o.hide ?? [],
       json: Boolean(o.json),
-      dryRun: Boolean(o.dryRun),
+      // --dry-run= with no file is a dry run too, never a run that sends.
+      ...(o.dryRun !== undefined ? { dryRun: typeof o.dryRun === "string" && o.dryRun !== "" ? o.dryRun : DRY_RUN } : {}),
+      ...(o.claims !== undefined ? { claims: String(o.claims) } : {}),
       flags: overrides(o),
       cwd: process.cwd(),
       env: process.env,
@@ -467,7 +546,8 @@ export async function main(argv: string[]): Promise<number> {
     .option("--snapshot <path>", "the snapshot to check, relative to the current directory", SNAPSHOT)
     .addOption(new Option("--fail-on <when>", "exit 2 on a regression or a stale item, on any change, or never").choices(FAIL_ON).default("regression"))
     .option("--json", "print the report as JSON to stdout")
-    .option("--markdown <path>", "write the report as a pull request comment to this file, relative to the current directory");
+    .option("--markdown <path>", "write the report as a pull request comment to this file, relative to the current directory")
+    .option(HIDE_FLAG, `${HIDE_HELP}; the columns the snapshot hid stay hidden without it`, collect);
   withDatabaseOptions(check);
   withTunables(check);
   check.action(async (own) => {
@@ -480,6 +560,7 @@ export async function main(argv: string[]): Promise<number> {
       failOn: o.failOn,
       json: Boolean(o.json),
       markdown: o.markdown,
+      hide: hidden(program.opts(), own),
       flags: overrides(o),
       cwd: process.cwd(),
       env: process.env,
@@ -490,13 +571,16 @@ export async function main(argv: string[]): Promise<number> {
   const mcp = program
     .command("mcp")
     .description("serve context/ and measurements to an agent over MCP on stdin and stdout, without a model or an API key")
-    .option("--project <dir>", "the directory whose context/ the tools read and whose .env is looked for first (default: CLAUDE_PROJECT_DIR, else the current directory)");
+    .option("--project <dir>", "the directory whose context/ the tools read and whose .env is looked for first (default: CLAUDE_PROJECT_DIR, else the current directory)")
+    .option("--with-samples", "describe_table also lists the values of categorical columns, as a full run with --with-samples sends them; off by default")
+    .option(HIDE_FLAG, HIDE_HELP, collect);
   withDatabaseOptions(mcp, ", relative to the project directory");
   withTunables(mcp);
   mcp.action(async (own) => {
     // As for check: the program's options before `mcp`, and its own after the name, which win. stdout is the protocol's.
     const o = { ...program.opts(), ...own };
-    code = await runMcp({ url: o.url, dotenv: o.dotenv, project: o.project, flags: overrides(o), cwd: process.cwd(), env: process.env, err });
+    // Only its own: --with-samples before `mcp` is the full run's, and says nothing about what the tools answer.
+    code = await runMcp({ url: o.url, dotenv: o.dotenv, project: o.project, samples: Boolean(own.withSamples), hide: hidden(program.opts(), own), flags: overrides(o), cwd: process.cwd(), env: process.env, err });
   });
   try {
     await program.parseAsync(argv);
@@ -506,6 +590,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   return code;
 }
+
+const HIDE_FLAG = "--hide <table.column>";
+const HIDE_HELP = "never read or send this column's values, whatever else would show them (repeatable)";
 
 /** --url and --dotenv, which every command that opens the database takes; dotenvNote says where a relative path starts. */
 function withDatabaseOptions(command: Command, dotenvNote = ""): Command {
@@ -533,6 +620,11 @@ function overrides(o: OptionValues): Overrides {
 
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** --hide given before a subcommand's name and after it: both, since hiding more is never the wrong way to fail. */
+function hidden(program: OptionValues, own: OptionValues): string[] {
+  return [...new Set<string>([...(program.hide ?? []), ...(own.hide ?? [])])];
 }
 
 function collect(value: string, previous: string[] = []): string[] {

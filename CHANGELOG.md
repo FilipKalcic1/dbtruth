@@ -3,7 +3,99 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## 0.4.5 (not released yet)
+## Unreleased
+
+- **`dbtruth mcp` sends no values by default.** `describe_table` listed the
+  values of categorical columns on every call, so an agent learned through
+  the server what a person running the CLI does not send without
+  `--with-samples`. It now answers with names, types, counts and rates
+  only. Start the server with `dbtruth mcp --with-samples` to have it list
+  them again. Nothing else the tools answer changes.
+- **`--hide table.column`** keeps one column's values in the database
+  whatever else would show them (`--with-samples`, `--reveal`, a declared
+  key): no value list, no sample cell, no year range, no condition counted
+  on it. Repeatable; for a full run, `check` and `mcp`. A run records the
+  hidden columns in `context/snapshot.json`, and `check` hides them again
+  unasked. A name that matches no column is warned about.
+
+## 0.5.2 (2026-12-19)
+
+- A join's rows are now sampled one by one (`TABLESAMPLE BERNOULLI`), not a
+  page at a time. Orphans that sit together on disk, such as one bad
+  import's, used to come into a sample all together or not at all, so a
+  large table's hit rate moved with the seed: on 200,000 rows with 10%
+  orphans in one block, ten seeds gave 0.857 to 1.000, and now give 0.894
+  to 0.904. The sample still reads every page of the table, as a full scan
+  does. Only the table the join starts from is sampled; each sampled value
+  is looked up in the whole target with a plain `NOT EXISTS`. A large
+  table's numbers can move once on upgrade. `check` measures a snapshot
+  written before this as it was written, so it reports no change for it.
+
+## 0.5.1 (2026-12-19)
+
+- **No API key needed for most of `context/`.** `npx dbtruth --claims <file>`
+  measures what your own coding agent proposes, in place of the Anthropic
+  API: Claude Code on a Pro or Max plan reads what `--dry-run` writes,
+  writes its answer to a file, and dbtruth validates it as it validates the
+  API's reply and measures every claim in it. No request is made to any
+  model, with a key or without. The skill holds the steps; ask Claude Code
+  to build `context/` with no API key. `context/README.md` and
+  `context/ENTITIES.md` still need the API. See `docs/agents.md`.
+- A run without a key, and `doctor`'s note for a missing key, now say how.
+- The README says how dbtruth differs from Schemap and semlayer.
+- A run without `ANTHROPIC_API_KEY` now also measures a foreign key that a
+  partitioned table's partitions declare and the table does not, as a join
+  of the table over every partition. On Pagila, 0.5.0 measured 19 of the
+  22 declared joins and missed `payment`'s three; 0.5.1 measures all 22.
+  The model is given those keys too, and told to propose them as stated.
+- The instructions sent to the model no longer say that it always receives
+  sample rows and lists of values. Since 0.5.0 those are sent only with
+  `--with-samples`, and the instructions now say so.
+
+## 0.5.0 (2026-12-18)
+
+- **Behavior change: a run sends no row values unless you ask.** By default
+  a full run now sends the schema and per-column statistics only, what
+  `--no-samples` did: no sample rows and no lists of values. The new
+  `--with-samples` sends what the default sent before, and `--reveal` shows
+  a column only with it. `--no-samples` is still accepted; it changes
+  nothing, and says so. The line printed before the first request says
+  whether any value is sent. Without values the model cannot tell
+  `'Pending'` from `'pending'`, or which value of a type column selects
+  which table, so it proposes less: add `--with-samples` for that.
+- A run without `ANTHROPIC_API_KEY` no longer stops. It sends nothing to a
+  model, measures the joins the schema's foreign keys declare, writes
+  `context/tables/` and `context/snapshot.json` as any run does, and says
+  what it did not write and why: `context/README.md`, `context/ENTITIES.md`,
+  what each table is for, the joins no foreign key declares, and the
+  suspicions, which need the model. The exit code keeps its meaning (2 when
+  a declared join is broken); a missing key is never 1.
+- `docs/setup.md` has the SQL for a role that can only read, with the
+  default privileges for tables made later, and advises a read replica or a
+  staging copy; the warning for a server that accepted the write test links
+  to it.
+- `--dry-run` shows what a run sends before anything is: it reads the
+  database as a run does, writes the body of the first request to
+  `context/dry-run-payload.json` (or `--dry-run=<file>`), and sends nothing,
+  not even the key check, so it needs no key. The file is exactly what the
+  Anthropic SDK is handed. A run's second request is written from the
+  model's reply to the first, so it cannot be shown in advance.
+- `SECURITY.md`: what a run sends, by default and with `--with-samples`,
+  and what it never does; no telemetry; no install scripts, provenance and
+  the runtime dependencies; the read-only guarantees; how to report a
+  vulnerability. The README opens with what leaves your machine, and shows
+  how to try dbtruth on its test database in three commands.
+- A connection that is not encrypted, to a server that is not on your
+  machine, is named: `dbtruth`, `check` and `mcp` warn of it on stderr, and
+  `doctor` fails it. The Postgres driver encrypts only when the URL asks for
+  it, so end such a URL with `?sslmode=verify-full`, or with
+  `?sslmode=disable` if a plain connection is meant. Nothing that ran before
+  is refused.
+- Not in this release, though the documentation named 0.5.0 for them:
+  composite foreign keys measured whole, and row level security detected.
+  Both are still planned; the pages no longer name a release.
+
+## 0.4.5 (2026-12-08)
 
 - A join is now measured for fan-out as well as for orphans. A join to a key
   that is not unique matches every row, reports no orphan and still multiplies
@@ -53,6 +145,35 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   508 ms under an English ICU collation). More large tables fit a time
   budget. A column whose own collation is nondeterministic is counted as
   before.
+- The README is the short version: what dbtruth does, the three steps, a
+  quick start and what leaves your machine. Everything else moved, word for
+  word, to pages under `docs/` (setup, commands and troubleshooting; agents;
+  check and CI; what it sends; how it works) and to `CONTRIBUTING.md`, and
+  the README links each. A link to a section of the README, such as
+  `#troubleshooting`, now finds it on its page.
+- A missing primary key is no longer reported of a view or a materialized
+  view, which Postgres refuses a key on: the suspicion is rejected from the
+  catalog, where it was confirmed and made the run exit 2. A table,
+  partitioned or not, is measured as before. A snapshot that holds such a
+  claim confirmed reads it as improved on its next `check`.
+- A schema has one fingerprint on every Postgres from 12 to 18, so `check`
+  no longer notes "the schema changed since the snapshot" after an upgrade
+  of Postgres, or between a snapshot written on one major version and the
+  same migrations run on another (but for two rare cases `NOTES.md` names),
+  when nothing changed. Before 16, Postgres prints a view or materialized
+  view that reads one relation with each column qualified (`SELECT orders.id
+  FROM orders`), and 16 does not; the fingerprint now takes each definition
+  as 16 and later print it. A view redefined with the same columns still
+  changes it.
+- Once, on Postgres 12 to 15: a snapshot of a database with such a view
+  gets a new fingerprint, so the first `check` with this version notes that
+  the schema changed. Notes never fail a build; run `npx dbtruth` and
+  commit `context/` to write the new one. A snapshot written on Postgres 16
+  or later keeps its fingerprint.
+- A run whose connection the server ends while a statement runs, as a
+  restart or an administrator does, stops with the server's reason,
+  `database connection lost: terminating connection due to administrator
+  command`, where it said `Connection terminated unexpectedly`.
 
 ## 0.4.4 (2026-11-14)
 

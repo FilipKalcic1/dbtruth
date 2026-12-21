@@ -6604,6 +6604,866 @@ of each lost point, in the format of section 4.7 of the plan.
   and `statement_timeout` 0.
 - Steps 5 and 9 need `ANTHROPIC_API_KEY`: not done, as for 0.4.3.
 
+## Release 0.5.0 manual acceptance (section 5.5): BLOCKED
+### Iteration 1: BLOCKED, nothing measured
+- Blocked on `ANTHROPIC_API_KEY`, as steps 5 and 9 were for 0.4.2, 0.4.3 and
+  0.4.4. Confirmed against the published package, from an empty directory, so
+  dbtruth's own settings and `.env` discovery had their say: `npx -y
+  dbtruth@0.4.4 doctor` on the local fixture prints every check ok and then
+  "note no API key: a full run needs ANTHROPIC_API_KEY; doctor, check and mcp
+  do not", exit 0. The cloud environment this session ran in (Default) and the
+  one saved for this repository (dbtruth) both carry no environment variables
+  at all, so this is not a session that failed to pick the key up: it has
+  never been set. No model ran and nothing was measured, so there are no
+  verdict counts: `NOTES.md` gets no 0.5.0 entry and `README.md` keeps the
+  0.4.0 fixture output it shows today.
+- The databases were set up and verified anyway, the half that needs no model.
+  `docker compose up -d --wait` (Postgres 16) brought up fixture, clean,
+  scale, sampling, polymorph and fixture_template. Pagila loaded from
+  xzilla/pagila at master, and the one patch the task describes is right:
+  `film.rentals_to_breakeven` is declared without `STORED`, and without
+  `ON_ERROR_STOP` exactly the three documented objects fail and nothing else,
+  the `transaction_timeout` SET in the header, the `films_per_customer_rental`
+  view (its newer `CREATE VIEW` syntax) and the `login` event trigger with the
+  two statements that depend on it. The data file loaded with no error at all.
+- One step the recipe needs on this container and does not mention: the dump's
+  `ALTER ... OWNER TO postgres` statements all fail, because the compose
+  file's superuser is `dbtruth` and no `postgres` role exists. `CREATE ROLE
+  postgres SUPERUSER LOGIN` before the schema file, and the load is clean.
+- Pagila verified, all as the task says: 37 foreign keys, every one single
+  column, 0 composite; 1000 rows in `film`; 16044 in `rental`; 8 partitions of
+  `payment`, of which 6 (`payment_p2007_01` to `payment_p2007_06`) declare 3
+  foreign keys each and 2 (`payment_p0000_default`, `payment_p2007_07_max`)
+  declare none.
+- Two of the task's own numbers need restating, so the next run expects the
+  right ones. (1) "34 relations in the catalog" is the raw `pg_class` count
+  over the non-system schemas with the partition children counted: 22 public
+  tables (14 standalone plus the 8 partitions), the `payment` parent, 9 public
+  views, 1 public materialized view and `legacy.rental`. dbtruth itself
+  reports "26 relations readable" on Postgres 16, that same count with the 8
+  children folded into their parent; on Postgres 18 it would be 27, as
+  `films_per_customer_rental` loads there. Both numbers are right, for
+  different questions. (2) The materialized view that has never been refreshed
+  is `nicer_but_slower_film_list` (`relispopulated` false), not
+  `rental_by_category`: that name appears nowhere in either dump file.
+- Step 4 of the task cannot be run at all, for a reason that is not the key:
+  T8.2 is not built. `ColumnRef` in `src/schemas.ts` is still
+  `{ table, column }`, `relationshipId` still reads `r.from.column`, there is
+  no `string | string[]` claim shape, and no commit for T8.2 or T8.3 exists on
+  any ref in this clone, local or remote, while T8.1, T8.4, T8.5 and T8.6 do;
+  PROGRESS.md last records T8.2 as 0 with no checks. There is no `composite`
+  fixture either: no `composite.sql` under `test/fixtures/`, no entry in
+  `docker-compose.yml`, `template.sql` creates only `fixture_template`, and
+  `visits` and `regions` appear nowhere in the repository. So prompt A has
+  changed twice since 0.4.1, in T2.2 (ca22729) and T2.3 (19a9538), not three
+  times, and there is no composite claim shape for a run to exercise.
+- 0.5.0 is not ready to publish, on two counts: this acceptance has not run,
+  and section 8 puts T8.2 and T8.3 in 0.5.0, neither of which is built.
+- Next: set `ANTHROPIC_API_KEY` in the environment's settings, start a new
+  session, and run section 5.5 there. Nothing in this iteration needs redoing
+  except the database setup, which the new container will not inherit.
+
+## T9.1 Accuracy measured against answer keys
+### Iteration 1: 100/100
+- Asked for after the 0.5.0 acceptance above was blocked: to measure how
+  accurate the tool is against answers proven independently, not against
+  `test/canned.ts`. Written into `BUILD_PLAN.md` as Phase 9, T9.1, first.
+- Keys: `eval/fixture.json` (complete: 1 premise, 7 problems, 6 facts, 3
+  traps, 2 neutral), `clean.json` (complete: 1 premise, 11 declared keys as
+  facts), `polymorph.json` (complete: 4 problems, 1 fact, 2 traps),
+  `pagila.json` (not complete: 1 problem, 22 facts, 2 traps). Every proof run
+  by psql, outside dbtruth, on Postgres 12, 14, 16 and 18: 17, 12 and 7
+  proofs hold on each; Pagila's 25 on 16 and 18.
+- Tests first, `test/eval.test.ts`, red before `scripts/eval.mjs` existed.
+  Two mistakes of the test's own: the orphan it gives a customer was first
+  a shipped order, which would have broken two proofs at once, and it now
+  picks one that is not shipped; a `.catch` on the type lookup was taken
+  out (section 4.4).
+- What the keys measured about the tool, left as found and recorded in
+  `NOTES.md`: `missing_key` confirmed on a view and on a materialized view
+  (a false finding, exit 2); the schema fingerprint differs from Postgres 16
+  on (`pg_get_viewdef`), so a key lists one per version and `check` after an
+  upgrade reports a change that is not one; weak evidence does not tell
+  Pagila's traps from its facts; the fixture's `events` is dead by the
+  calendar since 2026-01-26.
+- Pagila pinned at fc7a86771a7f with both files' sha256, loaded by
+  `scripts/load-pagila.mjs`. One mistake of the loader's own: it created
+  `postgres` without login and failed on Postgres 18, where the login event
+  trigger loads and must be owned by a superuser. It does not make a
+  superuser; the owner change is expected to fail where `postgres` is not
+  one. Loaded by script on 18 (1 known failure) and on 16 (6, `STORED`
+  added). The pipeline with the key's claims: 1 of 1 problems, 22 of 22
+  facts, precision 91.7% on both, the two traps false on weak evidence.
+- Scoring a Postgres 18 snapshot with the proofs run on the 16 server went
+  through, which it should not: the proofs prove one server. A refusal of
+  another major version added, test first (red, then green).
+- Sabotage, eight, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user (the proxy's CA bundle copied where it can read
+  it; `pgbouncer` installed, without which the two pooler tests skip):
+  `npm run verify` 383 tests, 381 pass, 2 skipped (live), 0 fail.
+  `npm run acceptance`: T9.1 100/100 (14 checks, 2 manual items), every
+  earlier task built 100; overall 88 over 27 tasks (T6.2, T8.2, T8.3 not
+  built).
+- Not measured: the model. This environment has no `ANTHROPIC_API_KEY`, so
+  no number of a model's accuracy exists yet. With one: `npx dbtruth` on
+  each keyed database several times, then `npm run eval -- --key
+  eval/<db>.json` over the snapshots.
+- Commits: bd191ed (the work in progress, pushed so it outlives the
+  container), then `T9.1: Accuracy measured against answer keys (score 100)`.
+- Score by this piece's criteria, each 0 or 1: (1) every key proven by its
+  own queries on four versions; (2) each key agrees with the tool's
+  measurement; (3) the scorer names every miss, false and unjudged claim;
+  (4) refusals of another database, schema and major version; (5) Pagila
+  loaded by script from the pin on 16 and 18; (6) eight sabotages red; (7)
+  verify green, T9.1 at 100; (8) README and NOTES say it; (9) CI green on
+  the matrix. 8 of 9 until CI runs.
+
+## T9.2 The README is the short version; the rest is in docs/
+### Iteration 1: 100/100
+- Asked for: the README "is huge, and maybe of no use to a user because it
+  is so big"; then, to say prominently that the rest is in `docs/`, with a
+  link. Written into `BUILD_PLAN.md` as T9.2 first.
+- The README was 900 lines, 11,507 words. Every section was mapped to what
+  reads it: 55 acceptance checks of 23 tasks and seven tests read README
+  text, and checks chain sections to one another (Quick start to Commands,
+  Commands to Giving it to your agent, and on to How it works), so the pages
+  were cut where the chains allowed and the sections moved whole, in order.
+- Tests first: `test/readme.test.ts`, `test/init.test.ts` and
+  `test/remeasure.test.ts` read the pages; red on the missing pages and on
+  "the README has 901 lines". The link test then caught the README's
+  relative link to `LICENSE`, which npm would show broken: it is absolute.
+- Built: `README.md` 135 lines (the bold line after the opening paragraph
+  says the rest is in `docs/`, linked); `docs/README.md`, `docs/setup.md`,
+  `docs/agents.md`, `docs/check-and-ci.md`, `docs/privacy.md`,
+  `docs/how-it-works.md`, `CONTRIBUTING.md`. Every section of the old README
+  but the two shortened by design is word for word on one page, but for four
+  references to another page, now links (`acceptance/manual.json`, A2).
+- Checks: 49 of 20 tasks read another file, 14 of them without the end
+  anchor that named a heading now on another page; T8.1's and T8.4's split
+  in two; T9.1's lost `^## License`; three stay on the README. A script
+  compared old and new: no field but `file` and `expectFile` changed, and
+  each changed pattern is the old one shortened at its end.
+- The first full scoring: T1.4 99, T1.5 55, T5.1 40, T5.2 40, T8.4 76.
+  Cause: two tests were renamed and seven checks named the old names; they
+  name the new ones (NOTES.md). On the rescore T5.1 once failed every check,
+  `--help` included, with exit 1; rerun alone it scored 100 and so did the
+  next full run. The cause was not found: the disk was not full.
+- Sabotage, six; one stayed green ("Coming in 0.4.0", capitalized), so the
+  test now ignores case and fails it: see `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 386 tests, 384 pass, 2 skipped
+  (live), 0 fail. `npm run acceptance`: every built task 100, T9.2 100
+  (10 checks, 3 manual items); overall 89 over 28 tasks (T6.2, T8.2, T8.3
+  not built).
+- Score by this piece's criteria, each 0 or 1: (1) the README under 200
+  lines; (2) the bold line linking `docs/` before the first section; (3) no
+  section lost, by a script; (4) every link resolves, to its section; (5)
+  every check that read the README reads the same text on its page, no
+  pattern loosened; (6) six sabotages red; (7) verify green, every task as
+  it was; (8) NOTES and CHANGELOG say it; (9) the pages read on GitHub as
+  pages. 8 of 9 until the branch is seen on GitHub.
+## T9.3 No key missing where none can be: a view or a materialized view
+### Iteration 1: 100/100
+- Asked for by the maintainer after T9.1's keys measured it: a
+  `missing_key` suspicion on a view or a materialized view is measured
+  `confirmed`. Written into `BUILD_PLAN.md` as Phase 9, T9.3, P0 (anything
+  false is a blocker, section 5.5). Built on T9.1's branch
+  (`claude/admiring-euler-0vepku`, 82dd48d), not on `main`: the answer keys,
+  `npm run eval` and the NOTES entry the task starts from exist only there.
+- Environment: no Docker daemon in this sandbox, so the fixtures were loaded
+  into a local Postgres 16.15 on port 54329 with `ssl = off`, as the image
+  has it, in the order `docker-compose.yml` mounts them. The suite and the
+  score were run as a non-root user (uid 1000, given write access to the
+  checkout), with the proxy's CA bundle copied where it can read it and
+  `pgbouncer` installed, as for T9.1. Before any change, `npm run verify`:
+  as root 383 tests, 375 pass, 4 fail (each writes a `.env` root can still
+  read), 4 skipped; as the non-root user 383, 381 pass, 2 skipped (live),
+  0 fail.
+- Reproduced: a run on the fixture whose claims are only `missing_key` of
+  `shipped_orders` and of `order_totals` measured both `confirmed`,
+  `{ hasPrimaryKey: 0 }`, and exited 2. On a copy of `fixture_template`
+  (dropped after), Postgres refuses a primary key on either: "ALTER action
+  ADD CONSTRAINT cannot be performed on relation". `npm run eval` on the
+  canned run with both claims added: stated as fact 9, precision 77.8%,
+  7 correct, 2 false, both of these.
+- Decided `rejected`, not `unverifiable`: the catalog measures the claim and
+  disproves it, and `unverifiable` would keep it in the relation's file, in
+  prompt B's open questions and in `check` as "not measured" for good.
+  NOTES.md, T9.3, says it in full.
+- Tests first, five, red against the unchanged code for the reason the task
+  gives: in `test/verify.test.ts` the view and two materialized views
+  measured `hasPrimaryKey 0` where `canHavePrimaryKey 0` was expected, and
+  the view named before a table likewise (its three table cases already
+  held, as they must); in `test/verdict.test.ts` `canHavePrimaryKey 0`
+  decided `unverifiable`; the fixture run in `test/integration.test.ts` and
+  the eval run in `test/eval.test.ts` read `confirmed` for both.
+- Built: `measureMissingKey` measures a view or a materialized view as
+  `{ canHavePrimaryKey: 0 }` from the extract's kind, its query naming the
+  relkind (`'v'`, `'m'`); `decide` rejects it. No statement runs, so a
+  materialized view never refreshed is answered too.
+- After: the reproduction measures both `rejected` and exits 0; the eval run
+  states 7 as fact, precision 100.0%, 0 false.
+- `npm run verify` as the non-root user exits 0: 388 tests, 386 pass, 2
+  skipped (live), 0 fail; the package smoke test passes.
+  `npm run acceptance -- --task T9.3`: `T9.3: 100/100`, all 15 lines PASS.
+- Sabotage, four, each red and restored byte for byte (`cmp`):
+  - `src/verify.ts`, the kind test removed (`if (false)`): 4 of the 7 tests
+    the pattern selects red, among them "a missing key of a view or a
+    materialized view ... nothing runs" ("not hasPrimaryKey 0, which reads
+    as a key that is missing: none can be there"), the fixture run and the
+    eval run (`confirmed` where `rejected`).
+  - `src/verify.ts`, the relkind letters swapped: 2 red, the unit test and
+    the fixture run, whose queries named `'m'` for `shipped_orders` and
+    `'v'` for `order_totals`.
+  - `src/verify.ts`, the kind test inverted, so a table is measured as one
+    that cannot have a key: 5 red, among them T9.1's "each key agrees with
+    the tool's measurement ..." ("fixture: suspicion:missing_key:audit_log",
+    `rejected` where `confirmed`) and "a missing key of a table ..." ("a
+    table with no key is the finding it was").
+  - `src/verdict.ts`, the rejection removed: 5 red, among them "missing_key:
+    a relation that cannot have a primary key is missing none ..."
+    ("measured from the catalog, and disproved: not unverifiable", got
+    `unverifiable`).
+- `npm run acceptance`, every task, as the non-root user: every task built
+  scores 100, T9.3 among them; T6.2, T8.2 and T8.3 score 0 with no checks
+  (T8.2 is built on another branch, not merged); overall 89 over 28 tasks,
+  up from 88 over 27.
+- Commit: `T9.3: No key missing where none can be: a view or a materialized
+  view (score 100)`.
+## T9.4 View definitions fingerprinted as Postgres 16 prints them
+### Iteration 1: 100/100
+- Asked for after T9.1 recorded it: the fixture's schema fingerprint is not
+  the same on Postgres 12 and 14 as on 16 and 18, because `pg_get_viewdef`
+  prints a single-relation view otherwise from 16, so the keys list one
+  fingerprint per version and `check` after a major upgrade notes a schema
+  change that is none. To decide: rewrite the definitions, leave them out,
+  or have `check` name the version change. Written into `BUILD_PLAN.md` as
+  T9.4 (P1), after T9.1.
+- Started from `claude/admiring-euler-0vepku`, where T9.1 is: this branch
+  was at `main`, which has no `eval/` and no T9.1, and was fast-forwarded to
+  82dd48d. T8.2 and T8.7 are on another branch, not merged, and not here.
+- Measured before deciding, in throwaway containers of 12.22, 14.25, 16.16
+  and 18.7 (later 13.23, 15.20 and 17.12), each loaded with every fixture
+  file as `docker-compose.yml` lists them, Pagila loaded by
+  `scripts/load-pagila.mjs` on 12, 14, 16 and 18 (6 known failures on 12 to
+  16, 1 on 18, as the loader expects), and a corpus of 49 view shapes (a
+  table with and without alias, another schema, a subquery, a function,
+  VALUES, a CTE, joins, sublinks, set operations, whole rows, fields,
+  windows, SQL-standard syntax, quoted names, literals holding a name,
+  tables named `new` and `old`, TABLESAMPLE, ONLY, a materialized view):
+  - 40 of the 49 print otherwise on 14 than on 16, every one whose top
+    level reads one relation; the 9 alike on all versions are the joins
+    (inner, left, comma, LATERAL, self, USING), the two set operations and
+    the view with no FROM. 16, 17 and 18 print all 49 alike, 15 as 14.
+    Between 12 and 14 the SQL-standard syntax differs (14 keeps `TRIM(BOTH
+    FROM ...)`, `EXTRACT(year FROM ...)` and the like where 12 prints
+    `btrim`, `date_part`), and `SIMILAR TO`'s escape function; 13 is 12 but
+    for the latter.
+  - The cause shows itself: a view made on 14 of a table named `new` prints
+    `FROM new new_1`, the name `new` being taken by the placeholder the
+    view's stored query holds before 16.
+  - The upgrade path: the corpus dumped from 12 and from 14 with `pg_dump
+    --schema-only` and restored into 14, 16 and 18, as `pg_upgrade` carries
+    a view over. Restored into 16 or 18 a view prints as 16 prints its own,
+    but for the `new_1` and `old_1` aliases the dump keeps; restored into 14
+    from 12 it prints as on 12.
+  - Pagila: 12 prints as 14, 16 as 18 (but 18's JSON_TABLE view); 3 of its
+    11 views differ from 14 to 16, the 3 that read one relation.
+  - The three options, fingerprints taken by the repository's own
+    `readCatalog` and `schemaOf` (first 8 hex digits):
+
+    | Database | As 0.4.4 takes it | Rewritten | Definitions left out |
+    |---|---|---|---|
+    | fixture | 1048d047 on 12, 14; 743c7029 on 16, 18 | 743c7029 on all four | 4f005ec5 on all four |
+    | clean, polymorph, sampling, scale (no views) | one on all four | the same | the same |
+    | Pagila | 2a5a41ea on 12, 14; 5bdca7d3 on 16; b259e033 on 18 | 5bdca7d3 on 12, 14, 16; b259e033 on 18 | 2cd12aea on 12, 14, 16; eb002d38 on 18 |
+    | corpus from 12, upgraded to 14, 16, 18 | 036f52b9 on 12, 14; d0e285ce on 16, 18 | d0e285ce on all four | f7eea11b on all four |
+    | corpus from 14, upgraded to 16, 18 | 85033e2b on 14; c347b9b4 on 16, 18 | c347b9b4 on all three | 55a53409 on all three |
+
+    Pagila on 18 differs for real (a virtual generated column, and a view
+    16 cannot load). One difference first seen after the restore, a
+    materialized view not populated, was the schema-only dump's, and
+    refreshing it removed it.
+  - What each option costs: on copies of the fixture on 14 and on 16,
+    `shipped_orders` redefined from `'shipped'` to `'pending'`, its columns
+    the same. As 0.4.4 takes it, 14833de9 and b074662a; rewritten,
+    b074662a on both (743c7029 before); left out, 4f005ec5 on both, the
+    fixture's own: the redefinition unseen.
+  - Decision: rewrite, to the form 16 and later print. It fixes the cause
+    on every upgrade and keeps a redefined view a change. Leaving the
+    definitions out loses that. Naming the version in `check` keeps two
+    fingerprints per database and a note on every check across two majors
+    (a snapshot written against 16, checked in CI against 14), so it is a
+    standing note, not a one-off. The later form, not the earlier, so that
+    16 and later, where every new snapshot is written, keep theirs.
+- The rewrite was prototyped outside the repository and run over every
+  recorded text before any code went in: unchanged on all 16 and 18 texts,
+  fresh and restored; every 12 and 14 text became what 16 printed for its
+  restored view; fresh, the residue was `v24_new`, `v25_old` and, from 12,
+  the three SQL-syntax shapes.
+- Tests first, red for the reason the task names, against a stub
+  `printedSince16` returning its input (today's behavior): the rewrite test
+  ("upgraded from 14", 40 shapes listed), the fixture views' fingerprint
+  ("printed by 12"), `check`'s note (`schemaChanged` true) and the keys'
+  test (two fingerprints). The test of 16's texts unchanged and the
+  integration test of a redefined view were green before and after: guards,
+  each shown to bite by the sabotage below. `test/fixtures/viewdefs.json`
+  holds what was printed, recorded from the servers by a script in the
+  scratchpad, with how in its `about`.
+- Implemented: `printedSince16` in `src/snapshot.ts`, used by `schemaOf`
+  only. Keys: `eval/fixture.json` lists 743c7029 alone, for 12, 14, 16 and
+  18; the keys' test of one fingerprint passes on all seven versions.
+  `eval/pagila.json`'s first fingerprint is now named for 12, 14 and 16:
+  its 25 proofs hold on all four.
+- End to end with the CLI, snapshots written by
+  `scripts/make-fixture-snapshot.mjs`, `dbtruth check` run against the
+  other server: the code before this change (a worktree at 82dd48d, whose
+  fingerprints are the published 0.4.4's: installed from npm, 1048d047 on
+  14 and 743c7029 on 16), snapshot on 14, check
+  on 16: `note the schema changed since the snapshot`, `check fixture: 12
+  unchanged`. This code, 14 to 16 and 16 to 14: `check fixture: 12
+  unchanged`, no note. This code reading 0.4.4's snapshot from 14, on 14:
+  the note, which is the one-off the CHANGELOG states; 0.4.4's from 16, on
+  16: no note.
+- Three mistakes of my own. The README sentence first said a snapshot
+  checked on another major is never a change: built apart from the same
+  SQL, 12 and 13 differ from 14 and later, so it names the two exceptions.
+  The test's comment put `SIMILAR TO` among the syntax 14 keeps; it is a
+  function 12 calls. And the editor wrote the tokenizer's `￿` as the
+  literal character U+FFFF, the same range but invisible in the source: now
+  the escape.
+- Sabotage, six, each red and restored byte for byte (cmp): see
+  `acceptance/manual.json`.
+- Gates as a non-root user, on a copy of the final working tree, taken after
+  the three fixes above (the proxy's CA bundle where it can read it;
+  `pgbouncer` 1.22 installed, so the pooler tests run): `npm run verify` 389
+  tests, 387 pass, 2 skipped (the live tests, no `ANTHROPIC_API_KEY`), 0
+  fail, and the pack smoke test passes. `npm run acceptance -- --task T9.4`:
+  100/100, 13 checks and 2 manual items. `npm run acceptance`, every task:
+  100 for every task built, T6.2, T8.2 and T8.3 0 with no checks as before
+  (not built); overall 89 over 28 tasks, up from 88 over 27.
+- Not done, and why, in `NOTES.md`: no version named in `check`'s note; no
+  rewrite of the SQL-standard syntax between 12 and 14 (a different stored
+  view, and `EXTRACT` a different function); the snapshot format unchanged.
+
+
+## Merging T9.3 and T9.4
+- Two sessions the user started built them on their own branches,
+  `claude/gallant-keller-lyo594` and `claude/compassionate-thompson-mmgix8`,
+  each from 82dd48d and each under the name T9.2, which `bc35de5` had taken
+  for the README split. Merged into this branch, as the user asked, and
+  renamed T9.3 and T9.4 everywhere: BUILD_PLAN (overview, entries, Appendix
+  A), NOTES, CHANGELOG, PROGRESS, `acceptance/checks.json`,
+  `acceptance/manual.json`. Their branches are left as they were.
+- Conflicts: every file that keeps a log. Each took both sides, the
+  branch's renamed. Their README sentences went to the pages T9.2 moved
+  their sections to: T9.3's to `docs/how-it-works.md`, T9.4's to
+  `docs/check-and-ci.md`, and their docs checks with them. The merge had
+  folded T9.3's structure check into another task's; it is back under T9.3.
+- After both merges, on Postgres 12, 14, 16 and 18: `test/eval.test.ts`,
+  `test/snapshot.test.ts` and `test/verify.test.ts` green on each.
+  `npm run verify` as the user ubuntu: 397 tests, 395 pass, 2 skipped (the
+  live tests), 0 fail.
+- The first full acceptance run: every task 100 but T3.1, 31/100, every
+  check exit 1. The second: every task 40, the verify gate failed. Both on
+  one test, T5.1's "a connection the server closes while the model answers
+  stops the run with database connection lost", which T9.2's rescore had
+  also failed in every T5.1 file. Neither merge touched it: the cause is a
+  defect older than both, fixed as T9.5 below.
+
+## T9.5 A session the server ends mid-statement is reported in the server's words
+### Iteration 1: 100/100
+- Cause, from the failing output (`src/safety.ts:297`, the error thrown
+  from the statement's `catch`): `pg_terminate_backend` returns before the
+  server ends the session. Ended while the client idles, `connect()`'s
+  listener keeps the server's reason and the next statement throws it.
+  Ended while that statement already runs, the reason goes to the
+  statement, and its `catch` sent `ROLLBACK` over the connection the server
+  had closed; the rollback failed with `Connection terminated unexpectedly`,
+  and that was thrown. Under the load of a full run the second happens.
+- Tests first: `test/safety.test.ts`, a statement running `pg_sleep(30)`
+  ended by `pg_terminate_backend` from a second session once
+  `pg_stat_activity` shows it active, without and with a bind parameter.
+  Red 5 runs of 5: `database connection lost: Connection terminated
+  unexpectedly` where the server's reason was expected. My first version
+  awaited the statement after the loop that waits for it to show, and the
+  rejection came first: an unhandled rejection, though the message was
+  right. It now awaits from the start.
+- Built: `endedSession(e)` in `src/safety.ts`, a SQLSTATE of class `08` or
+  `57` and not `57014`; no `ROLLBACK` after one, in a statement's own
+  transaction and in `inTransaction`; `run()` sets `lost` to the server's
+  reason when it gave one. No error is caught and dropped.
+- Green on Postgres 12, 14, 16 and 18 (`DATABASE_URL` at each). Run as root,
+  the one failure on each is the unreadable `.env` test, which root reads.
+- Sabotage, two, each restored from a copy: see `acceptance/manual.json`.
+- Docs: `docs/setup.md`'s row for `database connection lost`, NOTES,
+  CHANGELOG.
+- Gates as the user ubuntu: `npm run verify` three times in a row, each 398
+  tests, 396 pass, 2 skipped (live), 0 fail (A3). `npm run acceptance`:
+  every task built 100, T9.3, T9.4 and T9.5 included; T6.2, T8.2 and T8.3 0
+  with no checks (not built); overall 90 over 31 tasks.
+- Commit: T9.5: A session the server ends mid-statement is reported in the
+  server's words (score 100)
+- Afterwards, under load: T5.1's test alone, 80 runs, 4 at a time, beside 4
+  busy processes on 4 CPUs. The code before this task (36a158b): 77 pass, 3
+  fail with `database connection lost: Connection terminated
+  unexpectedly`. This task's (9921287): 80 pass. Alone the 3 in 80 would
+  not prove much; the proof is the test above, red 5 of 5 before the fix.
+
+## Release 0.4.5 (T7.1's checklist)
+- Contains T8.5, T8.6, T9.1 to T9.5. `package.json` and `package-lock.json`
+  at 0.4.5; CHANGELOG and NOTES sections dated 2026-12-08.
+- Step 1: `npm run verify` as the user ubuntu on a copy of the tree at
+  0.4.5: 398 tests, 396 pass, 2 skipped (the live tests, no key), 0 fail;
+  the pack smoke test's installed `--version` prints 0.4.5. CI's matrix
+  runs on the pull request.
+- Step 2: `npm run acceptance`: 100 for every task in the release (T8.5,
+  T8.6, T9.1, T9.2, T9.3, T9.4, T9.5) and for every task built before;
+  T6.2, T8.2 and T8.3 0 with no checks (not built); overall 90 over 31.
+- Step 3: `npm pack --dry-run` lists 21 files under `dist/` (with
+  `dist/prompts/`), `skills/`, `README.md`, `LICENSE`, `NOTICE`,
+  `package.json`, nothing from `src/`, `test/` or `context/`.
+- Step 4: the notes the workflow cuts from CHANGELOG.md for 0.4.5, 41
+  lines, 7 entries: the fit to the model's input, distinct values without
+  the collation, the README split, no missing key on a view, one
+  fingerprint from 12 to 18 and its one-off note, and the server's reason
+  for a session it ends. The workflow's own checks, run here: package.json
+  is 0.4.5, npm has no 0.4.5 (its `latest` is 0.4.4), no tag `v0.4.5`.
+- Steps 5 and 9 (the README's fixture output regenerated; manual acceptance
+  on Pagila) need `ANTHROPIC_API_KEY`: not done, as for 0.4.2, 0.4.3 and
+  0.4.4. The model's accuracy is unmeasured; the answer keys of T9.1 are
+  ready for the first run with a key.
+- Steps 6 to 8 are the release workflow's, which the maintainer starts
+  once the pull request is merged.
+
+## Release 0.4.5: published (T7.1's checklist, steps 6 to 8)
+- Run 48129362209 of `release.yml`, started by the maintainer on `main` at
+  754710e: success, every step, the last included. Two later runs the
+  maintainer started by hand refused at the first check (`dbtruth@0.4.5 is
+  on npm already` / `v0.4.5 is tagged already`): the workflow guarding
+  against a double publish, nothing wrong. An earlier pair failed the same
+  check because the version was typed `v0.4.5`, not `0.4.5`; nothing was
+  published then.
+- Step 7: `npm view dbtruth dist-tags` gives `latest` 0.4.5.
+- Step 6: tag `v0.4.5` on 754710e; GitHub release "dbtruth 0.4.5".
+- Step 8, here, against the published package in an empty directory, with
+  the snapshot made by `scripts/make-fixture-snapshot.mjs` on the local
+  fixture (Postgres 16): `npx -y --prefer-online dbtruth@0.4.5 --version`
+  0.4.5; `doctor` every check ok (11 relations readable, the no-key note),
+  exit 0; `check` "check fixture: 12 unchanged", exit 0.
+- Steps 5 and 9 need `ANTHROPIC_API_KEY`: not done, as for 0.4.2, 0.4.3 and
+  0.4.4. The model's accuracy stays unmeasured; T9.1's answer keys are
+  ready for the first run with a key.
+
+## T9.6 A connection that crosses the network in plain text is named
+### Iteration 1: 100/100
+- From the security review of 2026-12-13 (asked for by the maintainer):
+  `pg` encrypts only when the URL or `PGSSLMODE` asks, the README's URL has
+  no `sslmode`, and `doctor` said every check ok over a plain connection.
+  Read in pg 8.23 and pg-connection-string: a URL without `sslmode` and no
+  `PGSSLMODE` leaves `client.ssl` false; a connection that asked for TLS
+  fails when the server answers `N`, `prefer` included, so `client.ssl`
+  after a successful connect says whether it is encrypted.
+- A remote host for the tests: the test database's port did not answer on
+  this container's outward address (192.0.2.2), a listener in the test did.
+  So `test/wire.ts`' proxy now takes the address it listens on, and
+  `outwardAddress()` gives the machine's first IPv4 that is not loopback.
+- Tests first, against stubs (the message `''`, the decision always false):
+  four red. The decision test: the message `''`; connect through the
+  outward address: warnings `[]`; `doctor`: every check ok, ready; `check`
+  as a process: the warning 0 times where 1 was expected. A first red run
+  failed instead on `could not connect`: the Docker daemon had stopped
+  again, restarted, and the second run was red for the reasons above.
+- Built: `plainTextAcrossNetwork` and `PLAIN_TEXT_ACROSS_NETWORK` in
+  `src/safety.ts`, the warning sent right after connecting; `doctor` prints
+  it as `FAIL` after `connected to` and fails. `URL.canParse` rather than a
+  caught parse error, which rule 4.4 forbids.
+- Full suite as root: 402 tests, 396 pass, 2 skipped, 4 fail, the four that
+  need a non-root user (the unreadable `.env`), as before.
+- Docs: `docs/setup.md`, a quick start paragraph and the warning's
+  troubleshooting row; one sentence under the README's `.env` block; NOTES
+  and CHANGELOG under a new 0.4.6 section.
+- Sabotage, three, each restored byte for byte: see `acceptance/manual.json`.
+- As root, `npm run acceptance -- --task T9.6` gave 40: the verify gate and
+  the three checks on `test/safety.test.ts` fail on the unreadable `.env`
+  test, which root reads. As the user ubuntu: 100/100, 13 checks and the
+  sabotage item.
+- Commit: T9.6: A connection that crosses the network in plain text is
+  named (score 100)
+
+## Phase 10: the maintainer's request of 2026-12-18
+- Asked for: make dbtruth easier to trust and to try, as 0.5.0, on a branch
+  `trust-v0.5`, without removing a command, flag or feature, without a new
+  runtime dependency, and without publishing, pushing, tagging or
+  releasing. Written into `BUILD_PLAN.md` as T10.1 to T10.6, with what
+  cannot be done said first: without a model the only claims are the
+  declared foreign keys, and only the first of a run's two requests can be
+  shown before anything is sent.
+- Baseline on the branch before any change: typecheck ok; `test:unit` as
+  root 235 of 237, the two that need a non-root user failing as always;
+  `npm run verify` as the user ubuntu green, 402 tests, 400 pass, 2 skipped
+  (the live tests, no key).
+- The unreleased 0.4.6 sections of `NOTES.md` and `CHANGELOG.md` are now
+  0.5.0's, and T9.6's two checks that named 0.4.6 name 0.5.0.
+
+## T10.1 No values sent unless asked for
+### Iteration 1: 80/100
+- Tests first, in a new `test/sent.test.ts`: the CLI as a user runs it,
+  against `fakeApi()` in a new `test/local.ts`, a stand-in for the API that
+  records each request and answers a message with 401, which the SDK does
+  not retry. `command()` and `listen()` moved there from
+  `test/doctor.test.ts`, unchanged but for a `cwd` parameter. Red, three of
+  three: the default's line ended `no sample rows (--no-samples on, --reveal
+  ignored)` only with `--no-samples`, and without it the request carried
+  sample rows; `--with-samples` was an unknown option; no note.
+- Built in `src/cli.ts`: the default `samples: Boolean(o.withSamples)`,
+  `--with-samples` declared to conflict with `--no-samples`, the note, and
+  the disclosure line in two forms. Docs: `docs/privacy.md`,
+  `docs/setup.md` (command list, two troubleshooting rows), a sentence in
+  `docs/how-it-works.md` beside 0.4.0's output, which is left as it ran, the
+  README's bullet; NOTES, CHANGELOG as a behavior change.
+- `npm run verify` as ubuntu: green, 405 tests, 403 pass, 2 skipped.
+- Lost Tests (-20): every check passed, but the tests part had no check of
+  its own beside the sabotage record. Added two: the troubleshooting-rows
+  test, which holds the note's row, and the existing run test for
+  `--no-samples`, which calls `run()` and must be unchanged.
+### Iteration 2: 100/100
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.1: No values sent unless asked for (score 100)
+
+## T10.2 `--dry-run`: the request, written, and nothing sent
+### Iteration 1: 100/100
+- Tests first, three in `test/sent.test.ts`: with a key and with none, the
+  stand-in API sees no request of any kind and the file holds prompt A and
+  the extract; the file equals the body a real run sends the stand-in, but
+  for `"stream": true`; `--dry-run=<file>` with `--with-samples` writes
+  there, with values, and no canary. Red, three of three: unknown option
+  `--dry-run`.
+- Built: `requestBody()` in `src/model.ts` over `body()` and
+  `firstMessages()`, which the SDK transport and `ask()` now use too; in
+  `src/cli.ts` no model is created for a dry run, the disclosure line says
+  `Would send to`, and `dryRun()` writes the file and the line naming it.
+  An empty `--dry-run=` is a dry run to the default file. The SDK's headers
+  read in its source for `docs/privacy.md`: the key, `anthropic-version`,
+  the user agent, and `X-Stainless-*` (SDK version, OS, architecture, Node
+  version, retry count, timeout).
+- Docs: `docs/privacy.md` (what the file holds, what the second request
+  carries), `docs/setup.md` (command list, one troubleshooting row for both
+  lines, which `test/readme.test.ts` asked for once the line no longer
+  started with the words `Sending to`), NOTES, CHANGELOG.
+- `npm run verify` as ubuntu: green, 408 tests, 406 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.2: `--dry-run`: the request, written, and nothing sent (score
+  100)
+
+## T10.3 A run without an API key
+### Iteration 1: 100/100
+- Tests first, two in `test/sent.test.ts`: with no key and the stand-in API
+  catching any request, a run on `clean` makes none, exits 0, writes
+  `context/snapshot.json` whose verdicts are exactly the joins the catalog's
+  foreign keys declare (read in the test with its own query on
+  `pg_constraint`), all confirmed, and one file per relation, no README.md
+  or ENTITIES.md, and ends with the three lines; on a copy of
+  `fixture_template` where `orders.customer_id` gets a `NOT VALID` foreign
+  key over its 12% orphans, exit 2 and the broken line. Red, both: exit 1,
+  no API key found.
+- Built: `declaredClaims()` in `src/contextualize.ts`; `write()` takes an
+  optional model; in `src/cli.ts` a run is keyless when no key is in the
+  settings and no transport is injected, is not trimmed to the model's
+  input, prints its line in place of the disclosure, and `withoutModel()`'s
+  three lines after the summary. `doctor`'s note changed with it.
+- Changed with the behavior, named in NOTES: the integration test that
+  expected exit 1 for a missing key before the database was touched (now:
+  the run goes on and fails on the database), and `--dotenv`'s test in
+  `test/cli.test.ts`, which stopped for want of a key (now: on the URL).
+- Seen by hand on `clean`: the line, the progress lines with
+  `contextualize: 0 tables described, 11 claims to test`, the summary, the
+  three lines, exit 0; `context/tables/posts.md` lists its five declared
+  joins, confirmed.
+- `npm run verify` as ubuntu: green, 410 tests, 408 pass, 2 skipped. As
+  root the two `.env`-unreadable tests fail as always.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.3: A run without an API key (score 100)
+
+## T10.4 A role that can only read
+### Iteration 1: 100/100
+- Tests first: `test/doctor.test.ts` reads the `sql` block under "### A
+  role that can only read" in `docs/setup.md`, runs it on a copy of
+  `fixture_template` with a role name of its own, the copy's name for
+  `mydb` and the fixture's owner for `app_owner`, and runs `doctor` as that
+  role; a table the owner creates after it must be readable too. The
+  unproven-session doctor test expects the warning with the link.
+  `test/readme.test.ts` gains a check that every documentation link `src/`
+  prints names a heading of the page. Red, three: no section, no link, the
+  old warning.
+- Built: the section (SQL, the URL, schemas besides `public`, Postgres 14's
+  `public` rights, a replica or a staging copy), a pointer to it after the
+  quick start's `.env` block, the warning's link as a constant in
+  `src/safety.ts`, and the troubleshooting row.
+- The role is dropped in an `after` hook registered after the copy's, and
+  `pg_roles` held no `ro_` role after the run.
+- `npm run verify` as ubuntu: green, 412 tests, 410 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.4: A role that can only read (score 100)
+
+## T10.5 `SECURITY.md`, the README, and trying it without a database
+### Iteration 1: 100/100
+- `SECURITY.md` written, then each statement checked against the code:
+  the fields `extract()` keeps without samples (`years` only for a time
+  column the rule would hide), the limits in `config.ts` (50, 30, 2 rows
+  per value, 15 rows), what `write()` hands the second request, the SDK's
+  headers, `BEGIN`/`ROLLBACK` and the write test besides `SELECT`/`WITH`,
+  `doctor`'s request for the model by name. Provenance seen with
+  `npm view dbtruth@0.4.5 dist.attestations` (SLSA provenance v1); the
+  lockfile's 25 run-time packages, none with an install script.
+- Tests first for what can drift: `test/readme.test.ts` checks the
+  dependency names, the package count, no install script and the limits
+  against `package.json`, `package-lock.json` and `config.ts`, and
+  `SECURITY.md` joins the pages whose links are checked. Red before the
+  page existed.
+- README: the box under the demo (the default, `--dry-run`, no key, no
+  model calls in `check`, the Action and MCP, read-only, the role), the key
+  optional in step 1, the agent paragraph cut to a line (the rest moved to
+  `docs/agents.md`), "Try it without your own database", a row for
+  `SECURITY.md` in both indexes. 163 lines.
+- The three commands by hand, from `git clone --depth 1` of the branch into
+  an empty directory, the repository's container stopped for the port:
+  `docker compose up -d --wait` healthy in 7 s; `npx -y dbtruth@latest`
+  there ran 0.4.5 from the registry (stops for the key, as 0.4.5 does);
+  `npx -y --package=<packed tarball> dbtruth --url .../fixture` without a
+  key: 11 table files and the snapshot, 3 declared joins confirmed, the
+  three lines on what needs a model, exit 0; with `--dry-run`, 0
+  `canary-pii` in the file. `docker compose down -v`, container restarted.
+- `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.5: `SECURITY.md`, the README, and trying it without a database (score 100)
+
+## T10.6 Release 0.5.0 prepared
+### Iteration 1: 100/100
+- `npm version 0.5.0 --no-git-tag-version`: `package.json` and the lock,
+  no tag. CHANGELOG and NOTES headings dated 2026-12-18.
+- The two pages that said "planned for 0.5.0" (row level security,
+  composite keys) now say "planned, not built"; the two T8.4 checks follow
+  them; the CHANGELOG says what is not in this release; BUILD_PLAN's Phase 8
+  says T8.2 and T8.3 wait.
+- `docs/release-0.5.0.md` written. `test/readme.test.ts` checks its links
+  and promises, and no longer asks the indexes to list a release's notes.
+- License: `LICENSE`, `package.json`, the lock, the README and `NOTICE`
+  agree; nothing changed.
+- The first whole acceptance run as ubuntu: 32 tasks at 100, and three
+  below, all from this phase: T7.1 (its checks pinned `0.4.x`), T3.2 (the
+  missing-key row's 0.4.x words, which T10.3 made untrue), T1.5 (the order
+  of the commands block, broken in T10.1 and T10.2 and not seen, since
+  those were scored alone). Fixed: NOTES, 0.5.0, T10.6. Lesson: a task that
+  edits a page others pin runs the whole acceptance, not its own.
+- The second whole run: 35 tasks at 100/100, no FAIL; T6.2, T8.2, T8.3,
+  T9.7 and T9.8 have no checks, not being built.
+- `npm run verify` as ubuntu: green, 413 tests, 411 pass, 2 skipped.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.6: Release 0.5.0 prepared (score 100)
+
+## T10.7 What the 0.5.0 live acceptance found
+### Iteration 1: 100/100
+- The live acceptance, before any change: the packed 0.5.0 from 83a0ac7,
+  installed into an empty directory, against Pagila loaded by
+  `scripts/load-pagila.mjs` at the pinned commit on Postgres 18. Without a
+  key: exit 0 in 1.2 s, 27 table files and the snapshot, the three lines,
+  0 requests to a stand-in API (which saw 3 when given a key and no
+  `--dry-run`); on a copy with 20% of `rental.customer_id` orphaned, exit 2,
+  broken at 80.0%, 3209 orphans, and `check` exit 2 with the regression.
+  `--dry-run` made no request with a key set, and no email, name, title or
+  `staff.password` hash was in the file; `--with-samples` sent values with
+  723 cells `[hidden]`; `--no-samples` printed the note and wrote the same
+  body; with `--with-samples` it exited 1. `mcp` answered as 0.5.0. The role
+  SQL of `docs/setup.md` gave a role `doctor` calls ready. An unencrypted
+  URL to the container's address: `doctor` FAIL, `check` and the run warn,
+  `sslmode=disable` quiet.
+- Lost A1 (two findings, no score yet): `relationships: 18 confirmed ... 1
+  empty` and "the 19 joins the schema's foreign keys declare", where Pagila
+  declares 22: `payment`'s three are declared on 6 of its 8 partitions, and
+  `declaredClaims` reads only the parent's `foreignKeys`. `npm run eval` on
+  `eval/pagila.json`: 19 of 22 facts. And the default request's system
+  prompt said "a few sample rows per relation", which it no longer sends.
+- Tests first: `test/sent.test.ts` ('without a key a foreign key declared
+  on partitions only...') red with 'no claim of visits among ...';
+  `test/write.test.ts`, two prompt tests, red on their messages.
+- Fixed: `partitionForeignKeys` on a partitioned table (outside
+  `schemaOnly`), claimed by `declaredClaims` and named in prompt A; prompt
+  A's opening says values come only when allowed.
+- On Pagila after: 22 joins, 21 confirmed, 1 empty; payment's three
+  confirmed at 100.0% of 16044; fingerprint sha256:b259e033 unchanged;
+  `eval` 22 of 22 facts, precision 100.0%.
+- `npm run acceptance` as ubuntu, the whole run: every task with checks at
+  100/100 but T8.1, whose two PgBouncer tests skip without `pgbouncer`;
+  installed, T8.1 100/100. T6.2, T8.2, T8.3, T9.7 and T9.8 have no checks.
+- Sabotage, two, restored byte for byte: see `acceptance/manual.json`.
+- Commit: T10.7: What the 0.5.0 live acceptance found (score 100)
+
+## T11.1 No API key: the user's coding agent as the model (`--claims`)
+### Iteration 1: 100/100
+- The request: Filip, 2026-12-19, "people need an Anthropic API key, and a
+  Claude Pro or Max plan doesn't include one". T10.3 already made a run
+  without a key measure the declared joins; everything else needed the API.
+- Tests first, in `test/sent.test.ts`: the agent's answer (prose and a code
+  fence around its JSON) with a key and the stand-in API; a file that is not
+  an answer, a missing one, and `--dry-run` with it; the round trip from
+  `--dry-run` to `--claims`. Before the change all three red: `error:
+  unknown option '--claims'`.
+- Built: `--claims <file>` in `cli.ts`; `readInputFile` in `snapshot.ts`
+  (the snapshot's kind and size checks, shared); `validate` exported from
+  `model.ts`; the keyless run's fourth line with a link; `doctor`'s note;
+  the skill's "When the user has no API key" (3,688 characters, under the
+  5,000 its test allows).
+- First run of the refusal test red on my own regex (zod's error spans
+  lines): the assertion now matches across them to `at relationships[0].to`.
+  The code was right.
+- Sabotage, two, restored byte for byte (cmp): the `--claims` branch made
+  unreachable: the agent's-answer test red (exit 0 where 2), the refusal
+  test red (exit 0 where 1), and the round trip red once it also gave a
+  table's purpose (it had stayed green while it proposed only the declared
+  keys, which a keyless run measures anyway: the test was strengthened).
+  Validation skipped: the refusal test red. See `acceptance/manual.json`.
+- `npm run verify` as ubuntu, on a copy owned by ubuntu: 416 tests, 412
+  pass, 0 fail, 4 skipped (the two live tests, no key; the two PgBouncer
+  tests until pgbouncer was installed). The package smoke test needed the
+  session's proxy CA for npm (`npm_config_cafile`): green.
+- The whole acceptance as ubuntu: every task with checks at 100 but T8.1,
+  whose two PgBouncer tests skip without the binary; with pgbouncer
+  installed, T8.1 100/100. T6.2, T8.2, T8.3, T9.7 and T9.8 have no checks,
+  as before.
+- Commit: T11.1: No API key: the user's coding agent as the model (score 100)
+
+## T11.2 The README says how dbtruth differs from Schemap and semlayer
+### Iteration 1: 100/100
+- Read both projects' READMEs from GitHub on 2026-12-19. Schemap: undeclared
+  joins from naming conventions, tagged `INFERRED`; an AST gate on generated
+  SQL; Postgres, MySQL, SQLite, Turso, Oracle. semlayer: warehouses, joins
+  inferred from statistics, names and a model with a calibrated confidence;
+  SQL lint and schema drift in CI. The section says only that, dated.
+- First draft: the README at 213 lines, `the README is the short version`
+  red ('the README has 213 lines'). Cut to 198 by moving "No API key" to
+  the end of the quick start and tightening, not by loosening the test.
+- Sabotage: the opening's link to #how-it-differs; the links test red with
+  'README.md links #how-it-differs: README.md has no section
+  #how-it-differs'. Restored (cmp).
+- Commit: T11.2: The README says how dbtruth differs from Schemap and semlayer (score 100)
+
+## T10.8 Release 0.5.1 prepared
+### Iteration 1: 60/100 (no record: the fixture server had stopped)
+- 0.5.0 was on npm from 15:10 UTC (`npm view dbtruth time`), before T10.7
+  merged. `npm version 0.5.1 --no-git-tag-version`; T10.7's CHANGELOG
+  lines and NOTES entry moved to 0.5.1; T10.6's `version` and `changelog`
+  checks loosened to a later release (named in NOTES).
+- Sabotage: the 0.5.1 section cut from CHANGELOG.md. T10.8's changelog
+  pattern, first copied from T10.6's, backtracked for 18 minutes of CPU on
+  the sabotaged file before it was stopped; rewritten so each line matches
+  one way only, it fails the sabotaged file in under a millisecond, and
+  T10.7's changelog check fails it too. Restored byte for byte (cmp).
+- The whole run then scored 26: the Docker daemon of this container had
+  stopped, and every test that needs the fixture failed to connect.
+  Restarted; not a finding about the code.
+### Iteration 2: 100/100
+- Main's T11.1 (`--claims`) and T11.2 (the README's comparison) merged in:
+  the CHANGELOG's and NOTES' "Unreleased" sections become 0.5.1 (NOTES runs
+  oldest first, so 0.5.1 follows 0.5.0 there), and T11.1's and T11.2's
+  checks look under 0.5.1.
+- `npm run acceptance` as ubuntu, with pgbouncer: every task that has
+  checks at 100/100 but T10.8 at 85, which lacked its gates check; added,
+  T10.8 100/100 alone.
+- Commit: T10.8: Release 0.5.1 prepared (score 100)
+
+## T11.3 A join's orphans: the source sampled row by row, the target read whole
+### Iteration 1: 100/100
+- Asked for in the project thread: SYSTEM picks whole pages, so clustered
+  orphans swing the hit rate between seeds; sample per row, only the child
+  side, and check the parent with a plain NOT EXISTS against the full table.
+- Read first: the child side was sampled with `TABLESAMPLE SYSTEM`; the
+  target was already read whole (`EXISTS` per row where its column led the
+  key, a `LEFT JOIN` to its `DISTINCT` values otherwise).
+- Measured on Postgres 16 before writing it: `NOT EXISTS` inside
+  `count(*) FILTER` against a column without an index is a seq scan of the
+  target per sampled row (1,000,000 children at 5%, 200,000 parents: still
+  running after two minutes, stopped). In the `WHERE` of a statement over a
+  `MATERIALIZED` sample it is a Hash Anti Join, 80 to 100 ms, with the key
+  or without. That is the form built.
+- The ends were first counted for any two integer columns; a target column
+  second in its key then lost them to two scans of the target, and the
+  test "no orphan ends where ... the column does not lead the key" kept
+  them off. Restored to where they were counted before.
+- Tests first red as the task describes: the statement tests on the old
+  shape; `test/orphans.test.ts` new.
+- Sabotage, two, each restored from a copy: `joinSampleMethod` back to
+  "system" (with the assertion on the statement's text taken out, so only
+  the numbers judge): "orphans that sit together on disk" red with 'every
+  seed within 0.05 of the true 0.9; hit rates by seed: 1.000, 0.929, 1.000,
+  0.875, 1.000, 1.000, 0.857, 0.875, 0.857, 0.857'. With BERNOULLI: 0.898,
+  0.902, 0.894, 0.894, 0.896, 0.904, 0.899, 0.897, 0.895, 0.894. The target
+  sampled inside the `NOT EXISTS`: "only the source is sampled" red with
+  '1833 of 2021 counted orphans'.
+- `npm run verify` as a non-root user on a local Postgres 16 (UTF-8, no
+  SSL, port 54329, the compose file's seeds): 423 tests, 419 pass, 0 fail,
+  4 skipped (two live tests without a key, two PgBouncer tests without the
+  binary). As root, the four `.env`-unreadable tests fail by design; with
+  the cluster's first SQL_ASCII encoding and SSL on, the COLLATE and
+  `sslmode=require` tests failed too: environment, not code.
+- `npm run acceptance -- --task T11.3`: 100/100.
+- The whole acceptance as a non-root user: T10.8 at 95, its `changelog`
+  check holding 0.5.1's section first, ahead of the new "Unreleased". The
+  check now allows that one section before it (named in NOTES); T10.8
+  100/100. Sabotage of the new pattern: a "## 0.5.2" section put before
+  0.5.1's fails it. Every other task with checks at 100 but T8.1 (86), whose
+  two PgBouncer tests skip without the binary, as on main; T6.2, T8.2,
+  T8.3, T9.7 and T9.8 have no checks.
+- Commit: T11.3: A join's orphans: the source sampled row by row, the target read whole (score 100)
+
+## T11.4 Release 0.5.2 prepared
+### Iteration 1: 100/100
+- Three release runs (50545163725 and 50545271127 for 0.5.2, 50545558922
+  for 0.5.3) failed at their first step: `package.json` on main said
+  0.5.1, which npm has had since 19:48 UTC. Not a code fault: the version
+  was never raised after T11.3 merged.
+- `npm version 0.5.2 --no-git-tag-version`; the CHANGELOG's and NOTES'
+  "Unreleased" sections become 0.5.2; T10.8's version and changelog checks
+  and T11.3's changelog check follow (named in NOTES).
+- Sabotage: the 0.5.2 section cut from CHANGELOG.md in memory: T11.4's and
+  T11.3's changelog checks fail, T10.8's passes; 3 ms for the three.
+- `npm run acceptance` as ubuntu, with pgbouncer: every task that has
+  checks at 100/100.
+- Commit: T11.4: Release 0.5.2 prepared (score 100)
+
+## T11.5 describe_table sends no values by default; --hide table.column
+### Iteration 1: 100/100
+- Asked for in the project thread: through MCP an agent saw the values of
+  categorical columns, which the CLI sends only with `--with-samples`;
+  make `describe_table` follow the same default, and add `--hide
+  table.column` for a column with few values that is still sensitive.
+- Read first: `describe_table` called `extract` with `samples: true` on
+  every call; `--reveal` could only add columns; `check` and the dead-table
+  age read columns no flag could keep out.
+- The opt-in is `dbtruth mcp --with-samples`, set by whoever adds the
+  server, not a tool argument the agent could pass. `--hide` on the full
+  run, `check` and `mcp`; the snapshot records it as `hidden` so that
+  `check` hides it again.
+- Tests first red on the old `src/` (stashed): "describe_table sends no
+  value by default ..." and "--hide: no tool reads ..." failed, the
+  existing describe_table tests passed.
+- Sabotage, three, each restored from a copy: `describe_table` back to
+  `samples: true`: A1 red with "orders: no column's values". `hidden`
+  taken out of the visibility rule and of `shownWhateverTheValues`: A2 red
+  with "orders.status" (values sent) and A3 red. The dead-table age over
+  every time column again: A4 red on the statement's text.
+- `npm run verify` as a non-root user on a local Postgres 16 (UTF-8, port
+  54329, the compose file's seeds): 427 tests, 423 pass, 0 fail, 4 skipped
+  (two live tests without a key, two PgBouncer tests without the binary).
+- `npm run acceptance -- --task T11.5`: 100/100.
+- The whole acceptance as a non-root user: T11.4 at 95, its `changelog`
+  check holding 0.5.2's section first, ahead of the new "Unreleased". The
+  check now allows that one section before it (named in NOTES); T11.4
+  100/100. Sabotage of the new pattern: the "Unreleased" heading renamed
+  to "## 0.5.3 (...)" fails it. Every other task with checks at 100 but
+  T8.1 (86), whose two PgBouncer tests skip without the binary, as on
+  main; T6.2, T8.2, T8.3, T9.7 and T9.8 have no checks.
+- Commit: T11.5: describe_table sends no values by default; --hide table.column (score 100)
 ## T8.7 `--dry-run`: the request, printed instead of sent
 ### Iteration 1: 100/100
 - Read first: `CLAUDE.md`, then sections 3 and 4 of the plan, and sections 0
@@ -6889,3 +7749,53 @@ of each lost point, in the format of section 4.7 of the plan.
   (live), 0 fail, exit 0. `npm run acceptance -- --task T8.10`: 100/100 over
   13 checks and the sabotage item.
 - Commit: T8.10: Fan-out measured on a non-unique key (score 100)
+
+## Merge of main (0.5.2) into the T8.x branch
+### Iteration 1: conflicts resolved, gates green
+- Read first: `CLAUDE.md`, then sections 3 and 4 of the plan from `origin/main`
+  (R3 is tighter there: a column's minimum and maximum count as values), then
+  every conflicted file on both sides before editing any of them.
+- Why it was needed: `main` moved from `e73ddc2` to `31f6b24` while this branch
+  was open, 61 files and about 8,000 insertions (T9.x, T10.x, T11.x: an eval
+  harness, a `docs/` tree, `--hide`, `--claims`, the join statement rewritten).
+  The pull request went to `mergeable_state: dirty`, and that is also why no CI
+  run had been scheduled: a `pull_request` workflow runs on `refs/pull/37/merge`,
+  which GitHub cannot create while the merge conflicts. The conflict was
+  blocking the matrix, not only the merge.
+- 15 files conflicted. Resolved so that both sides' behaviour survives, except
+  where `main` deliberately redefined something this branch had built; those are
+  named in `NOTES.md`.
+- Four auto-merges were silently wrong, none of them flagged by git, all four
+  found by running the checks rather than by reading the diff:
+  - `src/contextualize.ts` read `k.column` from `foreignKeys`, which T8.2 had
+    made a list (typecheck).
+  - `keysOfPartitions` compared keys column by column on the composite type
+    (typecheck).
+  - `test/sent.test.ts` built an agent's answer from the same old spelling
+    (typecheck, test tsconfig only, which is why the first `verify` got past the
+    source typecheck and failed at the test one).
+  - T8.7's early exit, by then written `if (!ai)`, fired for a run with no key,
+    because `main` leaves `ai` undefined there too. It printed the extract and
+    exited instead of measuring the declared joins. Seven of `main`'s own tests
+    caught it, each reporting a missing `context/snapshot.json`; the cause took
+    one manual keyless run to see.
+- Lost nothing on the way: 11 test failures went to 0 by fixing causes, not
+  expectations. Two expectations did move, both because `main` moved the thing
+  they pinned, and both recorded in `NOTES.md`: T8.2's A3 statement regex, and
+  the rerun helper in `test/composite.test.ts`, which compared a `hits` column
+  the statement no longer returns (it now compares `total`, `orphans` and
+  `nulls`, which is what the statement does return, so R7 is checked harder
+  than before).
+- Then three acceptance checks failed, all three pinning text this merge had
+  moved: the fixture list in `CONTRIBUTING.md`, the partition paragraph (which
+  had landed mid-paragraph, so its sentence no longer led a line: the prose was
+  fixed, not the regex), and a renamed test in T8.10.
+- Gates: `npm run verify` green, 457 tests, 455 pass, 0 fail, 2 skipped (live).
+- Not done here: no sabotage check of its own. A merge adds no behaviour to
+  sabotage; the five sabotage records of T8.2, T8.3, T8.7, T8.8 and T8.10 stand,
+  and the tests they were taken against still run, except T8.7's, whose flag
+  `main` retired.
+- Still untested anywhere: Postgres 12, 14 and 18. Everything in this branch was
+  verified on Postgres 16 only, because `apt.postgresql.org` is unreachable from
+  this container. Pull request #37 is the first time the 12/14/16/18 x Node
+  20/22 matrix sees any of it.

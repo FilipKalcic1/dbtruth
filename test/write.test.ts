@@ -334,6 +334,23 @@ test("neither prompt lets the model call a column hidden, or say it cannot be in
   assert.ok(b.includes(ban), "write.md forbids it in the same words");
 });
 
+test("prompt A says values are sent only when allowed, and what their absence means, never that sample rows always come", () => {
+  const a = prompt("contextualize");
+  assert.ok(!a.includes("and a few sample rows per relation"), "contextualize.md no longer promises sample rows, which the default run (0.5.0) does not send");
+  assert.ok(a.includes("Values are sent only when the person running the tool allows it"), "contextualize.md says values come only with --with-samples");
+  assert.ok(
+    a.includes('When every "samples" is empty and no column has "values", no value was sent at all, which says nothing about the data'),
+    "contextualize.md says that no samples and no values lists is the setting, not a finding about the data",
+  );
+});
+
+test("prompt A proposes the foreign keys a partitioned table's partitions declare, as stated relationships of the table", () => {
+  assert.ok(
+    prompt("contextualize").includes('"partitionForeignKeys", each with how many partitions declare it: propose each as a relationship of the partitioned table, basis "stated", like its own foreignKeys.'),
+    "contextualize.md names partitionForeignKeys and says to propose them as stated",
+  );
+});
+
 test("a view, a partitioned table and a table without a key say so", () => {
   assert.equal(tableFile(nothing, facts("shipped_orders", { kind: "view", rowEstimate: -1, primaryKey: null })), "# shipped_orders\n\nview, size unknown, primary key: none\n");
   assert.match(tableFile(nothing, facts("events", { partitions: { count: 55, withLocalForeignKeys: 3 }, primaryKey: ["id", "happened_on"] })), /\ntable, 55 partitions, ~500 rows, primary key: id, happened_on\n$/);

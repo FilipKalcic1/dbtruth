@@ -3,6 +3,73 @@
 Where the build departed from the spec, or where the spec was followed against
 a competing recommendation. Each entry says what, why, and what was not done.
 
+## Merging 0.5.x into the T8.x branch
+
+- **T8.7's `--dry-run` was retired; T11.x's replaced it.** T8.7 built
+  `--dry-run` as a flag that printed the contextualize request to stdout and
+  exited. While that branch was open, `main` redefined the same flag as
+  `--dry-run [file]`, which writes the request to a file (default
+  `context/dry-run-payload.json`) and pairs with `--claims <file>`, so a user's
+  own coding agent can answer the request and have the answer measured. The
+  file form is the one that survives: it is a superset, and `--claims` only
+  works with a file.
+  - **What was removed, which section 4.4 requires naming.** Four tests in
+    `test/integration.test.ts` (`--dry-run prints the contextualize request
+    byte for byte`, `stdout carries only the request`, `--dry-run with --json`,
+    `--dry-run shows what --no-samples and --reveal do`) and the 16 T8.7
+    entries in `acceptance/checks.json`. Each pinned the stdout contract, which
+    no longer exists. `test/sent.test.ts`, written for the file form, covers
+    every one of their purposes and more: the byte-for-byte pinning against a
+    real request, the canary over a hidden column, `--with-samples`,
+    `--reveal`, `--hide`, and the round trip through `--claims`. One test was
+    rewritten rather than removed: `--dry-run needs no API key` asserted that a
+    run without a key stops at an API check, which stopped being true in 0.5.0,
+    where a keyless run measures the joins the schema declares; it now asserts
+    what still holds, that a dry run reaches the database and never looks for a
+    key.
+  - **The defect this merge found.** T8.7's early exit had been rewritten as
+    `if (!ai)` after a sabotage check showed `opts.dryRun` was a dead operand.
+    On `main`, `ai` is also undefined for a run with no key, so the merged code
+    printed the extract and exited instead of measuring the declared joins.
+    Seven of `main`'s own tests caught it. The block is gone; `main`'s
+    `if (opts.dryRun !== undefined)` above it is the only dry-run path.
+
+- **The join statement is `main`'s, generalized to a key of several columns.**
+  T8.2 generalized the 0.4.x statement (a `LEFT JOIN` against `SELECT DISTINCT`,
+  or an `EXISTS` probe where the key could be indexed). `main` replaced that
+  with one shape: the sample kept once in a `MATERIALIZED` CTE and the orphans
+  counted by a plain `NOT EXISTS` in a `WHERE`, which the planner makes an anti
+  join. The merged statement is `main`'s, with the column list generalized, and
+  for a key of one column it is `main`'s text word for word, which
+  `test/composite.test.ts` A3 now pins. T8.2's own A3 regex, which pinned the
+  0.4.x text, moved with it; the behaviour it guards, that generalizing to a
+  list leaves a key of one unchanged, is asserted as before and now also by
+  `assert.doesNotMatch(query, /\bv0\b/)`.
+
+- **Two ways of narrowing the same page lottery now compose.** `main` set
+  `joinSampleMethod: "bernoulli"`, which samples a join's rows one by one so
+  orphans that sit together on disk do not arrive all together or not at all.
+  T8.8 reads a partition of at most `sampleWholeLeafMaxPages` pages whole, so a
+  small partition cannot be missed. They are not alternatives:
+  BERNOULLI narrows the gap at a cost that grows as the share shrinks, while a
+  few whole pages cost the same whatever the method. `sampleSource` takes both,
+  `method` then `leaves`, and a big leaf is sampled by the chosen method.
+
+- **`partitionForeignKeys` became composite too.** `main` added it in the
+  single-column spelling, T8.2 made `foreignKeys` a list of columns, and the
+  prompt tells the model to propose those keys "like its own foreignKeys". The
+  field follows `foreignKeys` rather than keeping a second spelling. It is not
+  in `schemaOnly`, so no fingerprint moves.
+
+- **This branch's documentation moved into `docs/`.** `main` split the README
+  into `docs/`. The row level security paragraph, which `docs/setup.md` still
+  gave as "planned, not built", now says what T8.3 built, and two of its
+  troubleshooting rows are in that page's table. The composite-key, partition
+  and fan-out paragraphs are in `docs/how-it-works.md`, where the
+  "Composite (multi-column) foreign keys are measured one column at a time"
+  limitation is gone. The two T8.4 checks that pinned both limitations pin the
+  new text instead.
+
 ## Followed the spec against a recommendation
 
 - **Default model is `claude-sonnet-5`.** The Claude API reference available
@@ -3177,7 +3244,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** Fetching the tarball by its URL in place of
     `npx`: the step is there to run the package as a user gets it.
 
-## 0.4.5 (not released yet)
+## 0.4.5 (2026-12-08)
 
 - **What follows 0.4.4 in small pieces.** The efficiency review of
   2026-11-13 (`PROGRESS.md`) measured where a run's time and tokens go. Its
@@ -3240,6 +3307,728 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     visibility rule in SQL, in the code that keeps hidden values in the
     database, for a sixth of the time.
 
+- **T9.1: accuracy measured against answer keys.** `eval/` holds an answer
+  key for each of `fixture`, `clean`, `polymorph` and Pagila;
+  `scripts/eval.mjs` (`npm run eval`) scores runs against one;
+  `scripts/load-pagila.mjs` loads Pagila at the commit its key pins.
+  - **Why.** Of the 370 tests before this task, two meet the model; the
+    others need none or replace it with `test/canned.ts`, claims written by
+    someone who knew the seeded problems, so they test everything after the
+    model and nothing of it. The two live tests check
+    words, recall only. No release could say how much of what it stated was
+    true, or what it missed, as a number the next could be compared by.
+  - **Keys are proven, not believed.** Every problem, fact, trap and premise
+    carries a query written without dbtruth's code, returning one boolean,
+    and the scorer runs them all before it scores; one that fails stops it.
+    The tests run them on every Postgres CI runs, and check that the tool,
+    given the key's own claims, measures every problem and fact at the key's
+    status and states every trap (a trap the data rejects would test
+    nothing). The fixture, clean and polymorph keys are `complete`: any
+    finding they do not list is false. Pagila's is not: it lists one
+    problem, 22 facts (the 18 declared keys, `payment`'s three keys that only
+    its partitions declare, and `film.original_language_id`, which measures
+    `empty`: all 1,000 rows are NULL) and two traps, where store and staff
+    ids are both 1 and 2.
+  - **What writing the keys measured about the tool**, each left as found:
+    - `missing_key` on a view (`shipped_orders`) or a materialized view
+      (`order_totals`) is measured `confirmed`: a finding, exit 2, for a
+      relation that cannot have a key. The fixture key scores it false.
+      Fixed by T9.3: rejected, from the catalog.
+    - The schema fingerprint is not the same on every major version: from
+      Postgres 16 `pg_get_viewdef` leaves the table off a single-table view's
+      columns. A key lists one fingerprint per version it was proven on, and
+      `check` after a major upgrade says the schema changed when it did not.
+      Fixed by T9.4, below.
+    - Weak evidence does not tell a trap from a fact on Pagila: the true
+      `payment.staff_id -> staff.staff_id` fits 11 other columns, as the trap
+      `-> store.store_id` does. A false `broken` carries no hedge at all.
+    - The fixture's `events` is dead by the calendar since 2026-01-26 (its
+      last date is 2025-10-28): a `dead_table` claim on it measures
+      differently by the date of the run, so the key leaves it neutral.
+  - **Pagila, pinned.** Commit `fc7a867` of `xzilla/pagila`, both files
+    checked against their sha256, loaded into a new database. The dump needs
+    Postgres 17 for three objects none of which a run reads (left out before
+    17), and 18 for a virtual generated column (`STORED` before 18). It
+    assigns its objects to a role `postgres`; where there is none the loader
+    creates it without login and not a superuser, so the login event trigger
+    `welcome_message`, which an event trigger's owner must be a superuser to
+    hold, stays with whoever loads it. On Postgres 17 and later that trigger
+    prints a notice on every connection to the database.
+  - **Deliberately not done.** No threshold: a gate needs a baseline, and
+    the baseline needs runs with a model, which this environment has no key
+    for; no number of the model's accuracy is claimed until then. The prose
+    of `context/README.md` and `ENTITIES.md`, where the audits found the
+    false statements, is not scored: the scorer reads verdicts only. The
+    live tests are unchanged. Every key but Pagila's is of a database the
+    prompts were written against, and Pagila's lists one problem, so a
+    finding it does not name is unjudged, not false. The scorer refuses a
+    snapshot of another database, schema or major version, but cannot prove
+    a run was of the very rows the proofs read: score a run where it was
+    taken, soon after.
+
+- **T9.2: the README is the short version; the rest is in `docs/`.** The
+  README went from 900 lines to 135.
+  - **Why.** It held setup in detail, 65 lines of error messages, the agent
+    setup for three editors, CI, the Team tier, privacy, how it works, a full
+    run's output and the development notes, all on the page a newcomer meets
+    first and npm shows. What a newcomer needs, what it is, how to start and
+    whether it is safe for their database, was there but under everything
+    else.
+  - **What the README keeps.** The title, badge and what it does; right
+    after, in bold, that this is the short version and that everything else
+    is in `docs/`, linked; the demo; the three steps, shorter; a quick start
+    (the `.env`, `doctor` and the run, what it writes, the exit codes, that
+    the model's summary can misstate the verdicts); what leaves the machine,
+    in four points; a table of the pages; the license. Its links are absolute
+    GitHub links, since npm shows the README without `docs/`.
+  - **Where each section went.** Whole, in its order, its text unchanged:
+    `docs/setup.md` (Quick start, Troubleshooting, Commands),
+    `docs/agents.md` (Giving it to your agent), `docs/check-and-ci.md`
+    (Keeping context true, CI, Team tier), `docs/privacy.md` (What it sends,
+    and what it never does), `docs/how-it-works.md` (How it works, Output on
+    the fixture, Tuning, What it does not do), `CONTRIBUTING.md`
+    (Development); `docs/README.md` lists them. Four references to a section
+    now on another page became links: "(next section)" under Giving it to
+    your agent, "as under Giving it to your agent" in the quick start, and
+    "(see How it works)" and "(see Giving it to your agent)" in two rows of
+    the troubleshooting table. The license's link is absolute.
+  - **Checks and tests that read the moved text.** Each reads the page its
+    section moved to, with the same pattern (section 4.4 forbids rewriting a
+    test unless a task changes what it tests; this one moves it). 49
+    acceptance checks of 20 tasks read another file; 14 of them also lost the
+    end of their pattern, a heading that is now on another page
+    (`^## Giving it to your agent$` after Commands, for one): the section now
+    ends its page, so the pattern allows less than it did. T9.1's README
+    check lost `^## License` the same way. T8.1's and T8.4's README checks
+    each spanned two pages, the quick start and a later section, and are now
+    two checks each, the pattern cut where the second page begins
+    (`readme-privacy`, `readme-limits`). The badge and T3.2's and T5.1's
+    whole-file negatives (nothing "coming in 0.3.0" or "0.4.0") stay on the
+    README; a test now applies them, with T7.1's (no 0.2.0 or 0.3.0) and
+    "next release", to every page. In the tests, the troubleshooting table,
+    the commands, the Team tier and How it works are read on their pages;
+    the quick start's `.env` both in the README and in `docs/setup.md`;
+    `init`'s next steps in `docs/setup.md`, the agent's setup in
+    `docs/agents.md`, `check`'s example comment in `docs/check-and-ci.md`.
+    Two tests were renamed for what they now read, and the seven checks of
+    T1.4, T1.5, T5.1, T5.2 and T8.4 that name them name them anew: "every
+    error the CLI can print has a row in the troubleshooting table of
+    docs/setup.md", and "no page promises anything for a release it does not
+    name, or for one already out", which now also ignores case: its sabotage
+    wrote "Coming in 0.4.0" at the start of a sentence, and the
+    case-sensitive pattern of T3.2 and T5.1 let it through.
+  - **Deliberately not done.** No text was rewritten to be shorter on its
+    page: the sections moved as they were, so nothing a check pinned
+    changed, and each page can be edited on its own later. The links from
+    elsewhere to a section of the README, such as the Action's, are not
+    redirected; GitHub has no redirect for an anchor. The pages are not in
+    the npm package, which ships the README alone.
+- **T9.3: no key is missing where none can be.** A `missing_key` suspicion
+  on a view or a materialized view is measured from the catalog as
+  `canHavePrimaryKey 0`, its query naming the relation's `relkind`, and
+  rejected. It was measured `hasPrimaryKey 0` and confirmed. A table,
+  partitioned or not, is measured as before.
+  - **Why.** The first finding of T9.1's keys. `measureMissingKey` read only
+    whether the relation had a primary key, and a view or a materialized
+    view never has one, because Postgres refuses it: on a copy of the
+    fixture, `ALTER TABLE shipped_orders ADD PRIMARY KEY (id)` fails with
+    "ALTER action ADD CONSTRAINT cannot be performed on relation", and so
+    does the same on `order_totals`. A model that proposed the suspicion of
+    either got a finding, and exit 2, for a key that cannot exist. Scored
+    against `eval/fixture.json`, which lists every problem, the canned run
+    with both claims added stated 9 as fact, 2 of them false (precision
+    77.8%); now 7, none false (100.0%). The run with only the two claims
+    exited 2 and now exits 0.
+  - **Rejected, not unverifiable.** Prompt A defines the kind as "a table
+    with no primary key". The catalog shows the relation is not a table
+    (`pg_class.relkind` `v` or `m`) and cannot be given a key, so the
+    measurement was taken, from what the extract read of the catalog and
+    with no statement of its own, and it disproves the claim. That is what
+    `rejected` says, as two views with different definitions are rejected
+    as duplicates from the catalog. `unverifiable` says a measurement could not
+    be taken (a timeout, the budget, an unknown name, no way to measure),
+    and it would keep the claim in front of every reader: a relation's file
+    prints a suspicion that is not rejected as "(inferred, not measured:
+    ...)", prompt B lists the unverifiable suspicions among the README's
+    open questions for a human, and `check` would report the claim "not
+    measured" on every run, though no answer anyone gives could change it.
+    A rejected suspicion is left out of the relation's file and of prompt
+    B's files. The number is `canHavePrimaryKey`, not `hasPrimaryKey 0`
+    beside a rejection, which would read as a key missing and not found
+    missing.
+  - **What `check` says of a snapshot from before.** A claim confirmed then
+    and rejected now reads as improved on the first check after the
+    upgrade. That fails only `--fail-on change`; the next full run writes
+    the new verdict into the snapshot.
+  - **Deliberately not done.** Prompt A is unchanged: the code measures,
+    and a change to a prompt can be judged only by runs with a model, which
+    this environment has no key for. Whether a view's rows are unique on
+    some columns is not measured: the claim is of a key, and a key of the
+    rows a view reads is a claim about the tables it reads. The other
+    suspicions of a view are as they were: a dead view, a duplicate and
+    inconsistent values are measured on its rows or its definition. The
+    answer keys are unchanged; they already scored the claim false.
+- **T9.4: view definitions fingerprinted as Postgres 16 prints them.**
+  `schemaOf` hashes each view's and materialized view's definition through
+  `printedSince16` in `snapshot.ts`, so a schema has one fingerprint on
+  every major version from 12 to 18, and an upgrade of Postgres is not a
+  change of schema.
+  - **Why.** T9.1 found the fixture's fingerprint `sha256:1048d047...` on 12
+    and 14 and `sha256:743c7029...` on 16 and 18. Before 16 a view's stored
+    query held two placeholder relations, OLD and NEW, beside what it reads,
+    and `pg_get_viewdef` qualified every column at its top level, even where
+    it reads one relation: `SELECT orders.id ... FROM orders`, where 16
+    prints `SELECT id ... FROM orders`. The placeholders show themselves: a
+    table named `new`, read by a view made on 14, is printed `FROM new
+    new_1`. After an upgrade `check` noted "the schema changed since the
+    snapshot" when nothing had; a snapshot written against one version
+    noted it on every check against another (a developer's 16 and a CI
+    service's 14); and a key listed one fingerprint per version.
+  - **Measured** on 12.22, 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7, on 49
+    view shapes, the fixture and Pagila (`test/fixtures/viewdefs.json` holds
+    what 12, 14, 16 and 18 printed). 40 shapes print otherwise on 14 than on
+    16, every one whose top level reads one relation: a table, a view, a
+    subquery, a function, a VALUES list, a common table expression, with or
+    without an alias. Joins, comma joins, LATERAL, set operations and a view
+    with no FROM print alike on all seven. 13 prints as 12 but for
+    `SIMILAR TO`, 15 as 14, and 16, 17 and 18 alike. A view carried over by
+    a dump of 12 or 14 into 16, as `pg_upgrade` carries it, prints as 16
+    prints its own but for an alias the dump keeps. Of Pagila's 11 views the
+    3 that read one relation differ.
+  - **Rewritten, not left out, and not left to `check`.** On a copy of the
+    fixture on 14 and on 16, `shipped_orders` redefined from `'shipped'` to
+    `'pending'` with the same columns: rewritten, one fingerprint on both
+    versions and a new one for the redefined view; left out, one fingerprint
+    on both and the same one after the redefinition, so `check` would never
+    note a view whose meaning changed under the same columns; `check`
+    naming the version change would keep two fingerprints, and a note on
+    every check across two majors, not once after an upgrade.
+  - **The rewrite.** Where the top level reads one relation and is no set
+    operation, that relation's name, or its alias, is dropped before each
+    column at the top level. Nested queries are left alone: every version
+    qualifies inside them. So is a name before a function, a type or a
+    collation, and whatever a literal or a quoted name holds. What 16 and
+    later print comes back unchanged, which the test checks on every text
+    of the measurement, so a fingerprint taken there does not move. Only
+    the fingerprint's copy is rewritten: the model reads the definition as
+    the server prints it, and the extract's size is counted on that.
+  - **Once.** A snapshot written on Postgres 12 to 15 of a database with a
+    view whose top level reads one relation gets a new fingerprint: the
+    first `check` notes the schema changed, until `npx dbtruth` writes
+    `context/` again. Measured with the fixture: 0.4.4's snapshot on 14,
+    checked on 14 with this code, notes it; one written on 16 does not.
+    `eval/fixture.json` keeps the fingerprint it listed for 16 and 18, now
+    for all four versions CI runs, and Pagila's first holds on 12 and 14 too
+    (its 25 proofs hold there).
+  - **What stays different,** and neither comes from an upgrade: databases
+    built apart from the same SQL on 12 or 13 and on 14 or later, where 14
+    keeps the SQL-standard syntax of `TRIM`, `SUBSTRING`, `POSITION`,
+    `OVERLAY`, `AT TIME ZONE` and `EXTRACT` (and from 14 `EXTRACT` is
+    another function, returning `numeric` where `date_part` returns `double
+    precision`, a column type the fingerprint reads anyway), and where 12
+    calls another function than 13 and later for `SIMILAR TO`; and a table
+    named `old` or `new` that a view made before 16 reads as `old_1` or
+    `new_1`. Both are left: the first is a different stored view, not a
+    different printing, and the second a name no one should need.
+  - **Deliberately not done.** No version in the note: after an upgrade
+    nothing is left to name, and what remains between databases built apart
+    is not a printing difference. No rewrite of the SQL-standard syntax,
+    which would need a list of functions per version and would equate
+    `EXTRACT` with `date_part`, which differ. The snapshot's format is
+    unchanged: the fingerprint is still a string over the same schema.
+- **T9.5: a session the server ends mid-statement is reported in the
+  server's words.** No `ROLLBACK` follows a statement the server answered by
+  ending the session, and `lost()` keeps the server's reason.
+  - **Why.** Integrating T9.3 and T9.4, a full acceptance run failed every
+    T3.1 check and the next failed the `verify` gate of every task, each on
+    T5.1's "a connection the server closes while the model answers stops the
+    run with database connection lost": expected `terminating connection due
+    to administrator command`, got `Connection terminated unexpectedly`. It
+    is the T5.1 failure T9.2 recorded without a cause: the same test, in
+    every one of those files. `pg_terminate_backend` returns before the
+    server has ended the session. Ended while the client idles, the
+    listener T5.1 added keeps the server's reason and the next statement
+    throws it. Ended while the next statement already runs, the server's
+    reason goes to that statement, and its `catch` sent `ROLLBACK` over the
+    connection the server had just closed; the rollback failed in the
+    driver's words, and those were thrown. Which of the two happens depends
+    on the load of the machine, so the test passed alone and failed in a
+    full run.
+  - **Reproduced** without timing: a statement running `pg_sleep(30)`,
+    ended by `pg_terminate_backend` from a second session once
+    `pg_stat_activity` shows it active, failed 5 of 5 runs with the driver's
+    words, without and with a bind parameter.
+  - **The fix.** `endedSession(e)`: the statement's error carries a SQLSTATE
+    of class `08` or `57`, not `57014`. Postgres ends the session with every
+    one of those, so no transaction is left to roll back, and none is sent,
+    in a statement's own transaction and in one with bind parameters alike.
+    The statement's error is thrown, and `lost()` takes its reason over the
+    driver's words for the socket closed after it, which the listener may
+    have heard first. Green on Postgres 12, 14, 16 and 18.
+  - **Deliberately not done.** The rollback's own failure is not caught:
+    rule 4.4 forbids catching an error and dropping it, and a rollback that
+    fails on a session the server did not end still says why. A driver
+    error, with no SQLSTATE, still gets its rollback: the connection may be
+    open, and its transaction with it. T5.1's test is unchanged: it was
+    right, and it now passes under load.
+
+## 0.5.0 (2026-12-18)
+
+- **T10.6: release 0.5.0 prepared.** Version 0.5.0 in `package.json` and
+  the lock (`npm version 0.5.0 --no-git-tag-version`: no tag). This section
+  and the CHANGELOG's are dated the day they were prepared; the release
+  workflow finds the section by `## 0.5.0 `, so a later release day only
+  needs the date changed.
+  - **What 0.5.0 was to be.** Phase 8 planned T8.2 (composite keys measured
+    whole) and T8.3 (row level security detected) as 0.5.0, and two pages
+    said "planned for 0.5.0". 0.5.0 is Phase 10 instead. The pages now say
+    "planned, not built", the two T8.4 checks that pinned the old words
+    follow them, and the CHANGELOG says what is not in this release.
+  - **`docs/release-0.5.0.md`**, the draft of the release's notes: the
+    behavior change and what to do about it first, then what is new, what
+    is unchanged, upgrading, and what is not in it. The workflow writes the
+    release from the CHANGELOG; the draft replaces that by an edit of the
+    release. `test/readme.test.ts` checks its links and promises as it does
+    every page's, but no longer asks the two indexes to list a release's
+    notes: they are not a page to look up.
+  - **Three older tasks, after the whole acceptance run.** T7.1's checks
+    pinned the version to `0.4.x`; they now take any version. T3.2's check
+    pinned the row for a missing key to its 0.4.x words ("because only a
+    full run needs one"), which T10.3 made untrue (a run needs no key now):
+    it now pins the new row's last sentence. T1.5 pins the order of the
+    commands block, which T10.1 and T10.2 had broken by putting the two new
+    lines second and third; they now come last, where it allows them.
+  - **The license, checked, unchanged.** `LICENSE` (PolyForm Shield
+    License 1.0.0), `package.json` and the lock (`PolyForm-Shield-1.0.0`),
+    the README (that license, and MIT up to and including 0.4.0) and
+    `NOTICE` (the MIT notice) agree.
+  - **Not done here.** Publishing, the tag and the release are the
+    maintainer's. Section 5.5's manual acceptance needs a key: no run of
+    0.5.0 has been made against the model, so how much less the default
+    finds without values is not measured.
+
+- **T10.5: `SECURITY.md`, the README, and trying it without a database.**
+  - **`SECURITY.md`**, each statement checked against the code: what the
+    first request carries by default (the extract without samples, field by
+    field) and with `--with-samples` (the limits in `config.ts`), what the
+    second carries, the headers the SDK adds, what is never sent; no
+    telemetry (no `fetch` or HTTP client in `src/`, the two imports
+    `test/structure.test.ts` pins); no install script among the 25 packages
+    the lockfile installs at run time; provenance, seen on 0.4.5 with
+    `npm view dbtruth@0.4.5 dist.attestations`; the read-only guarantees.
+    `test/readme.test.ts` pins the dependency names, the package count, the
+    absence of install scripts and the limits to `package.json`,
+    `package-lock.json` and `config.ts`, and checks its links as it does
+    every page's.
+  - **The README.** The box under the demo replaces the section "What
+    leaves your machine" further down, and adds `--dry-run` and the run
+    without a key. The key is no longer a need in the three steps. The
+    paragraph on Windows, Git Bash, Cursor and VS Code is one line with a
+    link; what was only in it (approving the server, how to see it works)
+    moved to `docs/agents.md`. "Try it without your own database": clone,
+    `docker compose up -d --wait`, `npx -y dbtruth@latest` on the fixture.
+  - **The three commands, run by hand** from a fresh clone: the compose
+    file came up healthy in 7 s; `npx -y dbtruth@latest` inside the clone
+    ran the package from the registry, not the clone (0.4.5, which stops
+    for the key: the section describes 0.5.0); the packed package without a
+    key wrote the 11 table files and exited 0, and its `--dry-run` file holds
+    no `canary-pii`.
+  - **Deliberately not done.** No `dbtruth demo` command: proposed, not
+    built, since it needs Docker as the three commands do. The section does
+    not promise the fixture's planted problems without a key: none is a
+    declared join. The reporting address is a placeholder,
+    `security-contact@example.com`, for the maintainer to replace.
+
+- **T10.4: a role that can only read.** `docs/setup.md` gains "A role that
+  can only read", SQL to paste, and the read-only warning ends with a link
+  to it.
+  - **Why.** The warning said what was wrong and, in words, what to do; a
+    newcomer needs the statements.
+  - **The SQL** creates `dbtruth_ro` with `LOGIN`, `CONNECT` on the
+    database, `USAGE` on `public`, `SELECT` on all its tables (views and
+    materialized views included) and the default privileges `FOR ROLE
+    app_owner`, since default privileges apply only to what the role named
+    creates. Tested as it stands in the page: `test/doctor.test.ts` reads the
+    block, runs it on a copy of `fixture_template` under a role name of its
+    own, and `doctor` as that role is ready, reads all 11 relations, and a
+    table the owner makes afterwards is the 12th readable. The role is
+    dropped after the copy, since roles belong to the server.
+  - **The link** is a constant in `safety.ts`, the only module that prints
+    the warning; `test/readme.test.ts` now checks that every documentation
+    link `src/` prints names a heading the page has.
+  - **Deliberately not done.** No `ALTER ROLE ... SET
+    default_transaction_read_only`: a session can set it back, so it adds no
+    guarantee beyond the grants. No `REVOKE CREATE ON SCHEMA public FROM
+    PUBLIC` in the block: it changes every role's rights on Postgres 14 and
+    older, so the page names it and leaves it to the reader.
+
+- **T10.3: a run without an API key.** With no `ANTHROPIC_API_KEY` in the
+  settings, as `doctor` judges it, and no injected transport, the run makes
+  no request and does not stop.
+  - **Why.** A paid key was the price of seeing anything at all, and of a
+    snapshot for `check`, which itself needs none.
+  - **What it measures.** `declaredClaims()` in `contextualize.ts`: every
+    join a declared foreign key makes, basis `stated`, confidence 1, as
+    prompt A is told to propose them, through `claimsSchema` like a model's
+    reply. Verify, the verdicts, the per-table files and the snapshot are
+    any run's. `write()` takes no model and renders only the per-table
+    files. The extract is not trimmed to the model's input, since nothing is
+    sent: a schema over the ceiling keeps every relation.
+  - **What it cannot.** Prompt A is where joins come from: a join the schema
+    does not declare, the main thing dbtruth finds, a suspicion, an entity,
+    and what a table is for need the model. Said on stderr before measuring,
+    and in three lines after the summary: written, not written and why, how
+    to get the rest.
+  - **Exit codes.** Unchanged in meaning: 2 when a measured join is broken
+    (a `NOT VALID` foreign key with orphans, in the tests), 0 otherwise, 1
+    only when the run could not run. A key that is set and rejected is still
+    1: it is a setup to fix, not a missing key.
+  - **Tests changed with this behavior.** `test/integration.test.ts`, "the
+    CLI exits 1 with a clear message when no API key can be resolved, before
+    touching the database", is now "the CLI with no API key does not stop for
+    it": the same setup, a URL where nothing listens, and the run fails on
+    the database instead. `test/cli.test.ts`, "--dotenv reads the file it
+    names", expected the run to stop for want of a key; it now stops on that
+    URL. `doctor`'s note for a missing key says what a run does without one.
+  - **Deliberately not done.** A run with only `ANTHROPIC_AUTH_TOKEN` set,
+    which the SDK would have used and dbtruth never documented, now runs
+    without a model; `doctor` already said `no API key` for it. A keyless
+    run in a repository whose `context/` came from a run with a key
+    replaces it with the smaller one and removes `README.md` and
+    `ENTITIES.md`, as any run removes what it does not write again; it is
+    not refused, and git shows the change before it is committed. Composite
+    foreign keys are claimed one column pair at a time, as the extract lists
+    them and as a model's claims are measured (T8.2 is not built).
+
+- **T10.2: `--dry-run`, the request written and nothing sent.** It runs as
+  a run does up to the first request, writes that request's body as JSON
+  and returns 0.
+  - **Why.** "What does it send?" is answered best by the thing itself, and
+    the person asking may not have a key yet.
+  - **One builder.** `requestBody()` in `model.ts` builds the body from the
+    prompt's name and its input with the same `body()` and `firstMessages()`
+    the SDK transport and `ask()` use, so the file cannot drift from what is
+    sent; `test/sent.test.ts` compares the file with the body the stand-in
+    API received from a real run, equal but for the SDK's `"stream": true`.
+    The SDK's headers are not in the file; `docs/privacy.md` names them, read
+    in the SDK's `detect-platform.js` and `client.js`.
+  - **What a dry run does not do.** No model is created, so no key check and
+    no key; it still connects, proves read-only and reads the database, since
+    the body describes it. It writes the one file and nothing under
+    `context/` else, prints the disclosure line with `Would send to`, and a
+    line naming the file. `--dry-run=` with an empty value is a dry run to
+    the default file, never a run that sends.
+  - **Deliberately not done.** The second request, prompt B's, is not
+    written: it is made from the model's reply to the first. `docs/privacy.md`
+    says what it carries instead, from `fitForWriter`'s input, `Verified`.
+    The file is not added to `persist`'s list of files a run clears, so a
+    later run leaves it: it is the user's, and `docs/setup.md` says not to
+    commit it.
+
+- **T10.1: no values sent unless asked for.** The full run's default is what
+  `--no-samples` was: schema and per-column statistics, no sample rows and
+  no value lists. `--with-samples` sends what the default sent.
+  - **Why.** The maintainer's request of 2026-12-18: the objection to trying
+    dbtruth is sending a database's data to a third party, and the safe
+    choice should be the one a person gets without reading anything.
+  - **What the flags do.** `--with-samples` reads the value lists and sample
+    rows as before; `--reveal` adds to what it sends, and without it the
+    disclosure line says `--reveal ignored`, as it did with `--no-samples`.
+    `--no-samples` is accepted and prints a note that it changes nothing;
+    given with `--with-samples` it is refused by commander as a
+    contradiction, before anything connects. The disclosure line now says
+    `no sample rows and no lists of values`, or names the values and rows
+    sent. `run()` still takes `samples` as a required option, so every test
+    that calls it states what it sends; only the command line has a default.
+  - **What it costs.** The model sees no values: no inconsistent spellings
+    (`inconsistent_values` suspicions), no branch values of a polymorphic
+    reference, no `when` conditions. What it proposes is measured as before.
+    Not measured with a model: no key was available (section 5.5's
+    acceptance for 0.5.0 is blocked for the same reason), so how much less a
+    default run finds on the answer keys of T9.1 is unknown until it runs.
+  - **Tested** in `test/sent.test.ts`, the CLI against a stand-in for the API
+    on a local port that records each request: the request itself carries no
+    `values` and no sample rows by default, both with `--with-samples`, and
+    the canary in none. Not in `run()`'s tests, which all pass `samples`.
+  - **Deliberately not done.** `--reveal` does not turn `--with-samples` on:
+    a flag that sends every table's sample rows should be given by name.
+    `years`, the years a hidden date column spans, is still sent by default:
+    it is a statistic the model was always given, and `docs/privacy.md` and
+    `SECURITY.md` name it.
+
+- **T9.6: a connection that crosses the network in plain text is named.**
+  `connect()` warns when the connection is not encrypted, the server is not
+  on this machine, and nothing said a plain connection is meant; `doctor`
+  fails it.
+  - **Why.** The security review of 2026-12-13. `pg` encrypts only when the
+    URL or `PGSSLMODE` asks it to (`psql` tries TLS first), the URL the README
+    shows has no `sslmode`, and nothing said so: to a server that admits a
+    plain connection, the password and every sampled row crossed the network
+    as plain text while `doctor` printed every check ok. Measured with pg
+    8.23: a URL without `sslmode` and no `PGSSLMODE` leaves `client.ssl`
+    false, and a connection that asked for TLS from a server without it fails
+    with `The server does not support SSL connections`: pg never falls back,
+    `sslmode=prefer` included (it is an alias of `verify-full` in pg 8, and
+    with `uselibpqcompat` it still requires TLS). So `client.ssl` after a
+    successful connect says whether the connection is encrypted.
+  - **The rule.** `plainTextAcrossNetwork(host, encrypted, url, pgsslmode)`:
+    not encrypted; the host not this machine (`localhost`, `127.0.0.0/8`,
+    `::1` with or without brackets, a Unix socket's directory); and neither
+    the URL's own `sslmode` parameter nor `PGSSLMODE` is `disable`. A URL the
+    WHATWG parser cannot read names no `sslmode`, so such a connection is
+    warned of: the safe side. The host is matched as syntax, a hostname or an
+    address, never as a meaning.
+  - **What each command does.** `dbtruth`, `check` and `mcp` print
+    `WARNING: ...` on stderr, before anything is read, and go on: a setup
+    that ran before still runs. `doctor` prints it as `FAIL` after `connected
+    to` and exits 1, since it is the check that says what to fix. The message
+    names no host, user or database. The Action runs `check`, so a job is
+    warned and not failed.
+  - **Tested** through `test/wire.ts`' proxy listening on this machine's own
+    outward IPv4 address, which the client cannot tell from a server
+    elsewhere; every existing test, on `localhost`, sees no warning. The test
+    database's published port did not answer on that address in this
+    container, the proxy's listener did.
+  - **Deliberately not done.** Nothing is refused: a plain connection on a
+    private network is a choice, and `sslmode=disable` states it. The
+    certificate is not checked beyond what pg does for the `sslmode` given:
+    `no-verify` is encrypted, and not warned of. Before connecting nothing can
+    be told, since the driver decides from the URL and `PGSSLMODE`, so the
+    password of a warned connection has crossed already; the warning says so.
+
+## 0.5.1 (2026-12-19)
+
+- **T10.8: release 0.5.1 prepared.** 0.5.0 was published to npm at 15:10
+  UTC on 2026-12-19, before T10.7 was merged, so T10.7's fixes ship in
+  0.5.1, with T11.1 (`--claims`) and T11.2 (the README's comparison).
+  Version 0.5.1 in `package.json` and the lock, no tag. T10.7's CHANGELOG
+  lines move from the 0.5.0 section to the 0.5.1 section, which takes the
+  place of "Unreleased" there, and its NOTES entry moves here, the section
+  once called "Unreleased (after 0.5.0)".
+  - **Checks changed with this release.** T10.6's `version` check pinned
+    `package.json` to 0.5.0, and its `changelog` check pinned 0.5.0's to
+    the first section of the CHANGELOG. Both were true of 0.5.0's
+    preparation and stop being true once a later release is prepared:
+    the version check now takes any 0.5.x, and the changelog check takes
+    0.5.0's section wherever it falls in the file, its contents pinned as
+    before. T10.7's `notes` and `changelog` checks, and T11.1's and
+    T11.2's, which looked under "Unreleased", now look under 0.5.1.
+  - **Deliberately not done.** Publishing, the tag and the release are
+    the maintainer's. `docs/release-0.5.0.md` stays as 0.5.0's notes, and
+    0.5.1 gets none of its own: the workflow writes the release from the
+    CHANGELOG section.
+
+- **T10.7: what the 0.5.0 live acceptance on Pagila found.** The packed
+  0.5.0, run on Pagila (Postgres 18, the pinned commit) without a key,
+  `--dry-run`, `--with-samples`, `check`, `mcp`, the read-only role and
+  the TLS warning, found two things; everything else held.
+  - **A key declared on partitions was not measured without a model.**
+    Pagila declares `payment`'s three foreign keys (to `customer`, `rental`
+    and `staff`) on 6 of its 8 partitions and not on `payment`, and the
+    extract folds partitions into their parent, keeping only how many of
+    them declare keys (`withLocalForeignKeys`). The run without a key
+    claims only the parent's own keys, so it said "the 19 joins the
+    schema's foreign keys declare" where Pagila declares 22, and T10.3's
+    A1 ("every declared foreign key measured") did not hold there;
+    `npm run eval` on `eval/pagila.json` found 19 of 22 facts. A partitioned
+    table now carries `partitionForeignKeys`: the keys its partitions, at
+    any depth, declare and it does not, one per column pair, each with how
+    many partitions declare it. The run without a key claims each as a
+    stated join of the partitioned table, with that count in its reason,
+    and measures it over every partition, as any join of the table; a key
+    that points at a partition, which no claim can name, is left out.
+    Prompt A gets the same field and is told to propose each as stated.
+    After: 22 joins, 21 confirmed and 1 empty, `eval` 22 of 22 facts,
+    precision 100%.
+  - **Prompt A described what 0.5.0 no longer sends.** It said the model
+    receives "a few sample rows per relation" and, for categorical
+    columns, a "values" list, which since T10.1 come only with
+    `--with-samples`. It now says that values are sent only when the person
+    running the tool allows it, and that empty samples and no lists are
+    that setting, not a fact about the data.
+  - **Why.** Section 5.5 calls anything false a blocker; the line on the
+    number of declared joins was false on Pagila, and the prompt told the
+    model of input it did not get.
+  - **The fingerprint does not move.** `partitionForeignKeys` is not in
+    `schemaOnly`, which the snapshot's fingerprint is taken over, so
+    `eval/pagila.json`'s two fingerprints and every snapshot written
+    before still match: a key on a partition never moved it, and still
+    does not.
+  - **Deliberately not done.** `withLocalForeignKeys` keeps its meaning
+    (partitions directly under the table); the tables' files and `mcp`'s
+    `describe_table` do not list `partitionForeignKeys`, as the joins they
+    make are listed with their measurements. Section 5.5's run with a
+    model still needs a key.
+
+- **T11.1: no API key, the user's coding agent as the model (`--claims`).**
+  - **What.** `npx dbtruth --claims <file>` reads the answer to the request
+    `--dry-run` writes from a file the user's own coding agent wrote, and
+    measures it in place of asking the API. The file is read as untrusted
+    input before anything connects, through `readInputFile` in
+    `snapshot.ts` (the snapshot's kind and size checks, now shared), and
+    validated by `validate` in `model.ts`, the same function that checks
+    the API's reply, against `claimsSchema` of the tables the run read. No
+    request is made, with a key or without. The skill holds the four steps.
+  - **Why.** A Claude Pro or Max plan includes no API key, and the key was
+    still the price of every join no foreign key declares, every suspicion
+    and every table's purpose. Most people who try dbtruth run a capable
+    model already, in their agent. Its answer is trusted no more than the
+    API's: the code measures every claim, and R8 holds, since an identifier
+    in the file is used only once it is found in the catalog.
+  - **Tests changed with this behavior.** The two keyless tests in
+    `test/sent.test.ts` expect a fourth closing line (how to do this with no
+    key, linked). `doctor`'s missing-key note names `--claims`, and
+    `test/doctor.test.ts` pins its new words.
+  - **Deliberately not done.** dbtruth does not call the agent's model:
+    that would need its SDK or a network route R9 does not allow, so the
+    agent runs the steps. `README.md` and `ENTITIES.md` are not written from
+    a file: prompt B takes `Verified`, which exists only after the
+    measurement, so a second agent round trip would be needed; the per-table
+    files carry each table's purpose already. A file that does not validate
+    is not sent back for a second try, as the API's reply is: the agent is
+    told what is wrong and can write it again. Declared foreign keys the
+    answer leaves out are not added: the file is the claims, as the API's
+    reply is. The prompts are unchanged.
+
+- **T11.2: how dbtruth differs from Schemap and semlayer, in the README.**
+  A short section, from those projects' own READMEs and dated December 2026:
+  they infer undeclared joins from naming conventions or give each a
+  confidence; dbtruth measures each on the rows and keeps measuring in CI.
+  It names where either fits better. The opening links it and says no key
+  is needed to start; the README stays under 200 lines.
+  - **Deliberately not done.** No benchmark against them: none was run, so
+    none is claimed.
+
+## Unreleased
+
+- **T11.5: `describe_table` sends no values by default, and `--hide
+  table.column`.**
+  - **What.** `dbtruth mcp`'s `describe_table` extracted with `samples:
+    true` on every call, so it listed the values of categorical columns
+    whatever the person who added the server chose; a full run sends none
+    without `--with-samples`. It now extracts as a full run does by default,
+    names, types, counts and rates, and lists value lists only when the
+    server was started with `dbtruth mcp --with-samples`. The tool's
+    description says which. Sample rows are still never read through it.
+    `--hide table.column` (or `schema.table.column`), repeatable, on the
+    full run, `check` and `mcp`: the column is never visible, whatever
+    categorical counts, `--reveal` or a declared non-text key would say. So
+    no value list, no sample cell, no year range (not even computed), no
+    condition counted on it (verify's existing rule, since it is not
+    visible), and no dead-table age from it, since its newest value is a
+    value (R3). `Column` carries `hidden: true` so the model and
+    `describe_table` see that it was hidden on purpose. The run names the
+    hidden columns in its disclosure line, warns on stderr of a name that
+    matches nothing, and writes the list, as given and sorted, into
+    `snapshot.json` as `hidden`; `check` hides those and its own `--hide`.
+  - **Why.** Asked for in the project thread: an agent through MCP saw more
+    than a person running the CLI. And the categorical rule is a rule about
+    counts, so a column with few values can still be sensitive (a
+    diagnosis, a customer's status); `--reveal` could only add columns.
+  - **The opt-in is the server's flag, not a tool argument.** An argument
+    would let the agent decide what it is shown. Only `--with-samples`
+    after `mcp` counts; one before it is the full run's. `--hide` given
+    before and after a subcommand's name is taken from both, since hiding
+    more is never the wrong way to fail.
+  - **Snapshot.** `hidden` is optional: a snapshot without it hid nothing,
+    and older readers drop the key, so `SNAPSHOT_FORMAT` stays 1. Written
+    only when something was hidden, so a run without `--hide` writes the
+    same file it did. A pull request can delete it, which is why `check`
+    and the CI that runs it take `--hide` as well.
+  - **Tests changed with this behavior.** `test/mcp.test.ts`: "describe_table
+    gives a full run's key, size and allowed values" now starts its server
+    with `--with-samples`, and allows the `hidden` key in a column. The
+    session helper and `fullRun` take what the server shows and what a run
+    hides. No assertion was loosened.
+  - **Deliberately not done.** No `--reveal` for `mcp`: nobody asked, and it
+    would widen what an agent sees. No `DBTRUTH_HIDE` variable in `.env`:
+    the flag in the server's command and in CI is where a person sees it.
+    Null rate, distinct count and longest length of a hidden column are
+    still sent: they are counts, as for every hidden column. A join on a
+    hidden column is still measured; its numbers are counts.
+  - **Checks changed with this task.** T11.4's `changelog` check held 0.5.2's
+    section first; it now allows one "Unreleased" section before it, as
+    T10.8's did for 0.5.1.
+
+## 0.5.2 (2026-12-19)
+
+- **T11.4: release 0.5.2 prepared.** The release workflow was run three
+  times for 0.5.2 and 0.5.3 after T11.3 merged, and each run stopped at its
+  first step, "package.json on main is not <version>": main was still
+  0.5.1, which npm had from 19:48 UTC. The workflow publishes only the
+  version `package.json` names, so a release needs the version raised
+  first. Version 0.5.2 in `package.json` and the lock, no tag; the
+  CHANGELOG's and NOTES' "Unreleased" sections become 0.5.2.
+  - **Checks changed with this release.** T10.8's `version` check pinned
+    0.5.1; it now takes any 0.5.x, as T10.6's does. T10.8's `changelog`
+    check allowed only an "Unreleased" section above 0.5.1; it now allows
+    any sections. T11.3's `changelog` check looked under "Unreleased", and
+    now looks under 0.5.2.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.5.2 once this is merged.
+
+- **T11.3: a join's orphans, the source sampled row by row, the target read
+  whole.**
+  - **What.** A join's source rows are sampled with `TABLESAMPLE BERNOULLI`
+    (`joinSampleMethod` in `config.ts`, "bernoulli"), where they were
+    sampled with `SYSTEM`. The orphans are counted by one statement: the
+    sampled column kept once (`WITH f AS MATERIALIZED`), then
+    `(SELECT count(*) FROM f o WHERE o.v IS NOT NULL AND NOT EXISTS (SELECT
+    1 FROM <target> t WHERE t.<key> = o.v))`, against the whole target; hits
+    are the non-null rows less the orphans. It replaces the two forms there
+    were: `EXISTS` inside `count(*) FILTER` where the target column led its
+    primary key, and a `LEFT JOIN` to the target's `DISTINCT` values where it
+    did not. The ends (`orphans_above`, `orphans_below`) are counted where
+    they were. The weighing reads the same rows, with the same method and
+    seed. The snapshot records `joinSampleMethod`; `check` measures a
+    snapshot without it with `system`, as it was written, and does not list
+    it among the settings that differ, since no flag sets it.
+  - **Why.** `SYSTEM` keeps whole pages, so orphans from one bad import,
+    which sit together, are in a sample all together or not at all. On a
+    copy of the fixture with 200,000 rows and 10% orphans in one block,
+    ten seeds gave hit rates from 0.857 to 1.000 with `SYSTEM` and from
+    0.894 to 0.904 with `BERNOULLI` (`test/orphans.test.ts`). The target was
+    already read whole in both forms; the test now pins it, since a target
+    sampled too would call most values orphans (1,833 of 2,021 under the
+    sabotage).
+  - **The plan, measured on Postgres 16.** The same `NOT EXISTS` inside
+    `count(*) FILTER` is a subplan the planner runs once per row: against a
+    target column without an index, a scan of the target for each sampled
+    row (200,000 parents, 50,000 sampled rows: did not finish in two
+    minutes). In the `WHERE` of a statement over the materialized sample it
+    is a hash anti join, 80 to 100 ms on the same tables, with or without an
+    index; with one the planner may probe it instead. That is why the
+    sample is materialized: it is read once, and both counts come from it.
+  - **Cost.** `BERNOULLI` decides row by row, so it reads every page of the
+    table, as a full scan does, where `SYSTEM` read about one page in
+    (rows / sampleRows). On a large table a join now costs about a
+    sequential scan of its source, within the same statement timeout and
+    budget, which still skip it when it is too slow.
+  - **Tests changed with this behavior.** `test/verify.test.ts`: the fake
+    answers give `orphans` where they gave `hits`; the statement's shape
+    (the materialized sample, `NOT EXISTS`, the ends' `f.v`), the text
+    fallback (`t."id"::text = o.v::text`), the method in the sampled source
+    (`BERNOULLI`) and the alias of a branch's rows (`s`) are the new ones.
+    `test/joins.test.ts`: a kept query rerun by hand returns `orphans`, and
+    the ends' statement returns `orphans` where it returned `hits` (still
+    no value). `test/mcp.test.ts`: the query starts with the `WITH`.
+    `test/remeasure.test.ts`: a sampled snapshot's query uses `BERNOULLI`;
+    the text fallback is matched on the comparison. `test/snapshot.test.ts`:
+    `measuredWith` holds `joinSampleMethod`.
+  - **A check changed with this task.** T10.8's `changelog` check held
+    0.5.1's section first in the CHANGELOG, under its title alone. The
+    section this change adds, "Unreleased", now comes first, so the check
+    allows that one section before 0.5.1's, and still nothing else: 0.5.1
+    stays the newest release. Each line still matches one way only, so the
+    pattern does not backtrack (T10.8, iteration 1).
+  - **Deliberately not done.** The other samples keep `SYSTEM`: a table's
+    statistics and value lists, which a page at a time serves as well and
+    more cheaply, and the duplicate and inconsistent-value suspicions,
+    which are not about rare rows that sit together. No flag sets the
+    method: it is not a number, and a choice between a stable rate and a
+    cheaper read is not one a run should make differently from the
+    snapshot it is checked against. `BERNOULLI` is not given a smaller
+    share to save reading: it reads every page whatever its share.
 - **T8.7: `--dry-run` prints the request instead of sending it.** The flag
   builds the contextualize request exactly as a run does and writes it to
   stdout. No model is created, so no API key is read and no request is made;
@@ -3444,6 +4233,12 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   where a join's orphans fall. It also picks the joins that are weighed
   against other keys, and those keys.
 - `write.ts` normalises output paths into `context/`.
+- `printedSince16` in `snapshot.ts` reads a view's definition as
+  `pg_get_viewdef` prints it, by its tokens (words, quoted names, literals,
+  parentheses) and the clause words around a FROM list, to drop the
+  qualification Postgres before 16 printed and 16 does not. It changes only
+  the text the fingerprint is taken over, and decides nothing about what a
+  column means.
 - `closest` in `mcp.ts` suggests the spellings nearest to a name the catalog,
   or `context/tables/`, does not have. It decides nothing: the name is refused
   whatever the suggestion.

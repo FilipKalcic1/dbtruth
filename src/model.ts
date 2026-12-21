@@ -89,7 +89,7 @@ export function createModel(opts: ModelOptions): Model {
 
     async ask(promptName, input, schema, options = {}) {
       const system = readPrompt(promptName);
-      const messages: Anthropic.MessageParam[] = [{ role: "user", content: JSON.stringify(input) }];
+      const messages = firstMessages(input);
 
       const first = await send(system, messages, options.effort);
       const firstTry = validate(first, schema);
@@ -119,13 +119,29 @@ export function createModel(opts: ModelOptions): Model {
   };
 }
 
+/** The body of the first request ask sends for a prompt and its input, built as the SDK is handed it: what --dry-run writes. */
+export function requestBody(model: string, maxOutputTokens: number, promptName: string, input: unknown, effort?: Effort) {
+  return body(model, maxOutputTokens, readPrompt(promptName), firstMessages(input), effort);
+}
+
+/** One request to the Messages API, as the SDK is handed it; the SDK adds "stream": true. */
+function body(model: string, maxOutputTokens: number, system: string, messages: Anthropic.MessageParam[], effort: Effort | undefined) {
+  return { model, max_tokens: maxOutputTokens, system, messages, ...(effort ? { output_config: { effort } } : {}) };
+}
+
+/** The conversation ask opens with: the input, as JSON, in one user message. */
+function firstMessages(input: unknown): Anthropic.MessageParam[] {
+  return [{ role: "user", content: JSON.stringify(input) }];
+}
+
 function readPrompt(name: string): string {
   return readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), "utf8");
 }
 
-type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
 
-function validate<T>(reply: string, schema: z.ZodType<T>): Validation<T> {
+/** A reply checked as ask checks the API's: the outermost JSON object in it, against schema. Also run on an answer read from a file. */
+export function validate<T>(reply: string, schema: z.ZodType<T>): Validation<T> {
   const body = extractJson(reply);
   if (body === undefined) return { ok: false, error: "no JSON object found in the reply" };
   let parsed: unknown;
@@ -168,10 +184,7 @@ function explainApiFailure(e: unknown, model: string): string {
 
 function sdkTransport(client: Anthropic, model: string, maxOutputTokens: number): Transport {
   return async (system, messages, effort) => {
-    const request = (withEffort: boolean) =>
-      client.messages
-        .stream({ model, max_tokens: maxOutputTokens, system, messages, ...(withEffort && effort ? { output_config: { effort } } : {}) })
-        .finalMessage();
+    const request = (withEffort: boolean) => client.messages.stream(body(model, maxOutputTokens, system, messages, withEffort ? effort : undefined)).finalMessage();
 
     let message: Anthropic.Message;
     let effortDropped = false;

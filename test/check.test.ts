@@ -10,6 +10,7 @@ import { runCheck } from "../src/cli.js";
 import { config, type Config } from "../src/config.js";
 import { CheckReportSchema, relationshipId, suspicionId, type CatalogRelation, type CheckClass, type CheckReport, type ClaimCheck, type Claims, type Snapshot, type Verdict } from "../src/schemas.js";
 import { parseSnapshot, schemaOf, serialize, toSnapshot } from "../src/snapshot.js";
+import { fixtureViews } from "./viewdefs.js";
 
 const TSX = import.meta.resolve("tsx");
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -243,6 +244,16 @@ test("another database, other settings and a changed fingerprint are notes, neve
   ]);
   // Compared with this run's settings, not with the defaults: a run given the snapshot's own has nothing to note.
   assert.deepEqual(diff(before, now, written).settings, []);
+});
+
+test("a snapshot taken on Postgres 14 notes no schema change against the same schema on 16, and a redefined view is noted", () => {
+  const before = snapshotOf({ [JOIN_ID]: verdict("confirmed", 1) }, { relationships: [JOIN] }, [...CATALOG, ...fixtureViews("14")]);
+  const now = (views: CatalogRelation[]) => ({ database: "shop", schema: schemaOf([...CATALOG, ...views]), verdicts: { [JOIN_ID]: verdict("confirmed", 1) } });
+  const upgraded = diff(before, now(fixtureViews("16")), config);
+  assert.equal(upgraded.schemaChanged, false);
+  assert.deepEqual(reportLines(upgraded), ["check shop: 1 unchanged"]);
+  const redefined = diff(before, now(fixtureViews("16", (definition) => definition.replace("'shipped'", "'pending'"))), config);
+  assert.deepEqual(reportLines(redefined), ["note the schema changed since the snapshot", "check shop: 1 unchanged"]);
 });
 
 test("reportLines: notes, one line per item that is not unchanged, counts, and the fix line only when something differs", () => {

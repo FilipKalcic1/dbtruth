@@ -18,6 +18,7 @@ export type Column = {
   visible: boolean; // categorical, a declared non-text key, or revealed: values shown to the model
   values?: unknown[]; // every distinct value on the sample, only when visible and categorical
   years?: [number, number]; // hidden date or timestamp columns: the years of the oldest and newest value
+  hidden?: true; // named by --hide: never visible, no year range, and no value of it leaves the database
 };
 
 const RelationKindSchema = z.enum(["table", "view", "materialized view"]);
@@ -39,6 +40,10 @@ export type Table = {
   primaryKey: string[] | null;
   /** One entry per declared foreign key, its columns kept together in the catalog's order; one column is a list of one. */
   foreignKeys: { columns: string[]; refTable: string; refColumns: string[] }[];
+  // a partitioned table: the foreign keys its partitions declare and it does not, each with how many partitions declare
+  // it. One column per entry: a partition's key is read to be proposed as the parent's, not measured through, so it
+  // never reaches the tuple matching that a composite foreignKeys entry does.
+  partitionForeignKeys?: { columns: string[]; refTable: string; refColumns: string[]; partitions: number }[];
   columns: Column[];
   samples: Record<string, unknown>[]; // cells hidden per column.visible
 };
@@ -49,6 +54,7 @@ export type Extract = {
   skipped: string[]; // over budget, or dropped to fit the model's input
   schemaTokens: number; // size of the schema-only serialization
   unmatchedReveal: string[]; // --reveal entries that named no column
+  unmatchedHide?: string[]; // --hide entries that named no column
 };
 
 /** A relation keyed by one integer column, with its row estimate: what verify weighs a join confirmed on inference against. */
@@ -312,6 +318,9 @@ export const SnapshotSchema = z.object({
     // A snapshot written before these two existed has neither, and check then weighs joins with this run's.
     denseKeyShare: z.number().optional(),
     weakEvidenceMaxCandidates: z.number().optional(),
+    // A snapshot written before this existed sampled a join's rows by whole pages, and check then samples them so again,
+    // so that the same rows are measured.
+    joinSampleMethod: z.enum(["system", "bernoulli"]).optional(),
   }),
   schema: z.object({
     fingerprint: z.string(),
@@ -325,6 +334,9 @@ export const SnapshotSchema = z.object({
       }),
     ),
   }),
+  // The --hide entries of the run that wrote it, as given, so that check hides the same columns. An older reader drops
+  // the key; a snapshot without it hid nothing. A pull request can remove it, so check also takes --hide of its own.
+  hidden: z.array(z.string()).optional(),
   // The model reply's own schema: with no tables to spell against, names stay as written, and a claim stated twice is one.
   claims: claimsSchema([]),
   verdicts: z.record(z.string(), VerdictSchema),

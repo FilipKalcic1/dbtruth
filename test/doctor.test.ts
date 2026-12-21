@@ -1,21 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
-import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { doctor, type DoctorDeps, type DoctorOptions } from "../src/doctor.js";
+import pg from "pg";
+import { PLAIN_TEXT_ACROSS_NETWORK } from "../src/safety.js";
+import { copyOfFixture } from "./copies.js";
+import { command, listen } from "./local.js";
+import { countingProxy, outwardAddress } from "./wire.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
-const TSX = import.meta.resolve("tsx");
-const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 const CANARY = /canary-pii/;
-const NO_KEY = "note no API key: a full run needs ANTHROPIC_API_KEY; doctor, check and mcp do not";
+const NO_KEY = "note no API key: a run measures the declared joins without a model, and writes no README.md or ENTITIES.md; --claims measures what your coding agent proposes instead; doctor, check and mcp need none";
 
 /** The fixture URL as another user, percent-encoded as a URL must be. */
 function fixtureAs(user: string, password: string): string {
@@ -34,35 +35,6 @@ async function diagnose(opts: Partial<DoctorOptions>, deps: DoctorDeps = {}): Pr
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-doctor-"));
   const ready = await doctor({ flags: {}, cwd, env: {}, node: process.version, err: (line) => lines.push(line), ...opts }, deps);
   return { ready, lines };
-}
-
-/**
- * Runs `dbtruth <args>` as a user would, from an empty directory, without blocking, so a fake server in this process
- * can answer it. The environment holds no API key unless env gives one; a run that hangs is killed at 20 s.
- */
-async function command(args: string[], env: Record<string, string>): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-doctor-"));
-  const base = { ...process.env, DATABASE_URL: "", ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_MODEL: "" };
-  const child = spawn(process.execPath, ["--import", TSX, CLI, ...args], { cwd, env: { ...base, ...env }, timeout: 20_000 });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.on("data", (chunk) => (stdout += chunk));
-  child.stderr.on("data", (chunk) => (stderr += chunk));
-  const [status] = (await once(child, "close")) as [number | null];
-  return { status, stdout, stderr };
-}
-
-/** Listens on a free local port and returns it. Connections still open are destroyed by `stop`. */
-async function listen(server: Server): Promise<{ port: number; stop: () => void }> {
-  const sockets: Socket[] = [];
-  server.on("connection", (socket: Socket) => sockets.push(socket));
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const stop = () => {
-    for (const socket of sockets) socket.destroy();
-    server.close();
-  };
-  return { port: (server.address() as AddressInfo).port, stop };
 }
 
 /** One message of the Postgres protocol from a server: its type, its length, its body. */
@@ -129,6 +101,20 @@ test("on the fixture every check is ok, as the owner and as a role that may only
       "ok ANTHROPIC_API_KEY works with claude-sonnet-5",
     ]);
   }
+});
+
+test("a plain connection to a server that is not on this machine is a FAIL line after connected, and the setup is not ready", { timeout: 20_000 }, async (t) => {
+  const through = await countingProxy(t, FIXTURE_URL, outwardAddress());
+  const { ready, lines } = await diagnose({ url: through.url, env: { ANTHROPIC_API_KEY: "sk-test" } }, { preflight: async () => {} });
+  assert.equal(ready, false, lines.join("\n"));
+  assert.deepEqual(lines.slice(3, 5), ["ok connected to fixture", `FAIL ${PLAIN_TEXT_ACROSS_NETWORK}`]);
+  assert.match(lines[5]!, /^ok Postgres \d+$/);
+  assert.deepEqual(lines.slice(6), ["ok read-only session proven", "ok 11 relations readable, 0 not", "ok ANTHROPIC_API_KEY works with claude-sonnet-5"], "every other check runs as before");
+  const disabled = new URL(through.url);
+  disabled.searchParams.set("sslmode", "disable");
+  const meant = await diagnose({ url: disabled.toString(), env: { ANTHROPIC_API_KEY: "sk-test" } }, { preflight: async () => {} });
+  assert.equal(meant.ready, true, meant.lines.join("\n"));
+  assert.ok(!meant.lines.some((line) => line.includes(PLAIN_TEXT_ACROSS_NETWORK)));
 });
 
 test("a role that can read some relations is told how many it cannot, and its password, which a URL must escape, is never printed", { timeout: 20_000 }, async () => {
@@ -207,7 +193,7 @@ test("a server that accepts the connection but refuses SET gets one sentence, an
 test("a server that accepts a write in a read-only session fails the proof in the words of the full run, and one older than 12 fails too", { timeout: 20_000 }, async () => {
   // Every statement succeeds with one row: the database's name, the transaction mode, the major version and the
   // relation counts. The old server refuses the one that reads pg_class.relispartition, a column Postgres 9 does not have.
-  const unproven = "FAIL the session asked for read-only mode but could not prove it: the server accepted a CREATE TABLE inside what should be a read-only transaction. dbtruth still issues only SELECT statements.";
+  const unproven = "FAIL the session asked for read-only mode but could not prove it: the server accepted a CREATE TABLE inside what should be a read-only transaction. dbtruth still issues only SELECT statements. Connect as a role that can only read: https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#a-role-that-can-only-read";
   const noSuchColumn = Buffer.concat([errorResponse({ S: "ERROR", V: "ERROR", C: "42703", M: "column c.relispartition does not exist" }), READY]);
   const accepting = await listen(fakePostgres(() => row({ db: "fake", mode: "off", major: "16", readable: "0", unreadable: "0" })));
   const old = await listen(fakePostgres((query) => (query.includes("relispartition") ? noSuchColumn : row({ db: "fake", mode: "off", major: "9" }))));
@@ -224,6 +210,33 @@ test("a server that accepts a write in a read-only session fails the proof in th
     accepting.stop();
     old.stop();
   }
+});
+
+test("the SQL of 'A role that can only read' in docs/setup.md, pasted as it is, makes a role doctor calls ready, every relation readable", { timeout: 60_000 }, async (t) => {
+  const page = readFileSync(new URL("../docs/setup.md", import.meta.url), "utf8");
+  const section = page.slice(page.indexOf("### A role that can only read"));
+  const block = /^```sql\n([\s\S]*?)^```$/m.exec(section)?.[1];
+  assert.ok(block, "the section has a sql block");
+  const copy = await copyOfFixture(t);
+  // Roles belong to the server, not to a database: one of its own for this test, dropped after the copy is.
+  const role = `ro_${copy.name.slice(-12)}`;
+  const password = "only-for-this-test";
+  t.after(async () => {
+    const admin = new pg.Client({ connectionString: FIXTURE_URL });
+    await admin.connect();
+    await admin.query(`DROP ROLE ${role}`).finally(() => admin.end());
+  });
+  await copy.sql(block.replaceAll("dbtruth_ro", role).replaceAll("choose-a-password", password).replaceAll("mydb", copy.name).replaceAll("app_owner", "dbtruth"));
+  const url = new URL(copy.url);
+  url.username = role;
+  url.password = password;
+  const { ready, lines } = await diagnose({ url: url.href });
+  assert.equal(ready, true, lines.join("\n"));
+  assert.ok(lines.includes("ok read-only session proven"), lines.join("\n"));
+  assert.ok(lines.includes("ok 11 relations readable, 0 not"), lines.join("\n"));
+  // A table the owner makes afterwards is readable too, through the default privileges.
+  await copy.sql("CREATE TABLE made_later (id int PRIMARY KEY)");
+  assert.ok((await diagnose({ url: url.href })).lines.includes("ok 12 relations readable, 0 not"));
 });
 
 test("with no database URL doctor says where to set it, runs no database check, and still checks the key", { timeout: 20_000 }, async () => {

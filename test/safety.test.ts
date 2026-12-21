@@ -5,12 +5,22 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import pg from "pg";
-import { connect, findDotEnv, isIntegerType, readDotEnv, resolveDatabaseUrl, sampleSource, wholeTransactionInOneMessage } from "../src/safety.js";
+import {
+  connect,
+  findDotEnv,
+  isIntegerType,
+  PLAIN_TEXT_ACROSS_NETWORK,
+  plainTextAcrossNetwork,
+  readDotEnv,
+  resolveDatabaseUrl,
+  sampleSource,
+  wholeTransactionInOneMessage,
+} from "../src/safety.js";
 import { config } from "../src/config.js";
 import { extract, readCatalog } from "../src/extract.js";
 import { copyOfFixture } from "./copies.js";
 import { writeUnreadable } from "./unreadable.js";
-import { countingProxy } from "./wire.js";
+import { countingProxy, outwardAddress } from "./wire.js";
 
 export const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
 
@@ -374,6 +384,32 @@ test("a connection the server closes while idle is reported by the next statemen
   }
 });
 
+test("a connection the server closes while a statement runs fails it with the server's reason, with or without a bind parameter, and lost() keeps it", { timeout: 60_000 }, async () => {
+  // Without a parameter the statement goes in one message with its transaction; with one, in a transaction of round trips.
+  for (const [sql, params] of [["SELECT pg_sleep(30)", []], ["SELECT pg_sleep($1::float8)", [30]]] as const) {
+    const db = await connect(FIXTURE_URL, config);
+    const other = await connect(FIXTURE_URL, config);
+    try {
+      const own = await db.query("SELECT pg_backend_pid() AS pid");
+      const pid = own.ok && own.rows[0]!.pid;
+      // Awaited from the start: the rejection comes while the loop below still looks for the statement.
+      const failed = assert.rejects(db.query(sql, [...params]), { message: "database connection lost: terminating connection due to administrator command" }, sql);
+      for (let waited = 0; ; waited += 20) {
+        const seen = await other.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = $1 AND state = 'active' AND query LIKE '%pg_sleep%'", [pid]);
+        if (seen.ok && seen.rows[0]!.n === 1) break;
+        assert.ok(waited < 5_000, `the statement ${sql} is seen running within 5 s`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await other.query("SELECT pg_terminate_backend($1)", [pid]);
+      await failed;
+      assert.equal(db.lost(), "terminating connection due to administrator command", sql);
+    } finally {
+      await db.close();
+      await other.close();
+    }
+  }
+});
+
 test("a connection failure rejects with a message that does not contain the password", async () => {
   await assert.rejects(
     connect("postgres://nobody:secret-password@localhost:1/none", config),
@@ -466,3 +502,66 @@ test("a .env with CRLF line endings, export prefixes and quotes is read, and an 
   writeFileSync(join(root, ".env"), "DATABASE_URL=\r\n");
   assert.equal(resolveDatabaseUrl(undefined, findDotEnv(root).values), undefined);
 });
+
+test("a connection is plain text across a network when it is not encrypted, the server is not on this machine, and disable was not asked for", () => {
+  assert.equal(
+    PLAIN_TEXT_ACROSS_NETWORK,
+    "the connection is not encrypted, and the server is not on this machine: the password and the rows dbtruth reads cross the network as plain text. End the URL with ?sslmode=verify-full, or with ?sslmode=disable if a plain connection is meant",
+  );
+  const remote = (host: string, query = "") => `postgres://u:p@${host.includes(":") ? `[${host}]` : host}:5432/db${query}`;
+  const warns: [string, boolean, string, string | undefined][] = [
+    ["db.example.com", false, remote("db.example.com"), undefined],
+    ["192.0.2.10", false, remote("192.0.2.10"), undefined],
+    ["128.0.0.1", false, remote("128.0.0.1"), undefined],
+    ["127.0.0.1.example.com", false, remote("127.0.0.1.example.com"), undefined],
+    ["2001:db8::1", false, remote("2001:db8::1"), undefined],
+    ["db.example.com", false, remote("db.example.com", "?application_name=sslmode%3Ddisable"), undefined],
+    ["db.example.com", false, remote("db.example.com"), "prefer"],
+  ];
+  for (const [host, encrypted, url, pgsslmode] of warns) {
+    assert.equal(plainTextAcrossNetwork(host, encrypted, url, pgsslmode), true, `${host} ${url} PGSSLMODE=${pgsslmode}`);
+  }
+  const silent: [string, boolean, string, string | undefined][] = [
+    ["localhost", false, remote("localhost"), undefined],
+    ["127.0.0.1", false, remote("127.0.0.1"), undefined],
+    ["127.8.9.10", false, remote("127.8.9.10"), undefined],
+    ["::1", false, remote("::1"), undefined],
+    ["[::1]", false, remote("::1"), undefined],
+    ["/var/run/postgresql", false, "postgres:///db?host=/var/run/postgresql", undefined],
+    ["db.example.com", true, remote("db.example.com"), undefined],
+    ["db.example.com", false, remote("db.example.com", "?sslmode=disable"), undefined],
+    ["db.example.com", false, remote("db.example.com", "?connect_timeout=5&sslmode=disable"), undefined],
+    ["db.example.com", false, remote("db.example.com"), "disable"],
+  ];
+  for (const [host, encrypted, url, pgsslmode] of silent) {
+    assert.equal(plainTextAcrossNetwork(host, encrypted, url, pgsslmode), false, `${host} ${url} PGSSLMODE=${pgsslmode}`);
+  }
+});
+
+test("a plain connection to a server that is not on this machine warns once, names no part of the URL, and disable silences it", { timeout: 60_000 }, async (t) => {
+  const host = outwardAddress();
+  const reader = FIXTURE_URL.replace("dbtruth:dbtruth@", "reader:reader@");
+  const through = await countingProxy(t, reader, host);
+  const port = new URL(through.url).port;
+  const warningsOf = async (url: string): Promise<string[]> => {
+    const warnings: string[] = [];
+    const db = await connect(url, { ...config, warn: (message) => warnings.push(message) });
+    try {
+      const one = await db.query("SELECT 1 AS one");
+      assert.equal(one.ok && Number(one.rows[0]?.one), 1, "the connection works: nothing is refused");
+    } finally {
+      await db.close();
+    }
+    return warnings;
+  };
+  const warned = await warningsOf(through.url);
+  assert.deepEqual(warned, [PLAIN_TEXT_ACROSS_NETWORK]);
+  for (const part of [host, port, "reader", new URL(reader).pathname.slice(1)]) {
+    assert.ok(!warned[0]!.includes(part), `the warning names ${part}`);
+  }
+  const disabled = new URL(through.url);
+  disabled.searchParams.set("sslmode", "disable");
+  assert.deepEqual(await warningsOf(disabled.toString()), [], "sslmode=disable says a plain connection is meant");
+  assert.deepEqual(await warningsOf(reader), [], "a server on this machine");
+});
+

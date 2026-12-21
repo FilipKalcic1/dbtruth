@@ -60,7 +60,7 @@ test("A1 the big leaf is still sampled rather than read whole, so the fix did no
     // The statement the real catalog produces for this tree: the one-page leaf whole, the 1,274-page leaf sampled.
     const leaves = leafIndex(catalog)(events);
     assert.equal(leaves?.length, 2, "both leaves are in the catalog");
-    const sql = sampleSource({ ...events }, cfg, true, leaves);
+    const sql = sampleSource({ ...events }, cfg, true, "system", leaves);
     assert.match(sql, /SELECT \* FROM "public"\."events_2026"\s+UNION ALL/, sql);
     assert.match(sql, /"public"\."events_2025" TABLESAMPLE SYSTEM \(24\.99\)/, `the big leaf is sampled, not scanned:\n${sql}`);
     assert.doesNotMatch(sql, /"public"\."events_2025"\s+UNION ALL|"public"\."events_2025"\) s /, "and never read whole");
@@ -75,7 +75,7 @@ const parent = { schema: "public", name: "events", rowEstimate: 200_050 };
 const leaf = (name: string, pages: number) => ({ schema: "public", name, pages });
 
 test("A3 a leaf at or under the page threshold is read whole, and comes before the sampled leaves", () => {
-  const sql = sampleSource(parent, config, true, [leaf("events_2025", 1274), leaf("events_2026", 1)]);
+  const sql = sampleSource(parent, config, true, "system", [leaf("events_2025", 1274), leaf("events_2026", 1)]);
   assert.match(sql, /SELECT \* FROM "public"\."events_2026"\s+UNION ALL/, `the small leaf is read whole and first:\n${sql}`);
   assert.match(sql, /"public"\."events_2025" TABLESAMPLE SYSTEM \(24\.99\) REPEATABLE \(1\)/, sql);
   assert.doesNotMatch(sql, /"public"\."events_2026" TABLESAMPLE/, "the small leaf is not sampled at all");
@@ -85,20 +85,20 @@ test("A3 a leaf at or under the page threshold is read whole, and comes before t
 
 test("A3 the threshold is the leaf's own pages: one above it is sampled at the parent's percentage", () => {
   const just = config.sampleWholeLeafMaxPages;
-  const sql = sampleSource(parent, config, true, [leaf("small", just), leaf("big", just + 1)]);
+  const sql = sampleSource(parent, config, true, "system", [leaf("small", just), leaf("big", just + 1)]);
   assert.doesNotMatch(sql, /"public"\."small" TABLESAMPLE/, `${just} pages is read whole:\n${sql}`);
   assert.match(sql, /"public"\."big" TABLESAMPLE SYSTEM/, `${just + 1} pages is sampled:\n${sql}`);
 });
 
 test("A3 a leaf the catalog could not size counts as small and is read whole", () => {
-  const sql = sampleSource(parent, config, true, [leaf("unsized", 0), leaf("big", 5000)]);
+  const sql = sampleSource(parent, config, true, "system", [leaf("unsized", 0), leaf("big", 5000)]);
   assert.doesNotMatch(sql, /"public"\."unsized" TABLESAMPLE/, sql);
   assert.match(sql, /"public"\."big" TABLESAMPLE SYSTEM/, sql);
 });
 
 test("A4 a tree over the branch cap is sampled over the parent, as before", () => {
   const many = Array.from({ length: config.sampleMaxLeafBranches + 1 }, (_, i) => leaf(`p${i}`, 1));
-  const sql = sampleSource(parent, config, true, many);
+  const sql = sampleSource(parent, config, true, "system", many);
   assert.equal(sql, sampleSource(parent, config), "one statement over the parent, not a thousand branches");
   assert.doesNotMatch(sql, /UNION ALL/, sql);
 });
@@ -107,13 +107,13 @@ test("A2 a plain relation's statement is byte for byte what it was, with leaves 
   const plain = { schema: "public", name: "big", rowEstimate: 200_000 };
   const expected = `(SELECT * FROM "public"."big" TABLESAMPLE SYSTEM (25) REPEATABLE (${config.sampleSeed}) LIMIT ${config.sampleRows * config.sampleOversample})`;
   assert.equal(sampleSource(plain, config), expected, "no leaves: unchanged");
-  assert.equal(sampleSource(plain, config, true, []), expected, "an empty leaf list is the same as none");
-  assert.equal(sampleSource(plain, config, true, undefined), expected, "and so is undefined");
+  assert.equal(sampleSource(plain, config, true, "system", []), expected, "an empty leaf list is the same as none");
+  assert.equal(sampleSource(plain, config, true, "system", undefined), expected, "and so is undefined");
   // A relation no larger than the sample is read whole, leaves or not: nothing is sampled, so nothing is gambled.
   const small = { ...plain, rowEstimate: config.sampleRows };
   const whole = `(SELECT * FROM "public"."big" LIMIT ${config.sampleRows})`;
-  assert.equal(sampleSource(small, config, true, [leaf("a", 1), leaf("b", 2)]), whole, "every leaf small means the tree is small");
-  assert.equal(sampleSource(plain, config, false, [leaf("a", 1)]), whole, "the plain form on request ignores leaves");
+  assert.equal(sampleSource(small, config, true, "system", [leaf("a", 1), leaf("b", 2)]), whole, "every leaf small means the tree is small");
+  assert.equal(sampleSource(plain, config, false, "system", [leaf("a", 1)]), whole, "the plain form on request ignores leaves");
 });
 
 test("A5 no leaf is described as a relation, though the statement that sampled it names it", LIMIT, async () => {

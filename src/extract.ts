@@ -13,7 +13,8 @@
 // value, and for dates and timestamps the year range.
 //
 // A partitioned table stands for its partitions: one logical table, with the number
-// of partitions and how many carry foreign keys of their own.
+// of partitions, how many carry foreign keys of their own, and those keys, each with
+// how many partitions declare it.
 //
 // The sample is sized from the row estimate. Where the catalog has none, as for a
 // table never analyzed or a partitioned table, which autovacuum never analyzes, the
@@ -36,6 +37,11 @@ export type ExtractOptions = {
   samples: boolean;
   /** "table.column" or "schema.table.column" entries whose values are shown even when they would be hidden. */
   reveal: Set<string>;
+  /**
+   * "table.column" or "schema.table.column" entries never shown, whatever else would show them: no value list, no cell
+   * of a sample row, no year range, and no condition counted on them. Wins over --reveal and over a declared key.
+   */
+  hide?: Set<string>;
 };
 
 export const HIDDEN = "[hidden]";
@@ -62,10 +68,12 @@ export async function readCatalog(db: Db): Promise<Catalog> {
   const columnsByOid = await listColumns(db);
   const keysByOid = await listKeys(db, all, columnsByOid);
   const partitionsByParent = summarizePartitions(all, keysByOid);
+  const partitionKeysByParent = keysOfPartitions(all, keysByOid);
   return all
     .filter((rel) => !rel.isPartition)
     .map((rel) => {
       const partitions = partitionsByParent.get(rel.oid);
+      const partitionForeignKeys = partitionKeysByParent.get(rel.oid);
       const columns = columnsByOid.get(rel.oid) ?? [];
       const nondeterministic = columns.filter((c) => c.nondeterministic).map((c) => c.name);
       return {
@@ -79,6 +87,7 @@ export async function readCatalog(db: Db): Promise<Catalog> {
         ...(partitions ? { partitions } : {}),
         primaryKey: keysByOid.get(rel.oid)?.primaryKey ?? null,
         foreignKeys: keysByOid.get(rel.oid)?.foreignKeys ?? [],
+        ...(partitionForeignKeys ? { partitionForeignKeys } : {}),
         columns: columns.map(({ attnum: _attnum, nondeterministic: _nondeterministic, ...c }) => c),
         size: { estimate: rel.estimate, pages: rel.pages, ...(rel.leaves ? { leaves: rel.leaves } : {}) },
         ...(nondeterministic.length > 0 ? { nondeterministic } : {}),
@@ -89,6 +98,8 @@ export async function readCatalog(db: Db): Promise<Catalog> {
 export async function extract(db: Db, cfg: Config, catalog: Catalog, opts: ExtractOptions): Promise<Extract> {
   const extractBudgetMs = db.budget().budgetMs * cfg.extractBudgetShare;
   const matchedReveal = new Set<string>();
+  const matchedHide = new Set<string>();
+  const hide = opts.hide ?? new Set<string>();
   const profiled = new Map<Catalog[number], Table>();
 
   for (const entry of mostJoinedFirst(catalog)) {
@@ -101,7 +112,7 @@ export async function extract(db: Db, cfg: Config, catalog: Catalog, opts: Extra
       columns: columns.map((c) => ({ ...c, nullRate: 0, distinct: 0, maxLength: 0, visible: false })),
       samples: [],
     };
-    profiled.set(entry, await profile(db, cfg, opts, base, matchedReveal, new Set(nondeterministic), size.leaves));
+    profiled.set(entry, await profile(db, cfg, opts, base, { reveal: matchedReveal, hide: matchedHide }, new Set(nondeterministic), size.leaves));
   }
 
   // In catalog order, whatever order they were read in: the model, the files and the snapshot see the one order.
@@ -115,6 +126,7 @@ export async function extract(db: Db, cfg: Config, catalog: Catalog, opts: Extra
     skipped: catalog.filter((entry) => !profiled.has(entry)).map((entry) => entry.name),
     schemaTokens: Math.ceil(JSON.stringify(schemaOnly(tables)).length / cfg.charsPerToken),
     unmatchedReveal: [...opts.reveal].filter((r) => !matchedReveal.has(r)),
+    ...(hide.size > 0 ? { unmatchedHide: [...hide].filter((h) => !matchedHide.has(h)) } : {}),
   };
 }
 
@@ -362,7 +374,11 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
   return out;
 }
 
-type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number };
+/**
+ * A relation's keys: every foreign key it has, one per column pair; how many foreign key constraints are declared on it
+ * rather than inherited from a partitioned parent; and the column pairs of those.
+ */
+type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number; localPairs: Table["foreignKeys"] };
 
 async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number, ColumnBase[]>): Promise<Map<number, Keys>> {
   // By name, not in the order the rows lie in, which a key dropped and added again changes: the snapshot's fingerprint reads the keys.
@@ -382,18 +398,24 @@ async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number,
   const out = new Map<number, Keys>();
   for (const row of r.rows) {
     const oid = Number(row.oid);
-    const keys = out.get(oid) ?? { primaryKey: null, foreignKeys: [], localForeignKeys: 0 };
+    const keys = out.get(oid) ?? { primaryKey: null, foreignKeys: [], localForeignKeys: 0, localPairs: [] };
     const conkey = (row.conkey as number[]).map((n) => nameOf(oid, Number(n)));
     if (row.contype === "p") {
       keys.primaryKey = conkey;
     } else {
-      if (row.local) keys.localForeignKeys += 1;
       const refoid = Number(row.refoid);
       const refTable = nameByOid.get(refoid);
       const confkey = (row.confkey as number[]).map((n) => Number(n));
       // One entry per constraint, its columns together in the catalog's order. Split into one entry per column, as it
       // was up to 0.4.5, a key over two columns reads as two keys over one, and the server enforces neither of those.
-      if (refTable) keys.foreignKeys.push({ columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)) });
+      const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)) } : undefined;
+      if (key) keys.foreignKeys.push(key);
+      if (row.local) {
+        // Counted even when the referenced relation is outside what is described: the count says how many keys the
+        // partition declares itself, and that is true whether or not the other end could be named.
+        keys.localForeignKeys += 1;
+        if (key) keys.localPairs.push(key);
+      }
     }
     out.set(oid, keys);
   }
@@ -409,6 +431,47 @@ function summarizePartitions(relations: Relation[], keysByOid: Map<number, Keys>
     summary.count += 1;
     if ((keysByOid.get(rel.oid)?.localForeignKeys ?? 0) > 0) summary.withLocalForeignKeys += 1;
     out.set(rel.parent, summary);
+  }
+  return out;
+}
+
+/**
+ * For each partitioned table dbtruth describes: the foreign keys its leaf partitions declare of their own, at any depth,
+ * one per column pair, each with how many partitions declare it, in the order first met. A key the parent declares is
+ * inherited by every partition and listed with the parent's own; a key that points at a partition, which dbtruth folds
+ * into its parent, is left out, as no claim can name it. None when no partition declares one.
+ */
+function keysOfPartitions(relations: Relation[], keysByOid: Map<number, Keys>): Map<number, NonNullable<Table["partitionForeignKeys"]>> {
+  const byOid = new Map(relations.map((rel) => [rel.oid, rel]));
+  const described = new Set(relations.filter((rel) => !rel.isPartition).map((rel) => displayName(rel.schema, rel.table)));
+  const topOf = (rel: Relation): number | undefined => {
+    let at = rel;
+    while (at.isPartition && at.parent !== undefined) {
+      const up = byOid.get(at.parent);
+      if (!up) return undefined;
+      at = up;
+    }
+    return at.isPartition ? undefined : at.oid;
+  };
+  const out = new Map<number, NonNullable<Table["partitionForeignKeys"]>>();
+  for (const rel of relations) {
+    if (!rel.isPartition) continue;
+    const top = topOf(rel);
+    if (top === undefined) continue;
+    const own = keysByOid.get(top)?.foreignKeys ?? [];
+    const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+    const same = (a: Table["foreignKeys"][number], b: Table["foreignKeys"][number]) =>
+      sameList(a.columns, b.columns) && a.refTable === b.refTable && sameList(a.refColumns, b.refColumns);
+    const list = out.get(top) ?? [];
+    const seen: Table["foreignKeys"] = [];
+    for (const key of keysByOid.get(rel.oid)?.localPairs ?? []) {
+      if (!described.has(key.refTable) || own.some((k) => same(k, key)) || seen.some((k) => same(k, key))) continue;
+      seen.push(key);
+      const entry = list.find((k) => same(k, key));
+      if (entry) entry.partitions += 1;
+      else list.push({ ...key, partitions: 1 });
+    }
+    if (list.length > 0) out.set(top, list);
   }
   return out;
 }
@@ -431,16 +494,25 @@ export function isCategorical(s: ColumnStats, cfg: Pick<Config, "categoricalMaxD
   );
 }
 
-async function profile(db: Db, cfg: Config, opts: ExtractOptions, table: Table, matchedReveal: Set<string>, nondeterministic: Set<string>, leaves?: Leaf[]): Promise<Table> {
-  const cols = table.columns;
+async function profile(
+  db: Db,
+  cfg: Config,
+  opts: ExtractOptions,
+  table: Table,
+  matched: { reveal: Set<string>; hide: Set<string> },
+  nondeterministic: Set<string>,
+  leaves?: Leaf[],
+): Promise<Table> {
+  const hidden = named(table, opts.hide ?? new Set(), matched.hide);
+  const cols = table.columns.map((c) => (hidden.has(c.name) ? { ...c, hidden: true as const } : c));
   if (cols.length === 0) return table;
-  const shownRegardless = shownWhateverTheValues(table, opts.reveal, matchedReveal);
+  const shownRegardless = shownWhateverTheValues({ ...table, columns: cols }, opts.reveal, matched.reveal);
   const keysOnly = () => ({ ...table, columns: cols.map((c) => ({ ...c, visible: shownRegardless(c) })) });
 
   // A materialized view that was never refreshed cannot be read at all: schema only, nothing shown.
   if (table.populated === false) return { ...keysOnly(), rowEstimate: 0, unmeasured: "a materialized view that has never been refreshed cannot be read" };
 
-  const { source, stats } = await statistics(db, cfg, table, nondeterministic, leaves);
+  const { source, stats } = await statistics(db, cfg, { ...table, columns: cols }, nondeterministic, leaves);
   // Statistics unavailable: keep the schema, show only declared keys, sample nothing, and say why. The estimate stands,
   // except a 0 that nothing confirmed, which becomes unknown and so has no source.
   if (!stats.ok) {
@@ -454,10 +526,10 @@ async function profile(db: Db, cfg: Config, opts: ExtractOptions, table: Table, 
   const measured: ColumnStats[] = cols.map((_, i) => ({ nonNull: Number(row[`nn${i}`]), distinct: Number(row[`d${i}`]), maxLength: Number(row[`l${i}`] ?? 0) }));
   const columns: Column[] = cols.map((c, i) => {
     const s = measured[i]!;
-    const visible = isCategorical(s, cfg) || shownRegardless(c);
+    const visible = c.hidden !== true && (isCategorical(s, cfg) || shownRegardless(c));
     const y0 = Number(row[`y0${i}`]);
     const y1 = Number(row[`y1${i}`]);
-    const years = !visible && row[`y0${i}`] !== null && row[`y0${i}`] !== undefined && Number.isFinite(y0) && Number.isFinite(y1);
+    const years = !visible && c.hidden !== true && row[`y0${i}`] !== null && row[`y0${i}`] !== undefined && Number.isFinite(y0) && Number.isFinite(y1);
     return { ...c, nullRate: n === 0 ? 0 : 1 - s.nonNull / n, distinct: s.distinct, maxLength: s.maxLength, visible, ...(years ? { years: [y0, y1] as [number, number] } : {}) };
   });
 
@@ -468,21 +540,28 @@ async function profile(db: Db, cfg: Config, opts: ExtractOptions, table: Table, 
 
 /**
  * Whether a column is shown whatever its values: a declared primary or foreign key column that is not text, an
- * identifier by declaration, or one named by --reveal. Every reveal entry that names one of the relation's columns is
- * matched up front, whatever else decides visibility.
+ * identifier by declaration, or one named by --reveal; never one named by --hide. Every reveal entry that names one of
+ * the relation's columns is matched up front, whatever else decides visibility.
  */
 function shownWhateverTheValues(table: Table, reveal: Set<string>, matchedReveal: Set<string>): (c: Column) => boolean {
   const keyColumns = new Set([...(table.primaryKey ?? []), ...table.foreignKeys.flatMap((f) => f.columns)]);
-  const revealed = new Set<string>();
+  const revealed = named(table, reveal, matchedReveal);
+  return (c: Column) => c.hidden !== true && ((keyColumns.has(c.name) && typeFamily(c.type) !== "text") || revealed.has(c.name));
+}
+
+/** The relation's columns that entries name, as table.column or schema.table.column, each entry that names one added to matched. */
+function named(table: Table, entries: Set<string>, matched: Set<string>): Set<string> {
+  const out = new Set<string>();
+  if (entries.size === 0) return out;
   for (const c of table.columns) {
     for (const key of [`${bareName(table)}.${c.name}`, `${table.schema}.${bareName(table)}.${c.name}`]) {
-      if (reveal.has(key)) {
-        matchedReveal.add(key);
-        revealed.add(c.name);
+      if (entries.has(key)) {
+        matched.add(key);
+        out.add(c.name);
       }
     }
   }
-  return (c: Column) => (keyColumns.has(c.name) && typeFamily(c.type) !== "text") || revealed.has(c.name);
+  return out;
 }
 
 /**
@@ -501,11 +580,14 @@ async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: S
       const byBytes = nondeterministic.has(c.name) ? "" : ' COLLATE "C"';
       const base = `count(${q(c.name)}) AS nn${i}, count(DISTINCT ${q(c.name)}::text${byBytes}) AS d${i}, max(length(${q(c.name)}::text)) AS l${i}`;
       const years = `, date_part('year', min(${q(c.name)}))::float8 AS y0${i}, date_part('year', max(${q(c.name)}))::float8 AS y1${i}`;
-      return typeFamily(c.type) === "time" ? base + years : base;
+      // A hidden column's oldest and newest are values: not even read.
+      return typeFamily(c.type) === "time" && c.hidden !== true ? base + years : base;
     })
     .join(", ");
   const statsQuery = (source: string) => `SELECT count(*) AS n, ${aggregates} FROM ${source} s`;
-  let { source, result: stats } = await querySampled(db, table, cfg, statsQuery, [], leaves);
+  // Whole pages: a column's statistics are taken over the sample the value list is drawn from, and reading every page
+  // to take them would cost what the sample exists to avoid. The leaves carry what SYSTEM alone would lose.
+  let { source, result: stats } = await querySampled(db, table, cfg, statsQuery, [], "system", leaves);
   if (stats.ok && Number(stats.rows[0]?.n) === 0 && source !== sampleSource(table, cfg, false)) {
     source = sampleSource(table, cfg, false);
     stats = await db.query(statsQuery(source));

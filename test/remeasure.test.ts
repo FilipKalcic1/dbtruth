@@ -12,11 +12,12 @@ import { fileURLToPath } from "node:url";
 import { COMMENT_MARKER, remeasure, type FailOn } from "../src/check.js";
 import { run, runCheck, type RunOptions } from "../src/cli.js";
 import { config, type Overrides } from "../src/config.js";
-import { connect, type Db } from "../src/safety.js";
+import { connect, PLAIN_TEXT_ACROSS_NETWORK, type Db } from "../src/safety.js";
 import { CheckReportSchema, relationshipId, suspicionId, type CheckReport, type Snapshot } from "../src/schemas.js";
 import { readSnapshot, serialize } from "../src/snapshot.js";
 import { cannedClaims, fakeModel } from "./canned.js";
 import { copyOfFixture } from "./copies.js";
+import { countingProxy, outwardAddress } from "./wire.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
 const TSX = import.meta.resolve("tsx");
@@ -113,12 +114,23 @@ test("an unchanged database passes with identical numbers, in under 5 seconds", 
   const sampledCwd = await fullRun(copy.url, cannedClaims, { flags: { sampleRows: 100, sampleRowsShown: 10 } });
   const sampled = snapshotIn(sampledCwd);
   const orders = sampled.verdicts["relationship:orders.customer_id->customers.id"]!.measurement;
-  assert.match(orders.query, /TABLESAMPLE SYSTEM \([\d.]+\) REPEATABLE/);
+  assert.match(orders.query, /TABLESAMPLE BERNOULLI \([\d.]+\) REPEATABLE/);
+  assert.equal(sampled.measuredWith.joinSampleMethod, "bernoulli", "the snapshot says how its joins' rows were sampled");
   assert.ok(orders.numbers.total! > 0 && orders.numbers.total! < 500, `${orders.numbers.total} of 500 orders sampled`);
   const again = await checkIn(sampledCwd, copy.url);
   assert.equal(again.code, 0);
   assert.deepEqual(again.err, ["note measured with the snapshot's settings, which differ from this run's: sampleRows 100 (this run 50000)", `check ${copy.name}: 12 unchanged`]);
   assert.deepEqual(Object.fromEntries((await recorded(copy.url, blank(sampled))).report.claims.map((c) => [c.id, c.after])), sampled.verdicts);
+});
+
+test("a snapshot written before joins were sampled row by row is measured again on whole pages, as it was written, with no note", LIMIT, async (t) => {
+  const copy = await copyOfFixture(t);
+  const cwd = await fullRun(copy.url, cannedClaims, { flags: { sampleRows: 100, sampleRowsShown: 10 } });
+  const { joinSampleMethod: _method, ...older } = snapshotIn(cwd).measuredWith;
+  const { report } = await recorded(copy.url, { ...snapshotIn(cwd), measuredWith: older });
+  const orders = report.claims.find((c) => c.id === "relationship:orders.customer_id->customers.id")!;
+  assert.match(orders.after.measurement.query, /TABLESAMPLE SYSTEM \([\d.]+\) REPEATABLE/);
+  assert.ok(!report.settings.some((s) => s.name === "joinSampleMethod"), "no flag sets it, so it is no setting of this run's to differ from");
 });
 
 test("a snapshot written before verdicts named the table they were measured over, and gave a view never refreshed a count, checks unchanged", LIMIT, async (t) => {
@@ -288,7 +300,7 @@ test("a claimed column that changes type is re-measured as text", LIMIT, async (
   const { report } = await recorded(copy.url, snapshotIn(cwd));
   const claim = report.claims.find((c) => c.id === "relationship:order_items.order_id->orders.id")!;
   assert.deepEqual([claim.after.status, claim.after.measurement.numbers.hit], ["confirmed", 1], "every line item still finds its order");
-  assert.match(claim.after.measurement.query, /"order_id"::text/, "compared as text, since text and the integer key have no = between them");
+  assert.match(claim.after.measurement.query, /t\."id"::text = o\.v::text/, "compared as text, since text and the integer key have no = between them");
 });
 
 test("a snapshot with no claims is checked for staleness only", LIMIT, async (t) => {
@@ -413,9 +425,9 @@ test("check --json prints the report alone on stdout, and --markdown writes the 
   assert.deepEqual(CheckReportSchema.parse(report), report);
   assert.deepEqual([report.claims.map((c) => c.class).sort(), report.relations], [["regression", ...Array<string>(11).fill("unchanged")], []]);
   assert.equal(stderr, [SCHEMA_CHANGED, "regression relationship:order_items.order_id->orders.id: confirmed 100.0% -> broken 80.0%", `check ${copy.name}: 1 regression, 11 unchanged`, FIX, ""].join("\n"));
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const section = /^## Keeping context true: dbtruth check$([\s\S]*?)^## /m.exec(readme)?.[1] ?? "";
-  assert.equal(readFileSync(join(cwd, "comment.md"), "utf8"), /^```markdown\n([\s\S]*?)^```$/m.exec(section)?.[1], "the README's example comment");
+  const page = readFileSync(new URL("../docs/check-and-ci.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const section = /^## Keeping context true: dbtruth check$([\s\S]*?)^## /m.exec(page)?.[1] ?? "";
+  assert.equal(readFileSync(join(cwd, "comment.md"), "utf8"), /^```markdown\n([\s\S]*?)^```$/m.exec(section)?.[1], "the example comment of docs/check-and-ci.md");
 
   // A check that cannot run writes no comment, and prints nothing on stdout.
   const failed = await command(["check", "--url", copy.url, "--snapshot", "missing.json", "--json", "--markdown", "other.md"], cwd);
@@ -464,3 +476,18 @@ test("the fixture snapshot script fails when the run does, and says why", async 
   const reason = "no database URL: DATABASE_URL is not in the environment or in a .env";
   assert.deepEqual([status, stderr.split("\n")[0]], [1, reason], "the script exits 1 as the run did, with the run's reason on stderr");
 });
+
+test("check through a plain connection to a server that is not on this machine prints the warning on stderr, and its stdout and exit code are a local check's", LIMIT, async (t) => {
+  const cwd = await fullRun(FIXTURE_URL);
+  const through = await countingProxy(t, FIXTURE_URL, outwardAddress());
+  const local = await command(["check", "--url", FIXTURE_URL], cwd);
+  const remote = await command(["check", "--url", through.url], cwd);
+  assert.equal(local.status, 0, local.stderr);
+  const warning = `WARNING: ${PLAIN_TEXT_ACROSS_NETWORK}\n`;
+  assert.equal(remote.stderr.split(warning).length - 1, 1, `the warning once:\n${remote.stderr}`);
+  assert.equal(remote.stderr.replace(warning, ""), local.stderr);
+  assert.equal(remote.stdout, local.stdout);
+  assert.equal(remote.status, local.status);
+  assert.ok(!local.stderr.includes(PLAIN_TEXT_ACROSS_NETWORK));
+});
+
