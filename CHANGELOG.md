@@ -3,7 +3,7 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.6.0 (2026-12-21)
 
 - **`dbtruth mcp` sends no values by default.** `describe_table` listed the
   values of categorical columns on every call, so an agent learned through
