@@ -48,6 +48,25 @@ on the rows that hold it, with its own verdict; the value is sent as a
 parameter, never as SQL. A broken join from an integer column into an
 integer primary key also says how many of its orphans lie above the key's
 highest value and how many below its lowest; the rest lie inside its range.
+
+A foreign key over more than one column is measured whole: the columns are
+matched as one value, so a pair no row of the target holds is an orphan even
+where each value alone appears in it. Measured one column at a time, as dbtruth
+did up to 0.4.5, such a key reads as two keys over one, each of which can match
+every row while the key itself is broken. A row with a null in any of its key
+columns is not an orphan, which is what the server itself does (`MATCH
+SIMPLE`); those rows are counted apart, as a null single column is.
+
+A join can be right about every row and still be wrong to use. The hit rate
+answers whether every value finds a match; it never answers how many. Where the
+column a join points at is not the target's whole primary key, dbtruth measures
+that too: `maxRowsPerKey`, the most rows any one matched key holds, and
+`fanOut`, the rows an inner join returns per matched left row. A `fanOut` of 1
+keeps the row count; 1.1 multiplies it by a tenth, so every sum, count and
+average taken through that join reads a tenth too high, with no orphan and no
+broken join to show for it. Where the target is its whole primary key, one row
+per key is a fact of the schema and no statement is sent. Each measurement also
+says whether it was `exact`, over the whole relation, or taken on a sample.
 A join confirmed on inference from an integer column is compared with the
 other integer keys that fill most of their range (`--dense-key-share`),
 among the first `--weak-evidence-max-candidates` that hold rows: when its
@@ -67,7 +86,16 @@ table's size is the catalog's estimate; where Postgres has none, as for a
 table never analyzed or a partitioned table, it comes from the partitions'
 estimates, or is scaled up from a count of the rows on a few of its pages
 (`--pilot-pages`), so the sample of a large table is drawn from all of it, not
-from its oldest rows. Relations are read most joined first, by how many
+from its oldest rows.
+
+A partitioned table is sampled partition by partition, not through its parent.
+Naming the parent pushes one percentage, derived from the whole tree, down to
+every partition, and `TABLESAMPLE SYSTEM` picks whole pages: over a partition of
+a few pages that returns all of its rows or none of them, never a share, so an
+anomaly that lives only in a small partition is lost on a page lottery a rerun
+reproduces exactly. A partition of at most `sampleWholeLeafMaxPages` pages is
+therefore read whole, which costs a few pages, and the larger ones are sampled
+as before. Relations are read most joined first, by how many
 foreign keys each declares or is pointed at by, then in catalog order, so a
 time budget (`--budget-seconds`) too small for every relation still covers the
 joins the schema declares; the summary names the relations not examined, and
@@ -170,9 +198,6 @@ of its own, 20 seconds by default (`--mcp-call-budget-seconds`), in place of
 - No history: each run replaces `context/`, `snapshot.json` included; git keeps
   the history.
 - Postgres only.
-- Composite (multi-column) foreign keys are measured one column at a time,
-  which is wrong: a broken two-column key can pass `check`. Measuring them
-  whole is planned, not built.
 - It cannot tell an unused table from one that never changes. A `dead_table`
   confirmed by age alone says that no row is newer than that many days, and
   nothing more; whether anything reads the table is not measured.

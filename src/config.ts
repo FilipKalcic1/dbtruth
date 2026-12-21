@@ -34,6 +34,8 @@ export type Config = {
   charsPerToken: number;
   sampleOversample: number;
   sampleSeed: number;
+  sampleWholeLeafMaxPages: number;
+  sampleMaxLeafBranches: number;
   joinSampleMethod: "system" | "bernoulli";
   pilotPages: number;
 };
@@ -144,6 +146,18 @@ export const config: Config = {
   // Any value works; changing it changes which pages a large table is sampled from.
   sampleSeed: 1,
 
+  // A partition of at most this many pages is read whole instead of sampled. One sampled percentage is derived from a
+  // partitioned parent's total and pushed down to every leaf, and TABLESAMPLE SYSTEM picks whole pages, so a leaf of a
+  // few pages returns all of its rows or none of them, never a share: at 32 pages that is 256 kB read to end the
+  // lottery. Too low: a small leaf stays a coin flip and an anomaly that lives only there is reported clean. Too high:
+  // a leaf worth sampling is read whole on every run.
+  sampleWholeLeafMaxPages: 32,
+
+  // A partition tree with more leaves than this is sampled over the parent, as one statement, instead of one branch per
+  // leaf. Too low: a tree that would sample safely per leaf falls back to the parent and keeps the page lottery. Too
+  // high: a statement of a thousand branches, which costs more to plan than the sample costs to read.
+  sampleMaxLeafBranches: 200,
+
   // How a join's rows are sampled before each is looked up in the whole target: "bernoulli" keeps each row on its own,
   // "system" keeps whole pages. Not a number, so no flag sets it; a snapshot records it, and check measures with the
   // snapshot's. "system": orphans that sit together on disk, such as one bad import's, are all in a sample or none
@@ -166,6 +180,8 @@ export function effortFor(schemaTokens: number, cfg: Config): Effort {
 // One row per numeric tunable: where it lives in Config, its environment variable, its CLI flag, its range.
 export const overridable = [
   { path: "sampleRows", env: "DBTRUTH_SAMPLE_ROWS", flag: "sample-rows", min: 1, integer: true },
+  { path: "sampleWholeLeafMaxPages", env: "DBTRUTH_SAMPLE_WHOLE_LEAF_MAX_PAGES", flag: "sample-whole-leaf-max-pages", min: 0, integer: true },
+  { path: "sampleMaxLeafBranches", env: "DBTRUTH_SAMPLE_MAX_LEAF_BRANCHES", flag: "sample-max-leaf-branches", min: 1, integer: true },
   { path: "sampleRowsShown", env: "DBTRUTH_SAMPLE_ROWS_SHOWN", flag: "sample-rows-shown", min: 0, integer: true },
   { path: "pilotPages", env: "DBTRUTH_PILOT_PAGES", flag: "pilot-pages", min: 1, integer: true },
   { path: "budgetSeconds", env: "DBTRUTH_BUDGET_SECONDS", flag: "budget-seconds", min: 0 },

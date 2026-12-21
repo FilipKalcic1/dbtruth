@@ -3,6 +3,73 @@
 Where the build departed from the spec, or where the spec was followed against
 a competing recommendation. Each entry says what, why, and what was not done.
 
+## Merging 0.5.x into the T8.x branch
+
+- **T8.7's `--dry-run` was retired; T11.x's replaced it.** T8.7 built
+  `--dry-run` as a flag that printed the contextualize request to stdout and
+  exited. While that branch was open, `main` redefined the same flag as
+  `--dry-run [file]`, which writes the request to a file (default
+  `context/dry-run-payload.json`) and pairs with `--claims <file>`, so a user's
+  own coding agent can answer the request and have the answer measured. The
+  file form is the one that survives: it is a superset, and `--claims` only
+  works with a file.
+  - **What was removed, which section 4.4 requires naming.** Four tests in
+    `test/integration.test.ts` (`--dry-run prints the contextualize request
+    byte for byte`, `stdout carries only the request`, `--dry-run with --json`,
+    `--dry-run shows what --no-samples and --reveal do`) and the 16 T8.7
+    entries in `acceptance/checks.json`. Each pinned the stdout contract, which
+    no longer exists. `test/sent.test.ts`, written for the file form, covers
+    every one of their purposes and more: the byte-for-byte pinning against a
+    real request, the canary over a hidden column, `--with-samples`,
+    `--reveal`, `--hide`, and the round trip through `--claims`. One test was
+    rewritten rather than removed: `--dry-run needs no API key` asserted that a
+    run without a key stops at an API check, which stopped being true in 0.5.0,
+    where a keyless run measures the joins the schema declares; it now asserts
+    what still holds, that a dry run reaches the database and never looks for a
+    key.
+  - **The defect this merge found.** T8.7's early exit had been rewritten as
+    `if (!ai)` after a sabotage check showed `opts.dryRun` was a dead operand.
+    On `main`, `ai` is also undefined for a run with no key, so the merged code
+    printed the extract and exited instead of measuring the declared joins.
+    Seven of `main`'s own tests caught it. The block is gone; `main`'s
+    `if (opts.dryRun !== undefined)` above it is the only dry-run path.
+
+- **The join statement is `main`'s, generalized to a key of several columns.**
+  T8.2 generalized the 0.4.x statement (a `LEFT JOIN` against `SELECT DISTINCT`,
+  or an `EXISTS` probe where the key could be indexed). `main` replaced that
+  with one shape: the sample kept once in a `MATERIALIZED` CTE and the orphans
+  counted by a plain `NOT EXISTS` in a `WHERE`, which the planner makes an anti
+  join. The merged statement is `main`'s, with the column list generalized, and
+  for a key of one column it is `main`'s text word for word, which
+  `test/composite.test.ts` A3 now pins. T8.2's own A3 regex, which pinned the
+  0.4.x text, moved with it; the behaviour it guards, that generalizing to a
+  list leaves a key of one unchanged, is asserted as before and now also by
+  `assert.doesNotMatch(query, /\bv0\b/)`.
+
+- **Two ways of narrowing the same page lottery now compose.** `main` set
+  `joinSampleMethod: "bernoulli"`, which samples a join's rows one by one so
+  orphans that sit together on disk do not arrive all together or not at all.
+  T8.8 reads a partition of at most `sampleWholeLeafMaxPages` pages whole, so a
+  small partition cannot be missed. They are not alternatives:
+  BERNOULLI narrows the gap at a cost that grows as the share shrinks, while a
+  few whole pages cost the same whatever the method. `sampleSource` takes both,
+  `method` then `leaves`, and a big leaf is sampled by the chosen method.
+
+- **`partitionForeignKeys` became composite too.** `main` added it in the
+  single-column spelling, T8.2 made `foreignKeys` a list of columns, and the
+  prompt tells the model to propose those keys "like its own foreignKeys". The
+  field follows `foreignKeys` rather than keeping a second spelling. It is not
+  in `schemaOnly`, so no fingerprint moves.
+
+- **This branch's documentation moved into `docs/`.** `main` split the README
+  into `docs/`. The row level security paragraph, which `docs/setup.md` still
+  gave as "planned, not built", now says what T8.3 built, and two of its
+  troubleshooting rows are in that page's table. The composite-key, partition
+  and fan-out paragraphs are in `docs/how-it-works.md`, where the
+  "Composite (multi-column) foreign keys are measured one column at a time"
+  limitation is gone. The two T8.4 checks that pinned both limitations pin the
+  new text instead.
+
 ## Followed the spec against a recommendation
 
 - **Default model is `claude-sonnet-5`.** The Claude API reference available
@@ -3962,6 +4029,194 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     cheaper read is not one a run should make differently from the
     snapshot it is checked against. `BERNOULLI` is not given a smaller
     share to save reading: it reads every page whatever its share.
+- **T8.7: `--dry-run` prints the request instead of sending it.** The flag
+  builds the contextualize request exactly as a run does and writes it to
+  stdout. No model is created, so no API key is read and no request is made;
+  no file is written; the run exits `0`.
+  - **Why.** The README's longest section says what leaves the machine: the
+    visibility rule, `"[hidden]"` for everything else, nothing else sent. It
+    is the product's foundation and it was the one claim a user could not
+    check, because every path that built the request also sent it. Checking
+    it meant reading `extract.ts` or writing a harness around `run()` with an
+    injected transport. Now it is one command, answered against the user's
+    own database, before they have a key. `doctor` does not cover this: it
+    says whether a run could work, never what the run would carry.
+  - **One serialization, not two.** What is printed is `JSON.stringify` of
+    the same `Extract` that `model.ask()` serializes, from the same place in
+    the same call chain, after `fitToContext`. A flag that built its own copy
+    could drift from the real request and the claim would become a lie, so an
+    integration test records a real offline run's user message and asserts
+    the dry run's stdout equals it byte for byte.
+  - **Where it stops.** After the disclosure line, before contextualize. So
+    the read-only proof, the catalog, the extract, the reveal warnings, the
+    input-limit reduction and the disclosure all happen exactly as in a run:
+    what is printed has been through every step that shapes it.
+  - **Deliberately not done.** `--json` asks for the `Verified` object, which
+    a dry run never builds. It is accepted, one line on stderr says the JSON
+    on stdout is the request rather than the analysis, and it is otherwise
+    ignored, the idiom `--no-samples` already uses for `--reveal`; making the
+    two flags mutually exclusive would fail a run for a combination that has
+    an obvious meaning. There is no dry run for the write prompt: its input
+    is the analysis, which does not exist until the database has been
+    measured and the first call has been paid for, so a flag that printed it
+    would have to spend what the flag exists to avoid.
+
+- **T8.2: a foreign key over more than one column is measured whole.** A key
+  keeps its columns together from the catalog to the measurement: one entry
+  per constraint with `columns` and `refColumns`, and a relationship whose
+  `column` may be a list on each side. The statement matches the whole tuple.
+  - **Why.** `listKeys` split a key over two columns into one entry per
+    column, and a relationship was a pair of single columns everywhere, so a
+    pair of values no row of the target holds was counted as matched when
+    each value alone was held by some row. The new `composite` fixture is
+    exactly that case: `visits.(country, region_code)` is 75 of 100, while
+    `visits.country` is 110 of 110 and `visits.region_code` is 100 of 100.
+    Up to 0.4.5 a broken two-column key was reported as two confirmed joins
+    and passed `check`, which is the one thing this tool exists not to do.
+  - **A null in any key column is not an orphan.** Postgres's own default,
+    `MATCH SIMPLE`, takes a key with a null in any of its columns for
+    satisfied. Such rows leave `total` and are counted as `nulls`, as a null
+    single column already was; `orphans` is then only the rows whose whole
+    key the target does not hold.
+  - **What a snapshot from 0.4.x sees.** Nothing moves for a key over one
+    column, by construction and by test: its claim is still a bare string,
+    its id is still `t.c->u.d`, and its statement is still word for word what
+    0.4.x sent, down to `count(f."customer_id") AS total`. A list of one
+    column spells and keys identically to the bare name, so neither form
+    splits a claim in two. The schema fingerprint is taken over a
+    serialization that keeps the old spelling for a key over one column, so
+    a database with no composite key fingerprints as it did and its snapshot
+    checks unchanged; `test/fixtures/snapshot-0.4.json` is a real snapshot
+    written before this change and a test checks it against the fixture. A
+    database that does declare a composite key sees its fingerprint move
+    once, and one `check` report a schema change: its description was wrong
+    before, and correcting it is the point.
+  - **Weighing stays single-column.** A join confirmed on inference is
+    weighed against other dense integer keys by comparing one column's
+    lowest and highest value with their ranges (T2.2). A key over more than
+    one column has no one range, and a coincidence would need every column of
+    the tuple to land inside another key at once, so such a join is not
+    weighed and carries no `candidates` or `alsoFits`.
+  - **Deliberately not done.** A claim whose sides name a different number of
+    columns is not an error that stops a run: verify returns it
+    `unverifiable` with the reason, as it does for a column the catalog does
+    not have, and only `measure_join` refuses it, because a tool call is a
+    question a caller can ask again. The orphan split (`orphansAbove`,
+    `orphansBelow`) is still only for a single integer column, for the same
+    reason weighing is. Nothing orders the columns for the model: a key is
+    sent in the catalog's order and claimed in it.
+
+- **T8.8: a small partition is sampled, not gambled on.** A partitioned parent
+  is no longer sampled by naming the parent. Its leaves are sampled one by
+  one: a leaf of at most `sampleWholeLeafMaxPages` pages is read whole, the
+  rest get `TABLESAMPLE SYSTEM` at the percentage the parent's estimate gives,
+  and the whole ones come first in the `UNION ALL` so a `LIMIT` that cuts takes
+  from the sampled share.
+  - **Why.** Reported by a reader of the Reddit thread and reproduced before a
+    line was changed. Naming the parent pushes one percentage over every leaf,
+    and `SYSTEM` picks whole pages, so a one-page leaf returns all 50 of its
+    rows or none of them. On the new `skew` fixture, 200,000 rows reading
+    `shipped` beside a 50-row leaf holding the only `SHIPPED`, the ten seeds 1
+    to 10 saw two distinct values three times and one value seven times: the
+    `inconsistent_values` finding was lost on seven of ten, the same way on
+    every rerun, because the seed is fixed. The default seed was one of the
+    three that caught it, which is why no test ever failed. The rows from the
+    small leaf were 50 or 0 and never between, which is the lottery in data.
+  - **What it costs.** Only a partition tree changes. A plain relation's
+    statement is byte for byte what it was, pinned by a test: sampling begins
+    above `sampleRows`, and a relation that big has pages in proportion, so
+    its percentage over its own pages was never the problem. For a tree, the
+    extra read is the small leaves, which are small by definition: at the
+    default threshold, 32 pages is 256 kB. Measured on the fixture, `SYSTEM`
+    over the parent took 7.0 ms, `BERNOULLI` over it 9.6 ms and a full scan
+    44.6 ms; the fix reads the 1,274-page leaf by `SYSTEM` as before and the
+    one-page leaf whole.
+  - **Why not BERNOULLI.** It was the first suggestion and it does fix the
+    correctness: over the same ten seeds it returned 9 to 17 rows from the
+    small leaf and never zero. But it samples rows, so it reads every page of
+    whatever it is applied to, and its cost against `SYSTEM` grows as 1/p: at
+    25% four times the I/O, at 1% on a five-million-row tree a hundred times.
+    Reading only the small leaves whole buys the same correctness for a few
+    pages, and the large leaves keep the sampling they had.
+  - **Deliberately not done.** A tree of more than `sampleMaxLeafBranches`
+    leaves is still sampled over the parent, and keeps the lottery: a thousand
+    branches cost more to plan than the sample costs to read. A tree that
+    large is a known limit, not a solved case. Nothing about a leaf was added
+    to `Table`: the model is shown the tree as one relation, as since 0.1.1,
+    and the snapshot lists one relation too, so the fingerprint does not move.
+    The statement a verdict carries does name the leaves it sampled, because
+    that is the query a human reruns (R7).
+
+- **T8.3: a relation row level security filters is not measured.** The catalog
+  says whether a policy filters each relation for the connected role, and no
+  measurement is taken over one: the claim comes back `unverifiable` with the
+  reason, `doctor` counts them before a run, and the summary repeats the count.
+  - **Why.** A filtered role sees only the rows its policies allow, so a table
+    counts 0 rows and a join finds no match. Both were reported as findings
+    about the data: on the new `rls` fixture, `tickets` holds 300 rows and
+    `tenant_blind` sees none, and up to 0.4.5 that was a **confirmed dead
+    table** with `count: 0`, beside a rejected join out of it. Asked for by a
+    reader of the Reddit thread in the same words the task already used, which
+    is some evidence the diagnosis was right.
+  - **The three bypasses.** A superuser, a role with `BYPASSRLS`, and the
+    owner of a relation that does not `FORCE ROW LEVEL SECURITY`. The third is
+    the one easy to get wrong, so the fixture holds both: `tickets_owner` owns
+    `tickets`, which does not force it, and sees all 300 rows; it owns
+    `forced`, which does, and sees none of its 50. Verified against all three
+    roles before a line was written.
+  - **Where it is not read.** Nothing matches a policy's text or name, and
+    nothing asks what a policy means: the catalog's `relrowsecurity`,
+    `relforcerowsecurity`, `relowner`, `rolsuper` and `rolbypassrls` are flags,
+    and the comparison is to `current_user` (R4).
+  - **Deliberately not done.** The count of rows a policy hides is not
+    measured: finding it would mean reading the table as another role, which
+    dbtruth cannot and should not do. `describe_table` still describes a
+    filtered relation, with its null rates and distinct counts over the rows
+    the role can read, because the agent asked about the relation and the
+    answer is true of what it can see; the join measurements are the ones that
+    would state something false. A filtered relation is still sent to the
+    model, since its schema is correct whatever its rows.
+
+- **T8.10: a join that matches every row can still multiply them.** Beside the
+  hit rate, a relationship whose target is not its whole primary key now
+  carries `maxRowsPerKey` and `fanOut`, and every measurement carries `exact`.
+  - **Why.** The measurement asks `EXISTS`: at least one match. It never
+    counted how many. A join to a key that is not unique therefore read 100%,
+    zero orphans and `confirmed`, and an inner join over it multiplied rows.
+    On the new `fanout` fixture, 500 orders against 100 customers of whom 10
+    hold two email rows: 550 rows out of the inner join, and
+    `SUM(total_cents)` reading 550,000 against a truth of 500,000. Asked for
+    by two readers of the Reddit thread independently, which is some evidence
+    it is the first thing a person misses. Of the three defects readers found,
+    this is the worst: an orphan drops a row and someone eventually notices, a
+    duplicate key inflates a total and nobody does.
+  - **Leading the key is not being the key.** `keyed`, which decides whether
+    the target can be probed through its index, is true when the target
+    columns *lead* the primary key. Uniqueness needs them to *be* it: a join
+    to the first column of a two-column key uses the index happily and still
+    fans out. So the shortcut has its own test, `unique()`, and the unit test
+    for a column second in the key now measures a fan-out where it measured
+    none.
+  - **What it costs.** One statement, and only where fan-out is possible. The
+    sampled left rows are grouped by their key and each distinct key is looked
+    up once, so an indexed target costs one index probe per key rather than
+    per row. A join to a whole primary key, which is the common declared-key
+    case, sends nothing and carries no fan-out numbers, so nothing in the
+    output implies a measurement that was not taken.
+  - **The verdict does not move.** A join that matches every row is a true
+    relationship; fanning out is a fact about using it, not about whether it
+    holds. The status stays `confirmed` and the written line says what to do:
+    that an aggregate through it double-counts, and to aggregate the other
+    side first or join on a distinct set of keys. Same shape as T2.2's
+    weak-evidence note.
+  - **Deliberately not done.** Uniqueness is read from the primary key alone,
+    not from unique constraints or unique indexes: a target covered by a
+    `UNIQUE` constraint pays for a statement that will report
+    `maxRowsPerKey: 1`, which costs a probe per key and states something true.
+    Reading `pg_index.indisunique` would remove that cost and is the obvious
+    next step. No threshold was added: "more than one row per key" is the
+    definition of not unique, not a judgement to tune, so there is no number
+    for `config.ts` to hold.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

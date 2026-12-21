@@ -7464,3 +7464,338 @@ of each lost point, in the format of section 4.7 of the plan.
   T8.1 (86), whose two PgBouncer tests skip without the binary, as on
   main; T6.2, T8.2, T8.3, T9.7 and T9.8 have no checks.
 - Commit: T11.5: describe_table sends no values by default; --hide table.column (score 100)
+## T8.7 `--dry-run`: the request, printed instead of sent
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, then sections 3 and 4 of the plan, and sections 0
+  to 2 and 5; `src/cli.ts`, `src/model.ts`, `src/extract.ts`, `src/verify.ts`,
+  `src/verdict.ts`, `src/schemas.ts`, `src/config.ts`, both prompts;
+  `test/cli.test.ts`, `test/integration.test.ts`, `test/canned.ts`,
+  `test/readme.test.ts`; `scripts/acceptance.mjs` and `acceptance/`.
+- Where the task came from: a review of 0.1.6 named four things to build
+  before the project is posted publicly. Checked against the code first, and
+  three were already built, better than the review proposed: CI on four
+  Postgres majors by two Node majors (T0.2); the fit to the model's input,
+  with samples then value lists then the least joined tables dropped and
+  `modelMaxInputTokens` at 200,000 (T8.5); and the coincidence of small
+  integer keys, which T2.2 measures as `candidates` and `alsoFits` and
+  `write.ts` states as "confirmed on weak evidence ... the same values would
+  also match N other keys", with declared foreign keys exempt because
+  Postgres enforces them. Verified on the fixture: a bare
+  `audit_log.entity_id` claim against `customers`, `orders` and `vehicles`
+  each measures `hit: 1` and now carries `candidates: 5, alsoFits: 3`, where
+  0.1.6 stated all three as facts. The review's fourth item, a way for a user
+  to see the request, was the only one open, and is this task.
+- Tests first, six of them, red for the reason the task describes: in
+  `cli.test.ts` both black-box tests failed with `error: unknown option
+  '--dry-run'`, and `--help` printed the option list without it; in
+  `integration.test.ts` the three `run()` tests did not compile
+  (`'dryRun' does not exist in type 'RunOptions'`).
+- Implemented: `RunOptions.dryRun`; the model created and preflighted only
+  when it is not set, so no key is read; after the disclosure line, the
+  extract printed on out and `EXIT_OK`. The printed string is
+  `JSON.stringify(extracted)` at the point `contextualize` would be called,
+  which is the argument `model.ask()` serializes, so there is one
+  serialization and not two.
+- Lost nothing to a first mistake, but the first implementation wrote
+  `if (opts.dryRun || !ai)`. Sabotage found `opts.dryRun` to be a dead
+  operand: `ai` is undefined exactly when the flag is set, so removing the
+  first half changed no test. Rewritten as `if (!ai)` with the reason in a
+  comment, which sabotage can then reach.
+- `readme.test.ts` caught the new stderr note with "no troubleshooting row for
+  \"--dry-run: the JSON on stdout is the request, not the analysis, which a dry
+  run never builds\"". The guard is right and was not touched: the note got a
+  row in the README's troubleshooting table, next to the other messages about
+  flags, rather than an exemption in the test's REPORT pattern.
+- Measured on the fixture, from the built binary with `ANTHROPIC_API_KEY=`
+  empty: exit 0, 20,120 bytes of request on stdout, one disclosure line on
+  stderr, 270 `"[hidden]"` cells, no `canary-pii`, and no file written in the
+  directory it ran from.
+- Sabotage, five, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- One existing check changed, named here because section 4.4 forbids doing it
+  quietly: T1.5's `readme-commands` pins the Commands list line by line, and
+  the new command broke it. The line was not removed and the check was not
+  loosened to a wildcard; `(?:^npx dbtruth --dry-run +# .+\s+)?` was added in
+  the position the line occupies, the idiom the list already uses for
+  `init --skill`, so the order of every other command stays pinned.
+- Gates as a non-root user: `npm run verify` 376 tests, 374 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.7`: 100/100 over
+  16 checks. The whole suite: overall 88 over 27 tasks, every task 100 except
+  T6.2, T8.2 and T8.3, which have no checks because they are not built.
+  T8.1's two PgBouncer A-items need `pgbouncer` on the machine, which CI
+  installs; installed here, T8.1 is 100 as well.
+- Commit: T8.7: --dry-run, the request printed instead of sent (score 100)
+
+## T8.2 Composite foreign keys measured whole
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, then sections 3 and 4 of the plan, section 0 to 2
+  and 5.2, and T8.2 with T8.3; `src/schemas.ts`, `src/extract.ts`
+  (`listKeys`, `mostJoinedFirst`, `shownWhateverTheValues`), `src/verify.ts`
+  (`measureRelationship`, `claimRows`, `worthWeighing`, `weigh`),
+  `src/check.ts` (`remeasure`, `claimNames`), `src/write.ts` (`joinLine`,
+  `joinLines`), `src/mcp.ts` (`JoinSchema`, `lookUp`, `measureJoin`),
+  `src/snapshot.ts`, both prompts; `test/joins.test.ts`, `test/copies.ts`,
+  `test/canned.ts`, `test/readme.test.ts` and the fixtures.
+- The last of the plan's P0 items, and the one the README admitted: "a broken
+  two-column key can pass `check`".
+- The fixture first: `test/fixtures/composite.sql`, a database of its own as
+  the other fixtures are, registered at `70-composite.sql` before the
+  template, with `composite_template` added beside `fixture_template` so a
+  test that must change data can copy it (`copyOfFixture` takes the template
+  now, defaulting to the old one). Verified against its own header before a
+  line of src changed: `regions` 20 rows, `offices` 40, `visits` 110;
+  `visits` whole 100 total, 75 hits, 10 nulls; `visits.country` alone 110 of
+  110 and `visits.region_code` alone 100 of 100; `offices` whole 40 of 40;
+  `regions.name` 45 characters, so it is hidden.
+- Tests first, eight in a new `test/composite.test.ts`, red for the reason
+  the task describes: the claim would not compile, `'string[]' is not
+  assignable to type 'string'`, because a side was one column everywhere.
+  Widening `ColumnRef` alone turned the compiler into the worklist and named
+  the whole surface: `check.ts` 4 places, `verify.ts` 11, `mcp.ts` 1, and
+  `write.ts` silently, since a template string takes an array.
+- Two mistakes of the tests' own, found by running them: `item.after` is a
+  verdict and not a status, and one broken row of 41 is 97.6%, which is drift
+  and not a regression, so A2 now drops the constraint and inserts ten rows,
+  40 of 50, under `join.confirmed` and over `join.broken`.
+- One mistake of the implementation's, found by sabotage: the lengths rule sat
+  in `JoinSchema` as a zod refine, which the protocol layer applies and an
+  in-process call does not, so an uneven list was answered `unverifiable`
+  instead of refused. Moved next to `measureJoin`'s catalog lookups: one
+  message, both paths, and an empty list refused there too.
+- Two existing tests moved with the A-item, named here because 4.4 requires
+  it: the clean-database test's fake model read `fk.column` and now reads
+  `fk.columns`, which is the shape T8.2's Build changes; and `Claimed` in
+  `test/mcp.test.ts` widened with `measure_join`'s own input. The fixture
+  call sites in `extract.test.ts` and `verify.test.ts` took the new shape.
+  No assertion was loosened: the clean database still confirms eleven
+  declared keys.
+- Measured on `composite`, a real offline run: exit 2, and
+  `context/tables/visits.md` leads with `**BROKEN** visits.(country,
+  region_code) -> regions.(country, code): 75.0% match (75 of 100 sampled),
+  25 orphans`, with `10 sampled rows (9.1%) have no complete (country,
+  region_code)`, while the two single-column views of the same key still read
+  100% and one of them is marked weak evidence by T2.2.
+- Sabotage, five, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Two existing checks amended, named here because 4.4 forbids doing it
+  quietly, neither loosened to a wildcard: T8.4's `readme` pinned the
+  composite-key limit as present in "What it does not do", and T8.2's Docs
+  removes that line, so the check now pins only the row level security limit
+  it also held, which is still true until T8.3; T2.3's `readme-development`
+  pins the `docker compose` line word for word, and the line names the
+  fixtures, so it names `composite` now too. Reverting either would have left
+  the README stating something false.
+- Gates as a non-root user: `npm run verify` 384 tests, 382 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.2`: 100/100 over
+  16 checks. The whole suite: overall 92 over 27 tasks, no check failing,
+  every task 100 except T6.2, T8.3 and T6.3, which have none because they are
+  not built.
+- Commit: T8.2: Composite foreign keys measured whole (score 100)
+
+## T8.8 Small partitions sampled, not gambled on
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, 5.2 on fixtures, and
+  T8.8 as written; `src/safety.ts` (`sampleSource`, `querySampled`),
+  `src/extract.ts` (`listRelations`, `estimateRows`, `profile`, `statistics`),
+  `src/verify.ts` (every `querySampled` call), `src/check.ts`, `src/mcp.ts`,
+  `src/cli.ts`, and `test/sampling.test.ts` for what partition sampling
+  already promised.
+- Where it came from: a reader of the Reddit thread, who described the
+  mechanism exactly. Reproduced before any code changed, over the ten seeds 1
+  to 10 on a tree built for it: two distinct values at seeds 1, 5 and 9, one
+  value at the other seven. The default seed is one of the three that catch
+  it, so the suite was green over a defect that loses a finding on 7 of 10
+  seeds and reproduces its loss on every rerun.
+- Checked before building, so the fix would stay contained: a plain relation
+  is not affected. Sampling begins above `sampleRows`, and a relation that big
+  has pages in proportion, so at 50,000 rows of 200,000 a 1,274-page table
+  samples some 318 pages. It is the parent's percentage over a leaf's few
+  pages that is unsafe. A test pins the plain statement byte for byte.
+- Measured both remedies the reader offered, on the fixture: `BERNOULLI`
+  returned 9 to 17 rows from the small leaf at every one of eight seeds and
+  never zero, against `SYSTEM`'s 50 or 0; cost 7.0 ms for `SYSTEM`, 9.6 ms for
+  `BERNOULLI`, 44.6 ms for a full scan. `BERNOULLI` reads every page, so its
+  cost against `SYSTEM` grows as 1/p. Reading only the small leaves whole buys
+  the same correctness for a few pages, which is the shape built.
+- The fixture first: `test/fixtures/skew.sql`, registered at `80-skew.sql`,
+  verified against its own header before a line of src changed: parent
+  `reltuples` -1, big leaf 200,000 rows over 1,274 pages, small leaf 50 rows
+  over 1 page, 2 distinct statuses in the tree.
+- Tests first, eight of them, red for the reason the task describes: the two
+  config numbers and the leaf parameter did not exist, so the unit tests did
+  not compile, and once they did, A1 failed at seed 2 with `SHIPPED` missing
+  from the value list.
+- Implemented in four steps, each driven by the compiler: the catalog's leaves
+  gained a schema and a name under a fixed order; `sampleSource` grew the
+  per-leaf form; `profile` and `statistics` carry the leaves; and `verify` is
+  given a `leafIndex` resolver so a join, a duplicate and an
+  `inconsistent_values` measurement sample a tree the way its statistics were
+  taken. `estimateRows` was deliberately left taking bare sizes: it sums, it
+  never names.
+- Two mistakes of my own, both found by running rather than reasoning. A test
+  asserted that the big leaf being sampled would show fewer than 364 distinct
+  days; at 25% over 549 rows a day every day appears, so the assertion was
+  meaningless and was replaced by one over the statement the real catalog
+  produces. And A5 as written in the plan said no leaf reaches the snapshot,
+  which is wrong: the statement a verdict carries names the leaves it sampled,
+  as R7 requires. The A-item was corrected to what it meant — no leaf is
+  described as a relation — and the test now asserts both halves.
+- One pre-existing looseness surfaced: a test helper builds catalog relations
+  from an untyped literal, so a fixture with nameless leaves compiled and then
+  crashed in `qualified`. The fixture was named; the helper's typing is left
+  as it was, since narrowing it is not this task's.
+- Sabotage, five, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 392 tests, 390 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.8`: 100/100 over
+  15 checks.
+- Commit: T8.8: Small partitions sampled, not gambled on (score 100)
+
+## T8.3 Row level security detected
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, 5.2 on fixtures, and
+  T8.3 as written; `src/doctor.ts`, `src/extract.ts` (`listRelations`,
+  `readCatalog`), `src/verify.ts` (`nothingToMeasure`, `measureDeadTable`),
+  `src/cli.ts` (`summary`), `src/safety.ts` (`DESCRIBED_RELATIONS`, as the
+  home of a shared SQL fragment), and `test/fixtures/roles.sql` for how a
+  fixture makes a role.
+- Asked for by a reader of the Reddit thread, in nearly the words the task
+  already used: a policy that hides parent rows looks exactly like orphans.
+- The fixture first: `test/fixtures/rls.sql`, registered at `85-rls.sql`, with
+  the three bypasses separated. Verified against all three roles before a line
+  of src was written: `dbtruth` (superuser) sees 300 tickets, 50 forced, 20
+  agents; `tenant_blind` sees 0, 0, 20; `tickets_owner` sees 300, 0, 20 —
+  owner of `tickets`, which does not force the policy, and filtered by
+  `forced`, which does. The detection predicate was then run as each of the
+  three roles and gave exactly those answers before being wired in.
+- Tests first, red for the reason the task describes: with `tenant_blind`,
+  `tickets` was a **confirmed dead table** reading `{"exact":1,"count":0}`
+  over a table holding 300 rows, and the join out of it was rejected. A3 was
+  green from the start, which is what it is for: a bypassing role must not
+  move.
+- Implemented in four places: the catalog reads the predicate per relation;
+  `Table.rowSecurity` carries it, and nothing else is added, so the model
+  still sees the relation's schema, which is true whatever its rows;
+  `nothingToMeasure` and `measureDeadTable` refuse to measure a filtered
+  relation and say why; `doctor` counts them before a run, and the summary
+  repeats the count. `check` and `measure_join` inherit it through `verify`.
+- The sabotage check found a real defect. Five sabotages went red at once,
+  but ignoring `FORCE ROW LEVEL SECURITY` stayed **green**: the predicate had
+  been written twice, in `extract.ts` and in `doctor.ts`, so breaking one left
+  the other right, and no test measured over a forced relation at all — only
+  doctor's count covered the difference. Fixed at the cause: one
+  `FILTERED_BY_ROW_SECURITY` in `safety.ts` beside `DESCRIBED_RELATIONS`, used
+  by both, and A3 extended with the owner of `forced`. Rerun: A1 and the new
+  test both red, so the hole is closed.
+- One existing check amended, named here because 4.4 requires it: T8.4's
+  `readme` check pinned `(planned for 0.5.0)` in the README's row level
+  security paragraph, and T8.3's Docs removes that promise. T8.4's A1 is "No
+  'next release' in the README", which `readme.test.ts` already guards with
+  "the README promises nothing for a release it does not name", so the check
+  now runs that test instead of pinning text a later task is meant to delete.
+  Not loosened: the guard is stronger, since it covers the whole README.
+- One transient to note, not a defect: a full `npm run acceptance` reported
+  every `verify` gate failing at once. Postgres had been stopped underneath
+  it; `verify` on its own exited 0 immediately after, and the next full run
+  was clean. Worth knowing before chasing a ghost.
+- Gates as a non-root user: `npm run verify` 397 tests, 395 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.3`: 100/100 over
+  11 checks and the sabotage item.
+- Commit: T8.3: Row level security detected (score 100)
+
+## T8.10 Fan-out measured on a non-unique key
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, 5.2 on fixtures;
+  `src/verify.ts` (`measureRelationship`, `claimRows`, `runWithTextFallback`),
+  `src/write.ts` (`joinLine`), `src/safety.ts` (`querySampled`), and T2.2's
+  weak-evidence note as the precedent for saying something beside a verdict
+  without changing it.
+- Asked for by two readers of the Reddit thread independently, which decided
+  the priority: the same defect found twice by different people is the first
+  thing a person misses.
+- Reproduced before any code changed, on a scratch database: 500 orders
+  against 100 customers of whom 10 hold a second email row. dbtruth reported
+  `confirmed`, `hit: 1`, `orphans: 0` — and the inner join returns 550 rows,
+  with `SUM(total_cents)` reading 550,000 against a truth of 500,000.
+- The design decision that mattered: `keyed`, which decides whether the target
+  is probed through its index, is true when the target columns *lead* the
+  primary key. Uniqueness needs them to *be* it. Reusing `keyed` as the
+  shortcut would have silently skipped the measurement for a join to the first
+  column of a two-column key, which is exactly a case that fans out. So
+  `unique()` is its own test, and the unit test for "a column second in the
+  key" now measures a fan-out where it measured none.
+- Tests first, red for the reason the task describes: A1 missing
+  `maxRowsPerKey` and `fanOut`, A2 with no sentence in the line, A4 with no
+  `exact`. A3's two tests were green from the start, which is what they are
+  for; sabotage 2 proved they are real.
+- One regression of my own, caught by the suite rather than by me: rewriting
+  the measurement's tail I swapped `skip`'s arguments, so a failed statement
+  reported the query text as its reason. `test/joins.test.ts`, "a
+  discriminator value is always a bind parameter", caught it with the expected
+  `a value could not be read (SQLSTATE 22021)` against the statement.
+- Seven unit tests in `verify.test.ts` and one assertion in
+  `composite.test.ts` moved with the A-items, named here because 4.4 requires
+  it: every relationship measurement now carries `exact` (A4), and a
+  non-unique target sends a second statement (A1). None was loosened — the
+  deduplicated-join test gained an assertion that the second statement is the
+  fan-out one, and the "no orphan ends" test now states its three cases'
+  expectations apart instead of sharing one.
+- Measured: a join to a whole primary key sends no extra statement, so the
+  common declared-key case pays nothing. Where it does run, each distinct
+  sampled key is looked up once, not each row.
+- Sabotage, six, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 404 tests, 402 pass, 2 skipped
+  (live), 0 fail, exit 0. `npm run acceptance -- --task T8.10`: 100/100 over
+  13 checks and the sabotage item.
+- Commit: T8.10: Fan-out measured on a non-unique key (score 100)
+
+## Merge of main (0.5.2) into the T8.x branch
+### Iteration 1: conflicts resolved, gates green
+- Read first: `CLAUDE.md`, then sections 3 and 4 of the plan from `origin/main`
+  (R3 is tighter there: a column's minimum and maximum count as values), then
+  every conflicted file on both sides before editing any of them.
+- Why it was needed: `main` moved from `e73ddc2` to `31f6b24` while this branch
+  was open, 61 files and about 8,000 insertions (T9.x, T10.x, T11.x: an eval
+  harness, a `docs/` tree, `--hide`, `--claims`, the join statement rewritten).
+  The pull request went to `mergeable_state: dirty`, and that is also why no CI
+  run had been scheduled: a `pull_request` workflow runs on `refs/pull/37/merge`,
+  which GitHub cannot create while the merge conflicts. The conflict was
+  blocking the matrix, not only the merge.
+- 15 files conflicted. Resolved so that both sides' behaviour survives, except
+  where `main` deliberately redefined something this branch had built; those are
+  named in `NOTES.md`.
+- Four auto-merges were silently wrong, none of them flagged by git, all four
+  found by running the checks rather than by reading the diff:
+  - `src/contextualize.ts` read `k.column` from `foreignKeys`, which T8.2 had
+    made a list (typecheck).
+  - `keysOfPartitions` compared keys column by column on the composite type
+    (typecheck).
+  - `test/sent.test.ts` built an agent's answer from the same old spelling
+    (typecheck, test tsconfig only, which is why the first `verify` got past the
+    source typecheck and failed at the test one).
+  - T8.7's early exit, by then written `if (!ai)`, fired for a run with no key,
+    because `main` leaves `ai` undefined there too. It printed the extract and
+    exited instead of measuring the declared joins. Seven of `main`'s own tests
+    caught it, each reporting a missing `context/snapshot.json`; the cause took
+    one manual keyless run to see.
+- Lost nothing on the way: 11 test failures went to 0 by fixing causes, not
+  expectations. Two expectations did move, both because `main` moved the thing
+  they pinned, and both recorded in `NOTES.md`: T8.2's A3 statement regex, and
+  the rerun helper in `test/composite.test.ts`, which compared a `hits` column
+  the statement no longer returns (it now compares `total`, `orphans` and
+  `nulls`, which is what the statement does return, so R7 is checked harder
+  than before).
+- Then three acceptance checks failed, all three pinning text this merge had
+  moved: the fixture list in `CONTRIBUTING.md`, the partition paragraph (which
+  had landed mid-paragraph, so its sentence no longer led a line: the prose was
+  fixed, not the regex), and a renamed test in T8.10.
+- Gates: `npm run verify` green, 457 tests, 455 pass, 0 fail, 2 skipped (live).
+- Not done here: no sabotage check of its own. A merge adds no behaviour to
+  sabotage; the five sabotage records of T8.2, T8.3, T8.7, T8.8 and T8.10 stand,
+  and the tests they were taken against still run, except T8.7's, whose flag
+  `main` retired.
+- Still untested anywhere: Postgres 12, 14 and 18. Everything in this branch was
+  verified on Postgres 16 only, because `apt.postgresql.org` is unreachable from
+  this container. Pull request #37 is the first time the 12/14/16/18 x Node
+  20/22 matrix sees any of it.

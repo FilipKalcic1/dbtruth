@@ -45,7 +45,7 @@ async function database(t: TestContext): Promise<(c: Claims, seed: number, metho
     try {
       const catalog = await readCatalog(db);
       const extracted = await extract(db, cfg, catalog, { samples: false, reveal: new Set() });
-      return await verify(db, cfg, extracted, c, async () => []);
+      return await verify(db, cfg, extracted, c, async () => [], () => undefined);
     } finally {
       await db.close();
     }

@@ -377,6 +377,8 @@ Overview:
 | T11.3 | A join's orphans: the source sampled row by row, the target read whole | P0 |
 | T11.4 | Release 0.5.2 prepared | P0 |
 | T11.5 | `describe_table` sends no values by default; `--hide table.column` | P0 |
+| T8.8 | Small partitions sampled, not gambled on | P0 |
+| T8.10 | Fan-out measured on a non-unique key | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2567,6 +2569,194 @@ so that `check` hides it again.
 
 **Docs.** `docs/agents.md`, `docs/privacy.md`, `docs/setup.md`, SECURITY,
 README, the skill, NOTES, CHANGELOG.
+#### T8.7 `--dry-run`: the request, printed instead of sent (SUPERSEDED by T11.x)
+
+Built on this branch as a flag that printed the contextualize request to
+stdout and exited. While the branch was open, `main` redefined the same flag
+as `--dry-run [file]`, which writes that request to a file and pairs with
+`--claims <file>` so a user's own coding agent can answer it. The file form is
+a superset of this one and `--claims` needs a file, so the stdout form was
+retired when the two met: the implementation, its four integration tests and
+its 16 acceptance checks are gone, and `test/sent.test.ts` covers every
+purpose they had. The row is out of the overview table in section 6, so the
+task is no longer scored; `NOTES.md` has what was removed and why. Kept here
+because the reason the flag exists at all, that a user must be able to read
+what would be sent before any key exists, is still the reason it exists.
+
+#### T8.8 Small partitions sampled, not gambled on (P0)
+
+**Why.** One sampled percentage is derived from a partitioned parent's total
+estimate and then applied to every leaf of the tree, because the statement
+names the parent and Postgres pushes `TABLESAMPLE` down. `SYSTEM` picks whole
+pages, so a leaf of a few pages is in or out on a page lottery: at 25% a
+one-page leaf contributes all of its rows or none of them, never a share.
+Reported from a reader of the Reddit thread and reproduced: a tree of 200,000
+rows whose `status` reads `shipped`, beside a 50-row leaf that is the only
+place `SHIPPED` lives, over the ten sample seeds 1 to 10.
+
+```
+seed  1 2 3 4 5 6 7 8 9 10
+seen  2 1 1 1 2 1 1 1 2 1     distinct values of status
+```
+
+Seven of ten seeds see one value and the column is reported clean, so the
+`inconsistent_values` finding the tool exists for is lost. The default seed is
+one of the three that catch it, which is why no test ever failed. The rows
+from the small leaf are 50 or 0 and never between, which is the page lottery
+stated in data.
+
+This is the worst class of defect for this tool: not a crash, not an
+unverifiable claim, but a confident wrong answer that a rerun reproduces
+exactly, because the seed is fixed.
+
+A plain relation is not affected and its statement does not change. Sampling
+only begins above `sampleRows`, and a relation that big has pages in
+proportion: at 50,000 rows of sample over 200,000 rows, a 1,274-page table
+samples some 318 pages. It is the parent's percentage over a leaf's few pages
+that is unsafe, not the percentage itself.
+
+**Build.**
+- The catalog's per-leaf sizes gain the leaf's schema and name, so a leaf can
+  be named in SQL. They stay in the catalog layer: nothing about a leaf is
+  added to `Table`, so the model's input and the snapshot do not change, and
+  neither does the schema fingerprint.
+- For a partitioned parent being sampled, the source is a `UNION ALL` over its
+  leaves instead of one statement over the parent: a leaf of more than
+  `sampleWholeLeafMaxPages` pages gets `TABLESAMPLE SYSTEM` at the same
+  percentage, as today; a leaf at or under it is read whole, which is a few
+  pages and has no lottery to lose.
+- The leaves read whole come first in the `UNION ALL`. The source keeps the
+  `LIMIT` it has, and at the oversample it does not normally cut; where it
+  does, it must cut the sampled share of the big leaves, which is robust, and
+  not the small leaves, which are the point.
+- A tree of more than `sampleMaxLeafBranches` leaves is sampled over the
+  parent as before, rather than sending a statement of a thousand branches.
+  Named as a known limit.
+- `verify` is given the catalog, as `extract` already is, so a join measured
+  over a partitioned parent samples it the same way its statistics were.
+- R5: both numbers in `config.ts` with a comment, a range, a `DBTRUTH_*`
+  variable and a flag. R8: a leaf is named in SQL only from the catalog,
+  through `qualified()`.
+
+**Edge cases.**
+- A tree whose every leaf is small: the parent's estimate is then at or under
+  `sampleRows` and the plain `LIMIT` form is used, as before, with no
+  sampling at all.
+- A tree with a foreign table in it has no leaves in the catalog (it already
+  carries none) and is sampled over the parent as before.
+- A leaf with no estimate and no pages counts as small and is read whole.
+- Sub-partitioning: the leaves are the ordinary tables at any depth, which is
+  what the catalog already collects.
+- `REPEATABLE` stays on every sampled branch, so a rerun still reproduces.
+- The fallback to the plain form when a sampled source is rejected stays.
+
+**Tests.** A new `skew` fixture: a tree of 200,000 rows beside a 50-row leaf
+holding the only `SHIPPED`. The anomaly is seen at every one of the seeds 1 to
+10, where seven of them missed it before. Unit tests over synthetic leaf lists
+pin the chosen SQL: which leaves are read whole, that they come first, that
+the cap falls back to the parent, and that a plain relation's statement is
+unchanged byte for byte. Sabotage: the whole-read branch dropped; the page
+threshold inverted; the small leaves put last; the cap applied always.
+
+**Acceptance.**
+- A1 On the `skew` fixture the anomaly in the small leaf is seen at every seed
+  from 1 to 10, and `status` reports two distinct values.
+- A2 A plain relation's sampled statement is byte for byte what it was.
+- A3 A leaf at or under the page threshold is read whole and comes before the
+  sampled leaves; one above it is sampled at the parent's percentage.
+- A4 A tree over the branch cap falls back to one statement over the parent.
+- A5 No leaf is described as a relation: not in `Table`, not in the model's
+  input, and not among the snapshot's relations, and the schema fingerprint
+  does not move. The statement a verdict carries does name the leaves it
+  sampled, because that is the query a human reruns (R7).
+
+**Docs.** README "How it works": how a partitioned table is sampled. NOTES
+entry; CHANGELOG; `--help` through the two new tunables.
+
+---
+
+#### T8.10 Fan-out measured on a non-unique key (P0)
+
+**Why.** The join measurement asks whether every non-null value of the
+from-column is a key of the to-table. It answers with `EXISTS`, which says
+"at least one match": it never counts how many. A join to a key that is not
+unique therefore reads 100% hit rate, zero orphans and `confirmed`, while an
+inner join over it multiplies rows and inflates every sum taken through it.
+
+Reproduced on a scratch database: `orders` of 500 rows joined to
+`customer_emails`, where 10 of 100 customers hold a second row.
+
+```
+left rows                        500
+rows with a match                500      hit rate 100%, 0 orphans, confirmed
+OUTPUT rows of the inner join    550
+max rows per key on the right      2
+SUM(total_cents) truth       500,000
+SUM after the join           550,000
+```
+
+Asked for by two readers of the Reddit thread independently, which is some
+evidence it is the first thing a person misses. It is the same class as T8.8
+and T8.3 and the worst of the three: an orphan drops a row, which someone
+eventually notices, and a duplicate key inflates a total, which nobody does.
+
+**Build.**
+- Alongside the hit rate, for a relationship whose target is not proved
+  unique: `maxRowsPerKey`, the most rows any one matched key holds in the
+  target, and `fanOut`, the rows an inner join would return per matched
+  left row. `fanOut` of 1 is a join that keeps its row count; 1.1 multiplies
+  by a tenth.
+- One statement more, over the sampled left rows grouped by their key, with
+  one lookup per *distinct* key rather than per row, so an indexed target
+  costs one index probe per key.
+- Measured only where fan-out is possible. Where the target columns are the
+  target's primary key, one row per key is a fact of the schema and no
+  statement is sent: the common declared-key join pays nothing.
+- The verdict does not change. A join that matches every row is a true
+  relationship, and fanning out is a fact about using it, not about whether
+  it holds, so the status stays `confirmed` and the written line says what an
+  agent must do: that an aggregate through this join double-counts, and to
+  deduplicate or aggregate before joining.
+- `measure_join` and the per-table files carry the numbers. `check` compares
+  them like any other, so a key that becomes non-unique after the snapshot is
+  a change the report shows.
+- Each measurement also says whether it was `exact` or sampled, so a caller
+  can tell a clean check over a whole small table from one over a sample of a
+  large one.
+- R7: the statement is in the verdict, so a human reruns it. R5: no new
+  threshold — "more than one row per key" is the definition of not unique,
+  not a judgement to tune.
+
+**Edge cases.**
+- Target is the primary key: no statement, and no `maxRowsPerKey` in the
+  numbers, so nothing in the output implies a measurement that was not taken.
+- A composite relationship (T8.2): the whole tuple is the key, grouped whole.
+- A conditional branch (T8.3's `when`): measured over the branch's rows only.
+- No matched row at all: `fanOut` has no denominator and is left out.
+- A filtered relation (T8.3) or an unreadable one: no statement, as now.
+- The budget: the statement is a measurement like any other and is skipped
+  when the budget is gone, leaving the hit rate it already has.
+
+**Tests.** A `fanout` fixture: 500 orders against 100 customers of whom 10
+hold two rows, so the join is 100% with `maxRowsPerKey` 2 and `fanOut` 1.1,
+and a second join to a primary key that takes no statement and reports no
+fan-out. The written line tells an agent to deduplicate. `check` reports a
+key that gains a duplicate after the snapshot. Sabotage: the statement
+dropped; `maxRowsPerKey` read as the count of keys; the primary-key shortcut
+applied to every target; `fanOut` inverted.
+
+**Acceptance.**
+- A1 A join to a non-unique key reports `maxRowsPerKey` and `fanOut` beside
+  its hit rate, with the numbers the fixture's header gives.
+- A2 The written line says an aggregate through it double-counts and what to
+  do instead.
+- A3 A join to a primary key sends no extra statement and carries no fan-out
+  numbers.
+- A4 Every measurement says whether it was exact or sampled.
+- A5 `check` reports a key that becomes non-unique after the snapshot.
+
+**Docs.** README "How it works": what fan-out is and why a 100% join can
+still be wrong. NOTES entry; CHANGELOG.
 
 ---
 
@@ -2693,7 +2883,7 @@ If the `check` tool reports stale or regressed items, tell the user to run
 ## Appendix E: commands and exit codes after this plan
 
 ```
-npx dbtruth [--url] [--env-file] [--no-samples] [--reveal <t.c>] [--json] [--model-effort <level>] [tunables]
+npx dbtruth [--url] [--env-file] [--no-samples] [--reveal <t.c>] [--json] [--dry-run] [--model-effort <level>] [tunables]
 npx dbtruth doctor [--url] [--env-file]
 npx dbtruth init [--skill] [--force]
 npx dbtruth check [--snapshot <path>] [--fail-on regression|change|never] [--json] [--markdown <path>] [--url] [--env-file]

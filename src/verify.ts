@@ -16,19 +16,42 @@
 // costs a claim its own measurement.
 
 import type { Config } from "./config.js";
-import { DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult, type SampleMethod } from "./safety.js";
-import { declares, findTable, relationshipId, sqlString, suspicionId, type Claims, type Extract, type IntegerKey, type Measurement, type RelationKind, type Relationship, type Suspicion, type Table } from "./schemas.js";
+import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult, type SampleMethod } from "./safety.js";
+import {
+  columnsOf,
+  declares,
+  findTable,
+  relationshipId,
+  sqlString,
+  suspicionId,
+  type Claims,
+  type Extract,
+  type IntegerKey,
+  type Measurement,
+  type RelationKind,
+  type Relationship,
+  type Suspicion,
+  type Table,
+} from "./schemas.js";
+
+/** The leaves of a partitioned relation, so a measurement samples a tree the way its statistics were taken (T8.8). */
+export type LeafLookup = (t: { name: string }) => Leaf[] | undefined;
 
 const SECONDS_PER_DAY = 86_400;
 
-export async function verify(db: Db, cfg: Config, extract: Extract, claims: Claims, keys: () => Promise<IntegerKey[]>): Promise<Measurement[]> {
+/** "1 column" or "2 columns", for the message a key that does not line up is skipped with. */
+function plural(n: number): string {
+  return `${n} column${n === 1 ? "" : "s"}`;
+}
+
+export async function verify(db: Db, cfg: Config, extract: Extract, claims: Claims, keys: () => Promise<IntegerKey[]>, leaves: LeafLookup): Promise<Measurement[]> {
   const out: Measurement[] = [];
   const byConfidence = [...claims.relationships].sort((a, b) => b.confidence - a.confidence);
-  for (const r of byConfidence) out.push(await measureRelationship(db, cfg, extract, relationshipId(r), r));
+  for (const r of byConfidence) out.push(await measureRelationship(db, cfg, extract, relationshipId(r), r, leaves));
   // A suspicion is measured over the first table it names. One that names more says which beside its numbers, so that no
   // reader has to tell it from the order of the names.
   for (const s of claims.suspicions) {
-    const m = await measureSuspicion(db, cfg, extract, suspicionId(s), s);
+    const m = await measureSuspicion(db, cfg, extract, suspicionId(s), s, leaves);
     out.push(s.tables.length > 1 && Object.keys(m.numbers).length > 0 ? { ...m, over: s.tables[0]! } : m);
   }
   // The joins come first, in the order measured, so out[i] is the measurement of byConfidence[i].
@@ -36,21 +59,29 @@ export async function verify(db: Db, cfg: Config, extract: Extract, claims: Clai
   for (const [i, r] of byConfidence.entries()) {
     if (!worthWeighing(cfg, extract, r, out[i]!)) continue;
     dense ??= await denseKeys(db, cfg, await keys());
-    out[i] = await weigh(db, cfg, extract, r, out[i]!, dense);
+    out[i] = await weigh(db, cfg, extract, r, out[i]!, dense, leaves);
   }
   return out;
 }
 
 // ---------- relationship: hit rate of from.column in to.column on a sample ----------
 
-async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimId: string, r: Relationship): Promise<Measurement> {
+async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimId: string, r: Relationship, leaves: LeafLookup): Promise<Measurement> {
   const kind = "relationship";
   const from = findTable(extract.tables, r.from.table);
   const to = findTable(extract.tables, r.to.table);
   if (!from) return skip(claimId, kind, `unknown table ${r.from.table}`);
   if (!to) return skip(claimId, kind, `unknown table ${r.to.table}`);
-  if (!hasColumn(from, r.from.column)) return skip(claimId, kind, `unknown column ${r.from.table}.${r.from.column}`);
-  if (!hasColumn(to, r.to.column)) return skip(claimId, kind, `unknown column ${r.to.table}.${r.to.column}`);
+  // Every column of either side is looked up in the extract before any of them is written into SQL (R8).
+  const fromColumns = columnsOf(r.from);
+  const toColumns = columnsOf(r.to);
+  const unknownFrom = fromColumns.find((c) => !hasColumn(from, c));
+  if (unknownFrom !== undefined) return skip(claimId, kind, `unknown column ${r.from.table}.${unknownFrom}`);
+  const unknownTo = toColumns.find((c) => !hasColumn(to, c));
+  if (unknownTo !== undefined) return skip(claimId, kind, `unknown column ${r.to.table}.${unknownTo}`);
+  if (fromColumns.length !== toColumns.length) {
+    return skip(claimId, kind, `a key over ${plural(fromColumns.length)} cannot point at one over ${plural(toColumns.length)}`);
+  }
   const { when } = r;
   const on = when && from.columns.find((c) => c.name === when.column);
   if (when && !on) return skip(claimId, kind, `unknown column ${r.from.table}.${when.column}`);
@@ -66,26 +97,37 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
   // Only the source is sampled; each sampled row is then looked up in the whole target, so an orphan is a value no row
   // of the target holds, never one that only fell outside a sample of it. The sample is kept once (MATERIALIZED), and
   // the orphans are counted by a plain NOT EXISTS in the WHERE of a statement over it, which the planner makes an anti
-  // join: a hash of the target, or a probe of its index, but never a scan of the target per row, which the same NOT
-  // EXISTS inside count(*) FILTER is on a target column without an index. The sample's rows are picked one by one
-  // (joinSampleMethod), so orphans that sit together on disk do not come into it all together or not at all.
-  // count(v) and the orphans both pass over a null reference, so total and hits are over non-null rows; nulls is what
-  // they left out. Once a datatype mismatch forces it, both sides are compared as text.
+  // join: a hash of the target, or a probe of its index, but never a scan of the target per row. The sample's rows are
+  // picked one by one (joinSampleMethod), so orphans that sit together on disk do not come into it all together or not
+  // at all. Once a datatype mismatch forces it, both sides are compared as text.
+  //
+  // The whole key is matched at once: a pair of values no row of the target holds is an orphan even where each value
+  // alone is held by some row. A row with a null in any of its key columns is not an orphan, as a null single column is
+  // not: Postgres's default MATCH SIMPLE takes such a key for satisfied, so those rows leave total and are counted as
+  // nulls instead. With one column every expression below is what a single-column key has always sent, word for word.
+  const single = fromColumns.length === 1;
+  const vs = fromColumns.map((_, i) => (single ? "v" : `v${i}`));
   const { rows, params, note } = claimRows(r);
+  const kept = fromColumns.map((c, i) => `s.${q(c)} AS ${vs[i]}`).join(", ");
+  const counts = single
+    ? "count(f.v) AS total, count(*) - count(f.v) AS nulls"
+    : `count(*) FILTER (WHERE ${vs.map((v) => `f.${v} IS NOT NULL`).join(" AND ")}) AS total` +
+      `, count(*) FILTER (WHERE ${vs.map((v) => `f.${v} IS NULL`).join(" OR ")}) AS nulls`;
   // Where the target column leads its primary key and both columns are integers, compared as they are, the orphans past
   // the key's highest and past its lowest value are counted too: a value past either end matches nothing, and each end
-  // is one lookup in the key's index. The ends themselves never leave the database.
-  const keyed = to.primaryKey?.[0] === r.to.column && isIntegerColumn(from, r.from.column) && isIntegerColumn(to, r.to.column);
+  // is one lookup in the key's index. The ends themselves never leave the database. A key over more than one column has
+  // no one range to fall outside of.
+  const keyed = single && to.primaryKey?.[0] === toColumns[0] && isIntegerColumn(from, fromColumns[0]!) && isIntegerColumn(to, toColumns[0]!);
   const ends = (cast: string) =>
     keyed && !cast
-      ? `, count(*) FILTER (WHERE f.v > (SELECT max(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_above` +
-        `, count(*) FILTER (WHERE f.v < (SELECT min(t.${q(r.to.column)}) FROM ${qualified(to)} t)) AS orphans_below`
+      ? `, count(*) FILTER (WHERE f.v > (SELECT max(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_above` +
+        `, count(*) FILTER (WHERE f.v < (SELECT min(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_below`
       : "";
-  const sql = (source: string, cast: string) => `WITH f AS MATERIALIZED (SELECT s.${q(r.from.column)} AS v FROM ${rows(source)} s)
-SELECT count(f.v) AS total, count(*) - count(f.v) AS nulls,
-       (SELECT count(*) FROM f o WHERE o.v IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE t.${q(r.to.column)}${cast} = o.v${cast})) AS orphans${ends(cast)}
+  const sql = (source: string, cast: string) => `WITH f AS MATERIALIZED (SELECT ${kept} FROM ${rows(source)} s)
+SELECT ${counts},
+       (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${toColumns.map((c, i) => `t.${q(c)}${cast} = o.${vs[i]}${cast}`).join(" AND ")})) AS orphans${ends(cast)}
   FROM f`;
-  const { query: statement, result } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod);
+  const { query: statement, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod, leaves(from));
   const query = statement + note;
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
@@ -93,10 +135,69 @@ SELECT count(f.v) AS total, count(*) - count(f.v) AS nulls,
   const orphans = Number(row?.orphans);
   const hits = total - orphans;
   const nulls = Number(row?.nulls);
-  if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, query, { total, nulls });
+  if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, statement + note, { total, nulls });
   // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
   const split: Record<string, number> = row && "orphans_above" in row ? { orphansAbove: Number(row.orphans_above), orphansBelow: Number(row.orphans_below) } : {};
-  return { claimId, kind, query, numbers: { total, hits, orphans, hit: hits / total, nulls, ...split } };
+  // Whether the rows tested are all the rows there are: the sampled source is the plain whole-relation read exactly
+  // when the estimate is at or under the sample, so an agent can tell a clean check on a small table from a sampled
+  // one on a large table without reading the statement.
+  const exact = from.rowEstimate >= 0 && from.rowEstimate <= cfg.sampleRows ? 1 : 0;
+
+  // How far the join fans out, where it can. The hit rate answers "does every value find a match" and never "how
+  // many": a target whose key is not unique matches every row and still multiplies them, so an aggregate through the
+  // join double-counts with no orphan to show for it. Where the target columns ARE its whole primary key, one row per
+  // key is a fact of the schema and no statement is sent (T8.10).
+  const fan = unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, leaves(from));
+  return {
+    claimId,
+    kind,
+    query: query + (fan?.query ? `;\n${fan.query}` : ""),
+    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...split, ...(fan?.numbers ?? {}) },
+  };
+}
+
+/** Whether these columns are the relation's whole primary key, in its order: then each value names at most one row. */
+function unique(to: Table, columns: string[]): boolean {
+  const pk = to.primaryKey;
+  return pk !== null && pk.length === columns.length && columns.every((c, i) => pk[i] === c);
+}
+
+/**
+ * One statement more: the sampled left rows grouped by their key, and for each distinct key the rows the target holds
+ * for it. One lookup per distinct key rather than per row, so an indexed target costs one index probe per key.
+ * Returns maxRowsPerKey, the most rows any one sampled key holds, and fanOut, the rows an inner join returns per
+ * matched left row: 1 keeps the row count, 1.1 multiplies it by a tenth. A failure leaves the hit rate as it stands.
+ */
+async function measureFanOut(
+  db: Db,
+  cfg: Config,
+  from: Table,
+  to: Table,
+  fromColumns: string[],
+  toColumns: string[],
+  r: Relationship,
+  cast: string,
+  leaves: Leaf[] | undefined,
+): Promise<{ query: string; numbers: Record<string, number> } | undefined> {
+  const { rows, params } = claimRows(r);
+  const keys = fromColumns.map((c, i) => `${q(c)}${cast} AS k${i}`).join(", ");
+  const notNull = fromColumns.map((c) => `${q(c)} IS NOT NULL`).join(" AND ");
+  const match = toColumns.map((c, i) => `t.${q(c)}${cast} = l.k${i}`).join(" AND ");
+  const sql = (source: string) =>
+    `SELECT sum(l.lc) FILTER (WHERE r.rc > 0) AS matched_left, sum(l.lc * r.rc) AS output_rows, max(r.rc) AS max_rows_per_key
+  FROM (SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
+  CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) r`;
+  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves);
+  if (!result.ok) return undefined;
+  const row = result.rows[0];
+  const matchedLeft = Number(row?.matched_left);
+  const outputRows = Number(row?.output_rows);
+  const maxRowsPerKey = Number(row?.max_rows_per_key);
+  if (!Number.isFinite(maxRowsPerKey)) return undefined;
+  const numbers: Record<string, number> = { maxRowsPerKey };
+  // No matched row leaves fanOut without a denominator, and a number it cannot stand behind is worse than none.
+  if (matchedLeft > 0) numbers.fanOut = Number((outputRows / matchedLeft).toPrecision(4));
+  return { query: sql(source), numbers };
 }
 
 // ---------- weighing: would the same values match other keys too? ----------
@@ -109,7 +210,12 @@ function worthWeighing(cfg: Config, extract: Extract, r: Relationship, m: Measur
   if (m.skipped !== undefined || m.numbers.hit! < cfg.join.confirmed || r.basis !== "inferred") return false;
   const from = findTable(extract.tables, r.from.table)!;
   const to = findTable(extract.tables, r.to.table)!;
-  return isIntegerColumn(from, r.from.column) && !declares(from, r.from.column, to, r.to.column);
+  const columns = columnsOf(r.from);
+  // One integer column only: weighing compares the column's lowest and highest value with another key's range, and a
+  // key over more than one column has no one range. A coincidence there needs every column of the tuple to land
+  // inside the other key at once, which is what makes the tuple worth measuring in the first place.
+  if (columns.length !== 1) return false;
+  return isIntegerColumn(from, columns[0]!) && !declares(from, columns, to, columnsOf(r.to));
 }
 
 /**
@@ -135,18 +241,20 @@ async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<Integ
  * kept is the join's statement, then this one. With no key to compare, or a statement that did not run, the
  * measurement is as it was: nothing is claimed either way.
  */
-async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: IntegerKey[]): Promise<Measurement> {
+async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: IntegerKey[], leaves: LeafLookup): Promise<Measurement> {
   const from = findTable(extract.tables, r.from.table)!;
   const to = findTable(extract.tables, r.to.table)!;
-  const others = dense.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === r.from.column));
+  // Only a join over one column is weighed (worthWeighing), so the column is that one.
+  const column = columnsOf(r.from)[0]!;
+  const others = dense.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === column));
   if (others.length === 0) return m;
   const { rows, params, note } = claimRows(r);
-  const col = `f.${q(r.from.column)}`;
+  const col = `f.${q(column)}`;
   const arms = others.map((k) => `SELECT min(${q(k.column)}) AS lo, max(${q(k.column)}) AS hi FROM ${qualified(k)}`);
   const sql = (source: string) => `SELECT count(*) AS candidates, count(*) FILTER (WHERE k.lo <= v.lo AND k.hi >= v.hi) AS also_fits
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,
        (${arms.join("\n        UNION ALL ")}) k`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod);
+  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves(from));
   if (!result.ok) return m;
   const row = result.rows[0];
   // The note, which gives $1 for both statements, stays last.
@@ -156,14 +264,14 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
 
 // ---------- suspicions ----------
 
-async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   switch (s.kind) {
     case "dead_table":
       return measureDeadTable(db, cfg, extract, claimId, s);
     case "inconsistent_values":
-      return measureInconsistentValues(db, cfg, extract, claimId, s);
+      return measureInconsistentValues(db, cfg, extract, claimId, s, leaves);
     case "duplicate_entity":
-      return measureDuplicateEntity(db, cfg, extract, claimId, s);
+      return measureDuplicateEntity(db, cfg, extract, claimId, s, leaves);
     case "missing_key":
       return measureMissingKey(extract, claimId, s);
     default:
@@ -210,6 +318,11 @@ async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: 
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
+  // A table row level security filters counts 0 rows for this role and holds however many it holds: not a dead table,
+  // and not measurable from here (T8.3).
+  if (table.rowSecurity) {
+    return skip(claimId, kind, filteredBy(table), `-- from the schema: pg_class.relrowsecurity is true for ${table.name} and this role does not bypass it`);
+  }
   if (table.populated === false) {
     return {
       claimId,
@@ -232,7 +345,7 @@ async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: 
 }
 
 /** distinct values vs distinct canonical forms; canonical = lower(btrim(value)). */
-async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
@@ -243,7 +356,7 @@ async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, 
 
   const col = `${q(s.column)}::text`;
   const sql = (src: string) => `SELECT count(DISTINCT ${col}) AS distinct_values, count(DISTINCT lower(btrim(${col}))) AS canonical_forms FROM ${src} s`;
-  const { result, source } = await querySampled(db, table, cfg, sql);
+  const { result, source } = await querySampled(db, table, cfg, sql, [], "system", leaves(table));
   const query = sql(source);
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const distinctValues = Number(result.rows[0]?.distinct_values);
@@ -258,7 +371,7 @@ async function measureInconsistentValues(db: Db, cfg: Config, extract: Extract, 
  * share of A's distinct sampled tuples on the shared columns that exist in B; of two views or materialized views,
  * whether the catalog gives them the same definition.
  */
-async function measureDuplicateEntity(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureDuplicateEntity(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   const kind = s.kind;
   const a = findTable(extract.tables, s.tables[0]);
   const b = findTable(extract.tables, s.tables[1]);
@@ -285,7 +398,7 @@ async function measureDuplicateEntity(db: Db, cfg: Config, extract: Extract, cla
     `WITH a AS MATERIALIZED (SELECT DISTINCT ${cols("a", cast)} FROM ${source} a)
 SELECT (SELECT count(*) FROM a) AS total,
        (SELECT count(*) FROM (SELECT * FROM a INTERSECT SELECT ${cols("b", cast)} FROM ${qualified(other)} b) i) AS matched`;
-  const { query, result, cast } = await runWithTextFallback(db, cfg, a, intersect(b));
+  const { query, result, cast } = await runWithTextFallback(db, cfg, a, intersect(b), [], "", "system", leaves(a));
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const total = Number(result.rows[0]?.total);
   const matched = Number(result.rows[0]?.matched);
@@ -294,7 +407,7 @@ SELECT (SELECT count(*) FROM a) AS total,
   // The other way too, over b's sampled rows against all of a, from the cast the first way needed: a table that holds a
   // copy of a smaller one is its duplicate from the smaller one's side, whichever the claim named first. One that cannot
   // be measured leaves the first way's numbers and statement as they are.
-  const back = await runWithTextFallback(db, cfg, b, intersect(a), [], cast);
+  const back = await runWithTextFallback(db, cfg, b, intersect(a), [], cast, "system", leaves(b));
   if (!back.result.ok) return { claimId, kind, query, numbers: { ...numbers, overlap: matched / total } };
   const totalReverse = Number(back.result.rows[0]?.total);
   const matchedReverse = Number(back.result.rows[0]?.matched);
@@ -334,12 +447,13 @@ async function runWithTextFallback(
   params: unknown[] = [],
   startCast = "",
   method: SampleMethod = "system",
+  leaves: Leaf[] | undefined = undefined,
 ): Promise<{ query: string; result: QueryResult; cast: string }> {
   let cast = startCast;
-  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method);
+  let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves);
   if (cast === "" && !result.ok && result.reason === "error" && result.sqlState !== undefined && DATATYPE_MISMATCH_STATES.includes(result.sqlState)) {
     cast = "::text";
-    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method));
+    ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves));
   }
   return { query: sql(source, cast), result, cast };
 }
@@ -360,11 +474,20 @@ function skipEmpty(claimId: string, kind: Measurement["kind"], reason: string, q
  */
 function nothingToMeasure(claimId: string, kind: Measurement["kind"], source: Table, target?: Table): Measurement | undefined {
   const empty = (t: Table, noRows: string): Measurement | undefined => {
+    // Row level security comes first: a relation it filters shows this role only the rows its policies allow, so an
+    // empty table and a join with no match are facts about the role and not about the data. Neither can be measured
+    // here, and saying so is the only honest answer (T8.3).
+    if (t.rowSecurity) return skip(claimId, kind, filteredBy(t), `-- from the schema: pg_class.relrowsecurity is true for ${t.name} and this role does not bypass it`);
     if (t.populated === false) return skipEmpty(claimId, kind, NEVER_REFRESHED, `-- from the schema: pg_class.relispopulated is false for ${t.name}`);
     if (t.rowEstimate === 0) return skipEmpty(claimId, kind, noRows, `-- from the extract: ${t.name} has no rows`);
     return undefined;
   };
   return empty(source, EMPTY_SOURCE) ?? (target && empty(target, EMPTY_TARGET));
+}
+
+/** Why a relation row level security filters cannot be measured, in the words doctor and the summary use. */
+export function filteredBy(t: Pick<Table, "name">): string {
+  return `row level security filters ${t.name} for this role: the rows it can read are not all of its rows`;
 }
 
 /**

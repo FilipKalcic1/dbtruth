@@ -15,10 +15,18 @@ export function contextualize(model: Model, extract: Extract, options?: AskOptio
  */
 export function declaredClaims(extract: Extract): Claims {
   const relationships = extract.tables.flatMap((t) => [
-    ...t.foreignKeys.map((k) => ({ from: { table: t.name, column: k.column }, to: { table: k.refTable, column: k.refColumn }, basis: "stated", confidence: 1, reason: "a declared foreign key" })),
+    // One column keeps the bare spelling a ColumnRef has always had; a composite key is passed as the list, which
+    // columnsOf reads either way, so a declared key of two columns is measured as one key and not as two.
+    ...t.foreignKeys.map((k) => ({
+      from: { table: t.name, column: k.columns.length === 1 ? k.columns[0]! : k.columns },
+      to: { table: k.refTable, column: k.refColumns.length === 1 ? k.refColumns[0]! : k.refColumns },
+      basis: "stated",
+      confidence: 1,
+      reason: k.columns.length === 1 ? "a declared foreign key" : `a declared foreign key over ${k.columns.length} columns`,
+    })),
     ...(t.partitionForeignKeys ?? []).map((k) => ({
-      from: { table: t.name, column: k.column },
-      to: { table: k.refTable, column: k.refColumn },
+      from: { table: t.name, column: k.columns.length === 1 ? k.columns[0]! : k.columns },
+      to: { table: k.refTable, column: k.refColumns.length === 1 ? k.refColumns[0]! : k.refColumns },
       basis: "stated",
       confidence: 1,
       reason: `a foreign key declared on ${k.partitions} of the partitions of ${t.name}, not on ${t.name} itself`,

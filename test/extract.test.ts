@@ -165,7 +165,7 @@ test("fitToContext drops sample rows, then value lists, then tables, until the e
 function plain(name: string, references: string[] = []): Table {
   return {
     ...table(name, 100, [{ name: "id", type: "integer" }, { name: "ref", type: "integer" }]),
-    foreignKeys: references.map((refTable) => ({ column: "ref", refTable, refColumn: "id" })),
+    foreignKeys: references.map((refTable) => ({ columns: ["ref"], refTable, refColumns: ["id"] })),
   };
 }
 
@@ -338,7 +338,10 @@ test("a pilot that finds no rows leaves the size to the plain scan, which counts
 });
 
 test("when the sampled form is refused, the plain form measures the table, and an estimate the scan fills up under keeps its source", async () => {
-  const leaves = [{ estimate: 40_000, pages: 200 }, { estimate: 30_000, pages: 150 }];
+  const leaves = [
+    { schema: "public", name: "p_1", estimate: 40_000, pages: 200 },
+    { schema: "public", name: "p_2", estimate: 30_000, pages: 150 },
+  ];
   const { db, asked } = listing([relation(1, "p", -1, 0, { relkind: "p", leaves })], (sql) =>
     /TABLESAMPLE/.test(sql) ? { ok: false, reason: "error", message: "this relation does not support TABLESAMPLE", sqlState: "0A000" } : counted(config.sampleRows),
   );
@@ -363,7 +366,7 @@ test("a dead-table count taken from the row estimate says where the estimate cam
 test("readCatalog reads three catalog statements and nothing inside the budget", async () => {
   const statements: string[] = [];
   const replies: Row[][] = [
-    [relation(1, "events", 300, 0, { relkind: "p", leaves: [{ estimate: 300, pages: 3 }] }), relation(2, "events_2025", 300, 3, { is_partition: true, parent: 1 })],
+    [relation(1, "events", 300, 0, { relkind: "p", leaves: [{ schema: "public", name: "leaf1", estimate: 300, pages: 3 }] }), relation(2, "events_2025", 300, 3, { is_partition: true, parent: 1 })],
     [1, 2].map((oid) => ({ oid, attnum: 1, name: "id", type: "integer", nullable: false, comment: null })),
     [{ oid: 1, contype: "p", conkey: [1], refoid: 0, confkey: null, local: true }],
   ];
@@ -389,7 +392,7 @@ test("readCatalog reads three catalog statements and nothing inside the budget",
         primaryKey: ["id"],
         foreignKeys: [],
         columns: [{ name: "id", type: "integer", nullable: false }],
-        size: { estimate: 300, pages: 0, leaves: [{ estimate: 300, pages: 3 }] },
+        size: { estimate: 300, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 300, pages: 3 }] },
       },
     ],
     "the partition folded into its parent, the columns and keys as the catalog has them, and the size not yet estimated",
@@ -454,10 +457,10 @@ test("integerKeys takes, up to the cap and in catalog order, the relations keyed
     keyed("loaded_since", "integer", { estimate: 0, pages: 3 }),
     keyed("unreadable", "integer", { estimate: -1, pages: 2 }),
     keyed("empty", "integer", { estimate: 0, pages: 0 }),
-    keyed("partitioned", "integer", { estimate: -1, pages: 0, leaves: [{ estimate: 30, pages: 1 }, { estimate: 20, pages: 1 }] }),
-    keyed("half_known", "integer", { estimate: -1, pages: 0, leaves: [{ estimate: 30, pages: 1 }, { estimate: -1, pages: 4 }] }),
+    keyed("partitioned", "integer", { estimate: -1, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 30, pages: 1 }, { schema: "public", name: "leaf2", estimate: 20, pages: 1 }] }),
+    keyed("half_known", "integer", { estimate: -1, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 30, pages: 1 }, { schema: "public", name: "leaf2", estimate: -1, pages: 4 }] }),
     // On Postgres 14 and later a partition never analyzed reads -1 even when empty; no pages means it holds nothing.
-    keyed("empty_leaf", "integer", { estimate: -1, pages: 0, leaves: [{ estimate: 1000, pages: 5 }, { estimate: -1, pages: 0 }] }),
+    keyed("empty_leaf", "integer", { estimate: -1, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 1000, pages: 5 }, { schema: "public", name: "leaf2", estimate: -1, pages: 0 }] }),
     keyed("no_partitions", "integer", { estimate: -1, pages: 0, leaves: [] }),
     { ...keyed("a_view", "integer", { estimate: -1, pages: 0 }, null), kind: "view" },
   ];

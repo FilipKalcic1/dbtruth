@@ -46,11 +46,14 @@ those at a pooler in transaction mode, where your application's writes then
 failed for a while. A pooler in statement mode allows no transaction, and
 dbtruth reads nothing outside one, so there it stops before reading.
 
-**Row level security.** A role that row level security filters sees only its
-own rows, so a full table can come out empty and a good join rejected, and
-dbtruth does not tell that from the data yet (planned, not built). Until it
-does, run dbtruth on a copy, as a role that bypasses it (the tables' owner, or
-a role with `BYPASSRLS`).
+**Row level security.** A role that row level security filters sees only the
+rows its policies allow, so a full table can come out empty and a good join
+rejected. dbtruth reads this from the catalog and refuses to measure such a
+relation: every claim over it is `unverifiable` with the reason, never a
+confirmed dead table or a rejected join. `doctor` counts them before a run and
+the summary repeats the count. To measure them, run on a copy as a role that
+bypasses the policies: a superuser, a role with `BYPASSRLS`, or the relations'
+owner where they do not `FORCE ROW LEVEL SECURITY`.
 
 No key yet? Leave its line out: `doctor` checks everything else without one,
 and a run writes what needs no model.
@@ -230,6 +233,8 @@ in its own words.
 | `the server is closing` | From `mcp`: a tool call that had not yet used the database when the server shut down, because the client closed the server's input or the server got `SIGINT` or `SIGTERM`. The call ran nothing, and a connection it had just opened was closed. Start the server again and repeat the call. |
 | `Input validation error: Invalid arguments for tool <tool>: <problem>`<br>`Input validation error: Invalid arguments for tool measure_join: when_column and when_equals go together: give both, or neither` | An `mcp` tool was called with arguments it does not take, in the MCP SDK's words: one missing, of the wrong type, or unknown, such as a misspelt name, which is refused rather than passed over. A condition is `when_column` and `when_equals` together: half of one would measure the whole join. Nothing was measured. |
 | `mcp: <error>` | Printed on stderr by `dbtruth mcp` when the MCP SDK reports an error outside any tool call, such as a message from the client it could not read, in the SDK's words. The server goes on. |
+| `row level security filters <relation> for this role: the rows it can read are not all of its rows`<br>`note row level security filters <n> of <n> relations for <role>: their measurements are not taken, since the rows read are not all the rows; run on a copy as a role that bypasses it (the relations' owner, where they do not force it, or a role with BYPASSRLS)`<br>`row level security filters <n> relations for this role: their measurements are not taken, since the rows read are not all the rows` | A policy on the relation shows the connected role only the rows it allows, so what dbtruth reads is a slice of the table. An empty table and a join with no match would then be facts about the role, not about the data: up to 0.4.5 they were reported as a confirmed dead table and a rejected join. Every measurement over such a relation is now `unverifiable` with this reason, `doctor` counts them before a run and the summary repeats the count. To measure them, run on a copy as a role that bypasses the policies: a superuser, a role with `BYPASSRLS`, or the relations' owner where they do not `FORCE ROW LEVEL SECURITY`. |
+| `from_column and to_column each name at least one column`<br>`from_column names <n> columns and to_column <n> column: a key points at one over the same number of columns, in the same order` | A `measure_join` call named no column on a side, or a different number on each. A key over more than one column is matched whole, so each side names the same columns in its own order: given apart, a key over two columns reads as two keys over one, each of which can match every row while the key is broken. Name every column of the key on both sides, in the order the key declares them. |
 
 ## Commands
 

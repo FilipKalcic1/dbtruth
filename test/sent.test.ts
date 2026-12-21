@@ -290,7 +290,13 @@ test("what --dry-run writes, answered and given to --claims, is measured: the ro
   // An answer as an agent would write it from the input: every declared key, which prompt A asks for.
   const input = JSON.parse(body.messages[0]!.content) as Extract;
   const relationships = input.tables.flatMap((t) =>
-    t.foreignKeys.map((k) => ({ from: { table: t.name, column: k.column }, to: { table: k.refTable, column: k.refColumn }, basis: "stated", confidence: 1, reason: "declared" })),
+    t.foreignKeys.map((k) => ({
+      from: { table: t.name, column: k.columns.length === 1 ? k.columns[0]! : k.columns },
+      to: { table: k.refTable, column: k.refColumns.length === 1 ? k.refColumns[0]! : k.refColumns },
+      basis: "stated",
+      confidence: 1,
+      reason: "declared",
+    })),
   );
   assert.ok(relationships.length > 0);
   // And what only a model gives: what a table is for, which a run without one never writes.

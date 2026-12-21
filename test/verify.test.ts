@@ -34,6 +34,8 @@ const answer = (row: Row): QueryResult => ({ ok: true, rows: [row] });
 const mismatch: QueryResult = { ok: false, reason: "error", message: "operator does not exist: integer = text", sqlState: "42883" };
 /** No integer key to weigh a join against, for the tests of what comes before the weighing. */
 const noKeys = async (): Promise<IntegerKey[]> => [];
+/** No relation here is partitioned, so no measurement has a tree to sample leaf by leaf. */
+const noLeaves = () => undefined;
 
 /** A database that answers statements from a script, one each, inside the budget or outside it, and refuses any statement beyond it. */
 function fakeDb(...replies: QueryResult[]): Db & { queries: string[]; params: unknown[][] } {
@@ -60,7 +62,7 @@ function fakeDb(...replies: QueryResult[]): Db & { queries: string[]; params: un
 
 test("a relationship from an empty table is empty without a query, with the evidence", async () => {
   const db = fakeDb();
-  const [m] = await verify(db, config, extractOf(table("orders", 0), table("customers", 10)), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
+  const [m] = await verify(db, config, extractOf(table("orders", 0), table("customers", 10)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
   assert.deepEqual(db.queries, []);
   assert.equal(m?.empty, true);
   assert.equal(m?.skipped, "no non-null rows to test");
@@ -70,7 +72,7 @@ test("a relationship from an empty table is empty without a query, with the evid
 
 test("a relationship into an empty table is empty too, not rejected: an empty target disproves nothing", async () => {
   const db = fakeDb();
-  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 0)), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
+  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 0)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
   assert.deepEqual(db.queries, []);
   assert.equal(m?.empty, true);
   assert.equal(m?.skipped, "no rows to match against", "a reason that is true of the target, not one about the source's nulls");
@@ -81,7 +83,7 @@ test("a materialized view that was never refreshed cannot be read from either si
   const db = fakeDb();
   const never = table("order_totals", 0, { kind: "materialized view", populated: false });
   const relationships = [relationship("orders", "order_totals"), relationship("order_totals", "orders")];
-  const measurements = await verify(db, config, extractOf(table("orders", 500), never), claims({ relationships }), noKeys);
+  const measurements = await verify(db, config, extractOf(table("orders", 500), never), claims({ relationships }), noKeys, noLeaves);
   assert.deepEqual(db.queries, []);
   for (const m of measurements) {
     assert.equal(m.empty, true);
@@ -94,7 +96,7 @@ test("a dead materialized view that was never refreshed is not counted: its numb
   const db = fakeDb();
   const never = table("order_totals", 0, { kind: "materialized view", populated: false });
   const dead = claims({ suspicions: [{ kind: "dead_table", tables: ["order_totals"], detail: "never refreshed" }] });
-  const [m] = await verify(db, config, extractOf(never), dead, noKeys);
+  const [m] = await verify(db, config, extractOf(never), dead, noKeys, noLeaves);
   assert.deepEqual(db.queries, [], "reading it raises an error, so nothing runs");
   assert.deepEqual(m?.numbers, { populated: 0 }, "no count of 0 and no exact: no row was counted");
   assert.match(m?.query ?? "", /relispopulated is false for order_totals/);
@@ -107,22 +109,22 @@ test("inconsistent_values and duplicate_entity over an empty relation never quer
     { kind: "inconsistent_values", tables: ["cars"], column: "make", detail: "check" },
     { kind: "duplicate_entity", tables: ["vehicles", "cars"], detail: "same columns" },
   ];
-  const measurements = await verify(db, config, extractOf(table("vehicles", 120), table("cars", 0)), claims({ suspicions }), noKeys);
+  const measurements = await verify(db, config, extractOf(table("vehicles", 120), table("cars", 0)), claims({ suspicions }), noKeys, noLeaves);
   assert.deepEqual(db.queries, []);
   assert.deepEqual(measurements.map((m) => [m.empty, m.skipped]), [[true, "no non-null rows to test"], [true, "no rows to match against"]]);
 });
 
 test("a claim that names a column the table does not have is wrong whatever the row count", async () => {
-  const [m] = await verify(fakeDb(), config, extractOf(table("orders", 0), table("customers", 10)), claims({ relationships: [relationship("orders", "customers", "nope")] }), noKeys);
+  const [m] = await verify(fakeDb(), config, extractOf(table("orders", 0), table("customers", 10)), claims({ relationships: [relationship("orders", "customers", "nope")] }), noKeys, noLeaves);
   assert.equal(m?.empty, undefined);
   assert.match(m?.skipped ?? "", /unknown column orders\.nope/);
 });
 
 test("one statement measures the hit rate over non-null references and counts the null ones", async () => {
   const db = fakeDb(answer({ total: "400", nulls: "100", orphans: "48" }));
-  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
-  assert.equal(db.queries.length, 1);
-  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100 });
+  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
+  assert.equal(db.queries.length, 1, "the target column is its whole key, so one row per key is a fact of the schema and no fan-out is measured");
+  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100, exact: 1 });
   assert.match(m?.query ?? "", /^WITH f AS MATERIALIZED \(SELECT s\."customer_id" AS v FROM \(SELECT \* FROM "public"\."orders" LIMIT 50000\) s\)/, "only the source is sampled, and kept once");
   assert.match(m?.query ?? "", /count\(f\.v\) AS total, count\(\*\) - count\(f\.v\) AS nulls/);
   assert.match(
@@ -132,18 +134,21 @@ test("one statement measures the hit rate over non-null references and counts th
   );
 });
 
-test("a target column that does not lead the primary key is looked up by the same NOT EXISTS, against the whole target", async () => {
-  const db = fakeDb(answer({ total: "400", nulls: "100", orphans: "48" }));
+test("a target column that does not lead the primary key is looked up by the same NOT EXISTS, and its fan-out is measured", async () => {
+  // id alone is not the whole primary key, so it is not unique either: the join is measured, and then T8.10 measures
+  // how far it fans out. Two statements, in that order.
+  const db = fakeDb(answer({ total: "400", nulls: "100", orphans: "48" }), answer({ matched_left: "352", output_rows: "352", max_rows_per_key: "1" }));
   const composite = table("customers", 250, { primaryKey: ["tenant_id", "id"] });
-  const [m] = await verify(db, config, extractOf(table("orders", 500), composite), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
-  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100 });
-  assert.match(m?.query ?? "", /NOT EXISTS \(SELECT 1 FROM "public"\."customers" t WHERE t\."id" = o\.v\)\) AS orphans\n/, "no ends: an index on (tenant_id, id) cannot give them by id alone");
-  assert.doesNotMatch(m?.query ?? "", /TABLESAMPLE[^)]*"customers"|"customers" (LIMIT|TABLESAMPLE)/, "the target is never sampled");
+  const [m] = await verify(db, config, extractOf(table("orders", 500), composite), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
+  assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100, exact: 1, maxRowsPerKey: 1, fanOut: 1 });
+  assert.match(db.queries[0]!, /NOT EXISTS \(SELECT 1 FROM "public"\."customers" t WHERE t\."id" = o\.v\)\) AS orphans\n/, "no ends: an index on (tenant_id, id) cannot give them by id alone");
+  assert.doesNotMatch(db.queries[0]!, /TABLESAMPLE[^)]*"customers"|"customers" (LIMIT|TABLESAMPLE)/, "the target is never sampled");
+  assert.match(db.queries[1]!, /max\(r\.rc\) AS max_rows_per_key/, db.queries[1]!);
 });
 
 test("a datatype mismatch is compared as text once, on both sides of the NOT EXISTS", async () => {
   const db = fakeDb(mismatch, answer({ total: "400", nulls: "0", orphans: "0" }));
-  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
+  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
   assert.equal(db.queries.length, 2);
   assert.match(db.queries[0]!, /NOT EXISTS \(SELECT 1 FROM "public"\."customers" t WHERE t\."id" = o\.v\)/, "the key is compared natively first");
   assert.match(m?.query ?? "", /NOT EXISTS \(SELECT 1 FROM "public"\."customers" t WHERE t\."id"::text = o\.v::text\)\) AS orphans\n/, "as text, and without the ends");
@@ -154,7 +159,7 @@ test("duplicate rows are counted as distinct tuples on the shared columns, inter
   const suspicion: Claims["suspicions"][number] = { kind: "duplicate_entity", tables: ["products", "products_legacy"], detail: "same rows" };
   const pair = extractOf(table("products", 80), table("products_legacy", 70));
   const db = fakeDb(answer({ total: "80", matched: "70" }), answer({ total: "70", matched: "70" }));
-  const [m] = await verify(db, config, pair, claims({ suspicions: [suspicion] }), noKeys);
+  const [m] = await verify(db, config, pair, claims({ suspicions: [suspicion] }), noKeys, noLeaves);
   assert.deepEqual(m?.numbers, { total: 80, matched: 70, sharedColumns: 3, overlap: 0.875, totalReverse: 70, matchedReverse: 70, overlapReverse: 1 });
   const [forward, back] = (m?.query ?? "").split(";\n");
   assert.match(forward ?? "", /SELECT DISTINCT a\."id", a\."customer_id", a\."make" FROM \(SELECT \* FROM "public"\."products" LIMIT \d+\) a/);
@@ -164,7 +169,7 @@ test("duplicate rows are counted as distinct tuples on the shared columns, inter
   assert.deepEqual(db.queries, [forward, back], "the two statements kept are the two that ran");
 
   const text = fakeDb(mismatch, answer({ total: "80", matched: "70" }), answer({ total: "70", matched: "70" }));
-  const [asText] = await verify(text, config, pair, claims({ suspicions: [suspicion] }), noKeys);
+  const [asText] = await verify(text, config, pair, claims({ suspicions: [suspicion] }), noKeys, noLeaves);
   assert.match(asText?.query ?? "", /SELECT DISTINCT a\."id"::text, a\."customer_id"::text, a\."make"::text FROM/, "a datatype mismatch casts every shared column, on both sides");
   assert.match(asText?.query ?? "", /INTERSECT SELECT b\."id"::text, b\."customer_id"::text, b\."make"::text FROM/);
   assert.equal(text.queries.length, 3, "the other way starts from the cast the first way needed");
@@ -176,7 +181,7 @@ test("a duplicate whose other way could not be measured keeps the first way's nu
   const suspicion: Claims["suspicions"][number] = { kind: "duplicate_entity", tables: ["products", "products_legacy"], detail: "same rows" };
   const pair = extractOf(table("products", 80), table("products_legacy", 70));
   const spent: QueryResult = { ok: false, reason: "budget", message: "time budget exhausted" };
-  const [m] = await verify(fakeDb(answer({ total: "80", matched: "70" }), spent), config, pair, claims({ suspicions: [suspicion] }), noKeys);
+  const [m] = await verify(fakeDb(answer({ total: "80", matched: "70" }), spent), config, pair, claims({ suspicions: [suspicion] }), noKeys, noLeaves);
   assert.deepEqual(m?.numbers, { total: 80, matched: 70, sharedColumns: 3, overlap: 0.875 });
   assert.equal(m?.skipped, undefined, "measured, one way");
   assert.ok(!(m?.query ?? "").includes(";\n"), "one statement kept: the one that ran");
@@ -190,7 +195,7 @@ test("a duplicate between two views is measured by comparing their definitions i
     { kind: "duplicate_entity", tables: ["rental_by_category", "sales_by_store"], detail: "identical SQL" },
   ];
   const db = fakeDb(answer({ same_definition: 1 }), answer({ same_definition: 0 }));
-  const [same, other] = await verify(db, config, views, claims({ suspicions }), noKeys);
+  const [same, other] = await verify(db, config, views, claims({ suspicions }), noKeys, noLeaves);
   assert.deepEqual([same?.numbers, other?.numbers], [{ sameDefinition: 1 }, { sameDefinition: 0 }], "the definitions, which the catalog holds even for a materialized view no one can read, and no rows");
   assert.deepEqual([decide(same!, config).status, decide(other!, config).status], ["confirmed", "rejected"], "the same definition confirms the pair, and a different one rejects it, so a wrong pair never appears");
   assert.equal(same?.over, "rental_by_category", "the numbers name the first table, as those of every suspicion over two tables do");
@@ -205,11 +210,11 @@ test("two views are compared by their definitions whatever would stop a comparis
   const views = extractOf(table("sales_by_store", -1, { kind: "view" }), staff);
   const suspicions: Claims["suspicions"] = [{ kind: "duplicate_entity", tables: ["sales_by_store", "staff_list"], detail: "same rows" }];
 
-  const [apart] = await verify(fakeDb(answer({ same_definition: 0 })), config, views, claims({ suspicions }), noKeys);
+  const [apart] = await verify(fakeDb(answer({ same_definition: 0 })), config, views, claims({ suspicions }), noKeys, noLeaves);
   assert.deepEqual(apart?.numbers, { sameDefinition: 0 }, "asked before the shared columns, so a wrong pair is rejected, not left unverifiable for want of one");
 
   const spent: QueryResult = { ok: false, reason: "budget", message: "time budget exhausted" };
-  const [late] = await verify({ ...fakeDb(answer({ same_definition: 0 })), query: async () => spent }, config, views, claims({ suspicions }), noKeys);
+  const [late] = await verify({ ...fakeDb(answer({ same_definition: 0 })), query: async () => spent }, config, views, claims({ suspicions }), noKeys, noLeaves);
   assert.deepEqual(late?.numbers, { sameDefinition: 0 }, "read from the catalog outside the budget, as the extract is, since it reads no rows");
 });
 
@@ -220,7 +225,7 @@ test("a duplicate between a table and a view is still measured by its rows, and 
   ];
   const tables = extractOf(table("orders", 500), table("shipped_orders", -1, { kind: "view" }), table("order_totals", 0, { kind: "materialized view", populated: false }));
   const db = fakeDb(answer({ total: "500", matched: "200" }), answer({ total: "200", matched: "200" }));
-  const [view, never] = await verify(db, config, tables, claims({ suspicions }), noKeys);
+  const [view, never] = await verify(db, config, tables, claims({ suspicions }), noKeys, noLeaves);
   assert.deepEqual(view?.numbers, { total: 500, matched: 200, sharedColumns: 3, overlap: 0.4, totalReverse: 200, matchedReverse: 200, overlapReverse: 1 }, "the table's sampled rows, intersected with the view's, then the view's with the table's");
   assert.match(db.queries[0] ?? "", /INTERSECT SELECT b\."id", b\."customer_id", b\."make" FROM "public"\."shipped_orders" b/);
   assert.match(db.queries[1] ?? "", /FROM \(SELECT \* FROM "public"\."shipped_orders" LIMIT \d+\) a\)[\s\S]*INTERSECT SELECT b\."id", b\."customer_id", b\."make" FROM "public"\."orders" b/, "a view has no size, so its rows are read in the plain form, never with TABLESAMPLE");
@@ -238,7 +243,7 @@ test("a suspicion that names more than one table says which one its numbers are 
   // drafts has no row estimate, so it is sampled, and the sample holds no rows.
   const tables = extractOf(table("products", 80), table("products_legacy", 70), table("drafts", -1));
   const db = fakeDb(answer({ total: "80", matched: "70" }), answer({ total: "70", matched: "70" }), answer({ total: "0", matched: "0" }));
-  const [duplicate, keys, key, other, drafts] = await verify(db, config, tables, claims({ suspicions }), noKeys);
+  const [duplicate, keys, key, other, drafts] = await verify(db, config, tables, claims({ suspicions }), noKeys, noLeaves);
   assert.equal(duplicate?.over, "products", "the overlap is a share of products' rows, and the measurement says so by name");
   assert.equal(keys?.over, "products", "the key is looked up on the first table alone");
   assert.equal(key?.over, undefined, "a suspicion that names one table needs no name beside its numbers");
@@ -254,7 +259,7 @@ test("a missing key of a view or a materialized view, refreshed or never, is rej
     table("monthly_totals", 12, { kind: "materialized view", populated: true, primaryKey: null }),
   );
   const suspicions: Claims["suspicions"] = ["shipped_orders", "order_totals", "monthly_totals"].map((name) => ({ kind: "missing_key", tables: [name], detail: "no primary key" }));
-  const measurements = await verify(db, config, relations, claims({ suspicions }), noKeys);
+  const measurements = await verify(db, config, relations, claims({ suspicions }), noKeys, noLeaves);
   assert.deepEqual(db.queries, [], "the catalog answers, even of a materialized view no one can read");
   assert.deepEqual(
     measurements.map((m) => m.numbers),
@@ -288,7 +293,7 @@ test("a missing key of a table, partitioned or not, is measured by its primary k
     { kind: "missing_key", tables: ["shipped_orders", "orders"], detail: "no keys" },
   ];
   const db = fakeDb();
-  const [noKey, partitioned, keyed, viewFirst] = await verify(db, config, relations, claims({ suspicions }), noKeys);
+  const [noKey, partitioned, keyed, viewFirst] = await verify(db, config, relations, claims({ suspicions }), noKeys, noLeaves);
   assert.deepEqual(db.queries, []);
   assert.deepEqual([noKey?.numbers, decide(noKey!, config).status], [{ hasPrimaryKey: 0 }, "confirmed"], "a table with no key is the finding it was");
   assert.deepEqual([partitioned?.numbers, decide(partitioned!, config).status], [{ hasPrimaryKey: 0 }, "confirmed"], "a partitioned table can have a key, so it is measured as a table");
@@ -302,7 +307,7 @@ test("a missing key of a table, partitioned or not, is measured by its primary k
 
 test("a reference that is null on every sampled row is empty, and says how many rows it looked at", async () => {
   const db = fakeDb(answer({ total: "0", nulls: "50", orphans: "0" }));
-  const [m] = await verify(db, config, extractOf(table("orders", 50), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
+  const [m] = await verify(db, config, extractOf(table("orders", 50), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
   assert.equal(m?.empty, true);
   assert.equal(m?.skipped, "no non-null rows to test");
   assert.deepEqual(m?.numbers, { total: 0, nulls: 50 });
@@ -322,19 +327,19 @@ const photoBranch = (on = "commentable_type"): Claims => claims({ relationships:
 
 test("a condition filters the sampled rows by a bound value, shown only in a note after the statement", async () => {
   const db = fakeDb(answer({ total: "180", nulls: "0", orphans: "60" }));
-  const [m] = await verify(db, config, extractOf(comments(480), table("photos", 40)), photoBranch(), noKeys);
+  const [m] = await verify(db, config, extractOf(comments(480), table("photos", 40)), photoBranch(), noKeys, noLeaves);
   assert.equal(db.queries.length, 1);
   assert.ok(db.queries[0]!.includes(`FROM (SELECT * FROM (SELECT * FROM "public"."comments" LIMIT 50000) w WHERE w."commentable_type"::text = $1) s)`), db.queries[0]!);
   assert.deepEqual(db.params[0], ["photo"], "the value travels as a parameter");
   assert.doesNotMatch(db.queries[0]!, /photo'/, "and never as text in the statement");
   assert.equal(m?.query, db.queries[0] + "\n-- $1 = 'photo'", "the query kept is the one run, before a note that gives $1");
-  assert.deepEqual(m?.numbers, { total: 180, hits: 120, orphans: 60, hit: 120 / 180, nulls: 0 });
+  assert.deepEqual(m?.numbers, { total: 180, hits: 120, orphans: 60, hit: 120 / 180, nulls: 0, exact: 1 });
 });
 
 test("the plain-form retry and the text fallback send the condition's value too", async () => {
   const refused: QueryResult = { ok: false, reason: "error", message: "TABLESAMPLE is not supported here", sqlState: "0A000" };
   const db = fakeDb(refused, mismatch, refused, answer({ total: "18000", nulls: "0", orphans: "6000" }));
-  const [m] = await verify(db, config, extractOf(comments(500_000), table("photos", 40)), photoBranch(), noKeys);
+  const [m] = await verify(db, config, extractOf(comments(500_000), table("photos", 40)), photoBranch(), noKeys, noLeaves);
   assert.equal(db.queries.length, 4, "sampled, plain, then both again as text");
   assert.match(db.queries[0]!, /TABLESAMPLE BERNOULLI/);
   assert.match(db.queries[3]!, /t\."id"::text = o\.v::text/);
@@ -345,42 +350,50 @@ test("the plain-form retry and the text fallback send the condition's value too"
 test("a condition on a column the table lacks, or on one that is not categorical, is unverifiable and nothing runs", async () => {
   const db = fakeDb();
   const tables = extractOf(comments(480), table("photos", 40));
-  const [unknown] = await verify(db, config, tables, photoBranch("kind"), noKeys);
-  const [hidden] = await verify(db, config, tables, photoBranch("note"), noKeys);
-  const [key] = await verify(db, config, tables, photoBranch("id"), noKeys);
+  const [unknown] = await verify(db, config, tables, photoBranch("kind"), noKeys, noLeaves);
+  const [hidden] = await verify(db, config, tables, photoBranch("note"), noKeys, noLeaves);
+  const [key] = await verify(db, config, tables, photoBranch("id"), noKeys, noLeaves);
   assert.deepEqual([unknown?.skipped, unknown?.empty], ["unknown column comments.kind", undefined]);
   assert.deepEqual([hidden?.skipped, hidden?.empty], ["comments.note is not categorical, so no condition on it is measured", undefined]);
   assert.deepEqual([key?.skipped, key?.empty], ["comments.id is not categorical, so no condition on it is measured", undefined], "a key is visible, and has a value per row");
   // An empty table shows no column's values, so it is empty before its condition is judged.
-  const [empty] = await verify(db, config, extractOf(comments(0), table("photos", 40)), photoBranch("note"), noKeys);
+  const [empty] = await verify(db, config, extractOf(comments(0), table("photos", 40)), photoBranch("note"), noKeys, noLeaves);
   assert.deepEqual([empty?.skipped, empty?.empty], ["no non-null rows to test", true]);
   assert.deepEqual(db.queries, []);
 });
 
 test("against an integer key it leads, the join also counts the orphans past either end of it", async () => {
   const db = fakeDb(answer({ total: "500", nulls: "0", orphans: "60", orphans_above: "60", orphans_below: "0" }));
-  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys);
+  const [m] = await verify(db, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
   const ends =
     ', count(*) FILTER (WHERE f.v > (SELECT max(t."id") FROM "public"."customers" t)) AS orphans_above' +
     ', count(*) FILTER (WHERE f.v < (SELECT min(t."id") FROM "public"."customers" t)) AS orphans_below';
   assert.ok(db.queries[0]!.includes(`AS orphans${ends}\n`), db.queries[0]!);
-  assert.deepEqual(m?.numbers, { total: 500, hits: 440, orphans: 60, hit: 0.88, nulls: 0, orphansAbove: 60, orphansBelow: 0 });
+  assert.deepEqual(m?.numbers, { total: 500, hits: 440, orphans: 60, hit: 0.88, nulls: 0, exact: 1, orphansAbove: 60, orphansBelow: 0 });
 });
 
 test("no orphan ends where a column is not an integer or the column does not lead the key", async () => {
   const counted = { total: "400", nulls: "0", orphans: "48" };
-  const numbers = { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 0 };
+  const numbers = { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 0, exact: 1 };
   const join = claims({ relationships: [relationship("orders", "customers")] });
-  const cases: [string, Extract][] = [
-    ["a numeric from-column", extractOf(table("orders", 500, { columns: [column("customer_id", "numeric", 250, false)] }), table("customers", 250))],
-    ["a numeric key", extractOf(table("orders", 500), table("customers", 250, { columns: [column("id", "numeric", 250, true)] }))],
-    ["a column second in the key", extractOf(table("orders", 500), table("customers", 250, { primaryKey: ["tenant_id", "id"] }))],
+  // The third target is only part of its key, so it is not unique and T8.10 measures its fan-out as well: that case
+  // answers two statements and carries the two numbers more.
+  const fan = answer({ matched_left: "352", output_rows: "352", max_rows_per_key: "1" });
+  const cases: [string, Extract, QueryResult[], Record<string, number>][] = [
+    ["a numeric from-column", extractOf(table("orders", 500, { columns: [column("customer_id", "numeric", 250, false)] }), table("customers", 250)), [], numbers],
+    ["a numeric key", extractOf(table("orders", 500), table("customers", 250, { columns: [column("id", "numeric", 250, true)] })), [], numbers],
+    [
+      "a column second in the key",
+      extractOf(table("orders", 500), table("customers", 250, { primaryKey: ["tenant_id", "id"] })),
+      [fan],
+      { ...numbers, maxRowsPerKey: 1, fanOut: 1 },
+    ],
   ];
-  for (const [label, extract] of cases) {
-    const db = fakeDb(answer(counted));
-    const [m] = await verify(db, config, extract, join, noKeys);
+  for (const [label, extract, more, expected] of cases) {
+    const db = fakeDb(answer(counted), ...more);
+    const [m] = await verify(db, config, extract, join, noKeys, noLeaves);
     assert.doesNotMatch(db.queries[0]!, /orphans_/, label);
-    assert.deepEqual(m?.numbers, numbers, label);
+    assert.deepEqual(m?.numbers, expected, label);
   }
 });
 
@@ -398,7 +411,7 @@ test("a join confirmed on inference from an integer column is weighed last, agai
   const run = async (orders: number) => {
     const db = fakeDb(allMatch(500), answer({ distinct_values: "3", canonical_forms: "3" }), span(250), span(500), span(80), weighed(2, 2));
     const tables = extractOf(table("orders", orders), table("customers", 250), table("products", 80));
-    const measurements = await verify(db, config, tables, claims({ relationships: [relationship("orders", "customers")], suspicions: [suspicion] }), keys);
+    const measurements = await verify(db, config, tables, claims({ relationships: [relationship("orders", "customers")], suspicions: [suspicion] }), keys, noLeaves);
     return { db, measurements };
   };
   const { db, measurements } = await run(500);
@@ -415,7 +428,7 @@ test("a join confirmed on inference from an integer column is weighed last, agai
     "over the rows the join was measured on, against every dense key but the target",
   );
   assert.equal(m?.query, `${db.queries[0]};\n${db.queries[5]}`, "the query kept is the join's statement, then this one");
-  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, candidates: 2, alsoFits: 2 });
+  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, exact: 1, candidates: 2, alsoFits: 2 });
 
   const sampled = await run(500_000);
   const source = "(SELECT * FROM \"public\".\"orders\" TABLESAMPLE BERNOULLI (10) REPEATABLE (1) LIMIT 150000)";
@@ -426,7 +439,7 @@ test("a branch is weighed on its own rows with its value bound, and its query en
   const branch = claims({ relationships: [{ ...relationship("comments", "posts", "commentable_id"), when: { column: "commentable_type", equals: "post" } }] });
   const db = fakeDb(allMatch(300), span(480), span(40), span(100), weighed(2, 1));
   const tables = extractOf(comments(480), table("photos", 40), table("posts", 100));
-  const [m] = await verify(db, config, tables, branch, async () => [key("comments", 480), key("photos", 40), key("posts", 100)]);
+  const [m] = await verify(db, config, tables, branch, async () => [key("comments", 480), key("photos", 40), key("posts", 100)], noLeaves);
   const rows = '(SELECT * FROM (SELECT * FROM "public"."comments" LIMIT 50000) w WHERE w."commentable_type"::text = $1) f';
   assert.ok(db.queries[4]!.includes(`FROM (SELECT min(f."commentable_id") AS lo, max(f."commentable_id") AS hi FROM ${rows}) v`), db.queries[4]!);
   assert.deepEqual(arms(db.queries[4]!), ["comments", "photos"]);
@@ -439,7 +452,7 @@ test("a join stated, declared, broken, empty or unmeasured, or from a column tha
   const keys = async () => [key("customers", 250), key("orders", 500), key("products", 80)];
   const join = claims({ relationships: [relationship("orders", "customers")] });
   const tables = extractOf(table("orders", 500), table("customers", 250));
-  const declared = table("orders", 500, { foreignKeys: [{ column: "customer_id", refTable: "customers", refColumn: "id" }] });
+  const declared = table("orders", 500, { foreignKeys: [{ columns: ["customer_id"], refTable: "customers", refColumns: ["id"] }] });
   const numeric = table("orders", 500, { columns: [column("customer_id", "numeric", 250, false)] });
   const cases: [string, Claims, Extract, QueryResult][] = [
     ["stated", claims({ relationships: [{ ...relationship("orders", "customers"), basis: "stated" }] }), tables, allMatch(500)],
@@ -452,13 +465,13 @@ test("a join stated, declared, broken, empty or unmeasured, or from a column tha
   for (const [label, c, extract, reply] of cases) {
     // Answers for the probes and the weighing too, so that a join weighed by mistake is counted, not refused.
     const db = fakeDb(reply, span(250), span(500), span(80), weighed(2, 2));
-    const [m] = await verify(db, config, extract, c, keys);
+    const [m] = await verify(db, config, extract, c, keys, noLeaves);
     assert.equal(db.queries.length, 1, label);
     assert.equal(m?.numbers.alsoFits, undefined, label);
   }
   // With the same answers, the join inferred from an integer column and confirmed is weighed.
   const db = fakeDb(allMatch(500), span(250), span(500), span(80), weighed(2, 2));
-  const [m] = await verify(db, config, tables, join, keys);
+  const [m] = await verify(db, config, tables, join, keys, noLeaves);
   assert.deepEqual([db.queries.length, m?.numbers.candidates, m?.numbers.alsoFits], [5, 2, 2]);
 });
 
@@ -470,7 +483,7 @@ test("the weighing leaves out the target, the from-column's own key, and a key t
   const unreadable: QueryResult = { ok: false, reason: "error", message: "permission denied for table audit", sqlState: "42501" };
 
   const db = fakeDb(allMatch(500), allMatch(120), span(250), span(120), unreadable, span(null), span(991), span(80), weighed(2, 2), weighed(1, 1));
-  const [orders, vehicles] = await verify(db, config, tables, joins, async () => keys);
+  const [orders, vehicles] = await verify(db, config, tables, joins, async () => keys, noLeaves);
   const probed = db.queries.slice(2, 8).map((sql) => /FROM "public"\."(\w+)"$/.exec(sql)?.[1]);
   assert.deepEqual(probed, ["customers", "vehicles", "audit", "cars", "sparse", "products"], "in the order given, once for both joins");
   assert.deepEqual(arms(db.queries[8]!), ["vehicles", "products"], "orders: not its target customers, nor audit, cars or sparse");
@@ -478,7 +491,7 @@ test("the weighing leaves out the target, the from-column's own key, and a key t
   assert.deepEqual([orders?.numbers.candidates, orders?.numbers.alsoFits, vehicles?.numbers.candidates, vehicles?.numbers.alsoFits], [2, 2, 1, 1]);
 
   const two = fakeDb(allMatch(500), allMatch(120), span(250), span(120), weighed(1, 1));
-  const [twoOrders, twoVehicles] = await verify(two, config, tables, joins, async () => keys.slice(0, 2));
+  const [twoOrders, twoVehicles] = await verify(two, config, tables, joins, async () => keys.slice(0, 2), noLeaves);
   assert.equal(two.queries.length, 5, "two probes, and one weighing: vehicles has no key left to be weighed against");
   assert.deepEqual(arms(two.queries[4]!), ["vehicles"]);
   assert.deepEqual([twoOrders?.numbers.alsoFits, twoVehicles?.numbers.alsoFits], [1, undefined]);
@@ -491,15 +504,15 @@ test("out of budget, the weighing claims nothing either way", async () => {
   const tables = extractOf(table("orders", 500), table("customers", 250));
 
   const db = fakeDb(allMatch(500), span(250), span(500), spent);
-  const [m] = await verify(db, config, tables, join, keys);
+  const [m] = await verify(db, config, tables, join, keys, noLeaves);
   assert.equal(db.queries.length, 4, "the weighing was tried");
-  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0 }, "the join's own numbers: an alsoFits of 0 would say that no other key holds its values");
+  assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, exact: 1 }, "the join's own numbers: an alsoFits of 0 would say that no other key holds its values");
   assert.equal(m?.query, db.queries[0]);
   assert.equal(m?.skipped, undefined, "the join itself was measured");
   assert.equal(decide(m!, config).status, "confirmed");
 
   const probes = fakeDb(allMatch(500), spent, spent);
-  const [n] = await verify(probes, config, tables, join, keys);
+  const [n] = await verify(probes, config, tables, join, keys, noLeaves);
   assert.equal(probes.queries.length, 3, "no key was found dense, so there is nothing to weigh against");
   assert.equal(n?.numbers.alsoFits, undefined);
 });
@@ -512,7 +525,7 @@ const deadVehicles = claims({ suspicions: [{ kind: "dead_table", tables: ["vehic
 
 test("the dead-table age is counted in whole days by the statement, so the number kept is the number it reruns to", async () => {
   const db = fakeDb(answer({ count: 120, age_days: "3" }));
-  const [m] = await verify(db, config, extractOf(vehicles), deadVehicles, noKeys);
+  const [m] = await verify(db, config, extractOf(vehicles), deadVehicles, noKeys, noLeaves);
   // Rounded up: a whole number over staleAfterDays exactly when the age is, so a table 90 days and an hour old is dead at 90.
   assert.equal(m?.query, 'SELECT count(*)::float8 AS count, ceil(EXTRACT(EPOCH FROM (now() - greatest(max("registered_at") FILTER (WHERE "registered_at" <= now())))) / 86400) AS age_days FROM "public"."vehicles"');
   assert.deepEqual(m?.numbers, { exact: 1, count: 120, ageDays: 3 });
@@ -527,7 +540,7 @@ test("the dead-table age is the newest value up to now over every date and times
     ],
   });
   const db = fakeDb(answer({ count: 120, age_days: "400" }));
-  const [m] = await verify(db, config, extractOf(dated), claims({ suspicions: [{ kind: "dead_table", tables: ["passes"], detail: "old" }] }), noKeys);
+  const [m] = await verify(db, config, extractOf(dated), claims({ suspicions: [{ kind: "dead_table", tables: ["passes"], detail: "old" }] }), noKeys, noLeaves);
   assert.equal(
     m?.query,
     'SELECT count(*)::float8 AS count, ceil(EXTRACT(EPOCH FROM (now() - greatest(max("issued_on") FILTER (WHERE "issued_on" <= now()), max("expires_at") FILTER (WHERE "expires_at" <= now())))) / 86400) AS age_days FROM "public"."passes"',
@@ -541,15 +554,15 @@ test("a column --hide names dates no table: its newest value is a value, so the 
     { name: "seen_at", type: "timestamp with time zone", nullable: false, nullRate: 0, distinct: 0, maxLength: 0, visible: false, hidden: true as const },
   ];
   const suspicion = claims({ suspicions: [{ kind: "dead_table", tables: ["visits"], detail: "old" }] });
-  const [one] = await verify(fakeDb(answer({ count: 120, age_days: "4" })), config, extractOf(table("visits", 120, { columns })), suspicion, noKeys);
+  const [one] = await verify(fakeDb(answer({ count: 120, age_days: "4" })), config, extractOf(table("visits", 120, { columns })), suspicion, noKeys, noLeaves);
   assert.equal(one?.query, 'SELECT count(*)::float8 AS count, ceil(EXTRACT(EPOCH FROM (now() - greatest(max("issued_on") FILTER (WHERE "issued_on" <= now())))) / 86400) AS age_days FROM "public"."visits"');
-  const [none] = await verify(fakeDb(answer({ count: 120, age_days: null })), config, extractOf(table("visits", 120, { columns: [columns[1]!] })), suspicion, noKeys);
+  const [none] = await verify(fakeDb(answer({ count: 120, age_days: null })), config, extractOf(table("visits", 120, { columns: [columns[1]!] })), suspicion, noKeys, noLeaves);
   assert.doesNotMatch(none?.query ?? "", /seen_at/);
 });
 
 test("a dead-table age that is not a finite number is left out", async () => {
   // On Postgres 17 and later, now() less an infinite timestamp is an infinite interval, and its age -Infinity, which
   // JSON writes as null.
-  const [m] = await verify(fakeDb(answer({ count: 120, age_days: "-Infinity" })), config, extractOf(vehicles), deadVehicles, noKeys);
+  const [m] = await verify(fakeDb(answer({ count: 120, age_days: "-Infinity" })), config, extractOf(vehicles), deadVehicles, noKeys, noLeaves);
   assert.deepEqual(m?.numbers, { exact: 1, count: 120 });
 });

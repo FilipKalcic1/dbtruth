@@ -515,11 +515,33 @@ export function qualified(t: { schema: string; name: string }): string {
  * schema: another session's cannot be read from this one, and this session's own, behind a pooler that shares server
  * sessions, are another client's. Partitions match too; the extract folds them into their parent.
  */
+/**
+ * Whether row level security filters the relation `c` for the connected role: the role sees only the rows its policies
+ * allow, so what a measurement reads is a slice of the table. A role bypasses the policies three ways, and all three
+ * have to be here or a bypassing role is told its relations are filtered: a superuser, a role with BYPASSRLS, and the
+ * owner of a relation that does not FORCE ROW LEVEL SECURITY. Read by `extract` for the relations and by `doctor` for
+ * its count; one definition, so neither can drift from the other (T8.3).
+ */
+export const FILTERED_BY_ROW_SECURITY =
+  `(c.relrowsecurity
+     AND NOT (SELECT r.rolsuper OR r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user)
+     AND NOT (c.relowner = (SELECT r.oid FROM pg_roles r WHERE r.rolname = current_user)
+              AND NOT c.relforcerowsecurity))`;
+
 export const DESCRIBED_RELATIONS =
   "c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' " +
   "AND NOT pg_is_other_temp_schema(n.oid) AND n.oid <> pg_my_temp_schema()";
 
-export type SampleConfig = { sampleRows: number; sampleOversample: number; sampleSeed: number };
+export type SampleConfig = {
+  sampleRows: number;
+  sampleOversample: number;
+  sampleSeed: number;
+  sampleWholeLeafMaxPages: number;
+  sampleMaxLeafBranches: number;
+};
+
+/** One leaf of a partition tree: an ordinary table that holds rows, named so it can be sampled on its own. */
+export type Leaf = { schema: string; name: string; pages: number };
 
 /**
  * How TABLESAMPLE picks rows. SYSTEM takes whole pages, so it reads only the pages it keeps, but rows that sit together
@@ -537,11 +559,38 @@ const SAMPLE_METHOD_SQL: Record<SampleMethod, string> = { system: "SYSTEM", bern
  * the row estimate to yield about sampleRows rows, repeatable so two statements see the same rows, and
  * cut only when the estimate was low by more than sampleOversample (rows come in file order, so a cut
  * keeps the oldest).
+ *
+ * Given the leaves of a partitioned parent, each is read on its own instead of the parent once. Naming the
+ * parent pushes one percentage, derived from the whole tree, down to every leaf, and SYSTEM picks whole
+ * pages: over a leaf of a few pages that returns all of its rows or none of them, never a share, so an
+ * anomaly that lives only there is lost on a page lottery the fixed seed reproduces. A leaf of at most
+ * sampleWholeLeafMaxPages pages is therefore read whole, which is a few pages and cannot be lost, and the
+ * rest are sampled by the same method and percentage as before. The whole ones come first, so a LIMIT that
+ * cuts takes from the sampled share, which is robust, and not from them. A tree of more leaves than
+ * sampleMaxLeafBranches is sampled over the parent as before: the statement would cost more to plan than
+ * the sample costs to read. BERNOULLI narrows the same gap by reading every page, at a cost that grows as
+ * the share shrinks; reading the small leaves whole costs a few pages whatever the method.
  */
-export function sampleSource(t: { schema: string; name: string; rowEstimate: number }, cfg: SampleConfig, random = true, method: SampleMethod = "system"): string {
+export function sampleSource(
+  t: { schema: string; name: string; rowEstimate: number },
+  cfg: SampleConfig,
+  random = true,
+  method: SampleMethod = "system",
+  leaves?: Leaf[],
+): string {
   if (!random || t.rowEstimate <= cfg.sampleRows) return `(SELECT * FROM ${qualified(t)} LIMIT ${cfg.sampleRows})`;
   const percent = Number(((cfg.sampleRows / t.rowEstimate) * 100).toPrecision(4));
-  return `(SELECT * FROM ${qualified(t)} TABLESAMPLE ${SAMPLE_METHOD_SQL[method]} (${percent}) REPEATABLE (${cfg.sampleSeed}) LIMIT ${cfg.sampleRows * cfg.sampleOversample})`;
+  const sampled = (of: { schema: string; name: string }) =>
+    `SELECT * FROM ${qualified(of)} TABLESAMPLE ${SAMPLE_METHOD_SQL[method]} (${percent}) REPEATABLE (${cfg.sampleSeed})`;
+  const limit = `LIMIT ${cfg.sampleRows * cfg.sampleOversample}`;
+  if (!leaves || leaves.length === 0 || leaves.length > cfg.sampleMaxLeafBranches) {
+    return `(${sampled(t)} ${limit})`;
+  }
+  // Whole first, then sampled; within each group the catalog's order is kept, so the statement is the same on a rerun.
+  const whole = leaves.filter((l) => l.pages <= cfg.sampleWholeLeafMaxPages);
+  const big = leaves.filter((l) => l.pages > cfg.sampleWholeLeafMaxPages);
+  const branches = [...whole.map((l) => `SELECT * FROM ${qualified(l)}`), ...big.map(sampled)];
+  return `(SELECT * FROM (${branches.join("\n       UNION ALL ")}) s ${limit})`;
 }
 
 /**
@@ -556,8 +605,9 @@ export async function querySampled(
   build: (source: string) => string,
   params: unknown[] = [],
   method: SampleMethod = "system",
+  leaves?: Leaf[],
 ): Promise<{ source: string; result: QueryResult }> {
-  const sampled = sampleSource(t, cfg, true, method);
+  const sampled = sampleSource(t, cfg, true, method, leaves);
   const plain = sampleSource(t, cfg, false);
   let source = sampled;
   let result = await db.query(build(source), params);

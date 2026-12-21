@@ -9,7 +9,16 @@
 
 import { resolveConfig, type Config, type Overrides } from "./config.js";
 import { createModel, DEFAULT_MODEL } from "./model.js";
-import { connect, DESCRIBED_RELATIONS, errorMessage, PLAIN_TEXT_ACROSS_NETWORK, readSettings, resolveDatabaseUrl, type Db } from "./safety.js";
+import {
+  FILTERED_BY_ROW_SECURITY,
+  connect,
+  DESCRIBED_RELATIONS,
+  errorMessage,
+  PLAIN_TEXT_ACROSS_NETWORK,
+  readSettings,
+  resolveDatabaseUrl,
+  type Db,
+} from "./safety.js";
 
 // The oldest versions dbtruth supports, as README.md states and CI tests.
 const NODE_MINIMUM = 20;
@@ -110,15 +119,29 @@ async function checkDatabase(url: string, cfg: Config, err: (line: string) => vo
     if (!versionReady) return false;
     const r = await db.catalog(
       `SELECT count(*) FILTER (WHERE has_table_privilege(c.oid, 'SELECT')) AS readable,
-              count(*) FILTER (WHERE NOT has_table_privilege(c.oid, 'SELECT')) AS unreadable
+              count(*) FILTER (WHERE NOT has_table_privilege(c.oid, 'SELECT')) AS unreadable,
+              count(*) AS described,
+              count(*) FILTER (WHERE ${FILTERED_BY_ROW_SECURITY}) AS filtered,
+              current_user AS role
          FROM pg_class c
          JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE ${DESCRIBED_RELATIONS} AND NOT c.relispartition`,
     );
     if (!r.ok) throw new Error(`could not read the catalog: ${r.message}`);
-    const { readable, unreadable } = r.rows[0]!;
+    const { readable, unreadable, described, filtered, role } = r.rows[0]!;
     if (Number(unreadable) > 0) err(`note ${readable} relations readable, ${unreadable} not: measurements on those will be skipped`);
     else err(`ok ${readable} relations readable, ${unreadable} not`);
+
+    // 8. Only when there is something to say: on a database with no policy this line would be noise on every run.
+    // A relation a policy filters shows this role some of its rows, so an empty table and a join with no match are
+    // facts about the role. Their measurements are not taken, and the fix is a role that bypasses the policies.
+    if (Number(filtered) > 0) {
+      err(
+        `note row level security filters ${filtered} of ${described} relations for ${role}: ` +
+          "their measurements are not taken, since the rows read are not all the rows; " +
+          "run on a copy as a role that bypasses it (the relations' owner, where they do not force it, or a role with BYPASSRLS)",
+      );
+    }
     return db.readOnlyProven && !plainText;
   } finally {
     await db.close();

@@ -43,7 +43,7 @@ function fixtureAs(user: string, password: string): string {
 const quantity = { from: { table: "order_items", column: "quantity" }, to: { table: "products", column: "id" }, basis: "inferred", confidence: 0.3, reason: "control: fits any dense key" };
 const CLAIMS = { ...cannedClaims, relationships: [...cannedClaims.relationships, quantity] };
 
-type Claimed = { from: { table: string; column: string }; to: { table: string; column: string }; when?: { column: string; equals: string } };
+type Claimed = { from: { table: string; column: string | string[] }; to: { table: string; column: string | string[] }; when?: { column: string; equals: string } };
 
 /** A claim as measure_join takes it. */
 function asked({ from, to, when }: Claimed): Join {

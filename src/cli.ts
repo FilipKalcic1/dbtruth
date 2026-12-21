@@ -13,7 +13,7 @@ import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } f
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
 import { contextualize, declaredClaims } from "./contextualize.js";
 import { doctor } from "./doctor.js";
-import { extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
+import { leafIndex, extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
 import { createModel, DEFAULT_MODEL, requestBody, validate, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
@@ -119,7 +119,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     );
     if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
 
-    // 6. Contextualize. 7. Verify. 8. Write. One progress line each, so a person can see it working.
+    // 7. Contextualize. 8. Verify. 9. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
     let claims: Claims;
     if (ai) claims = await contextualize(ai, extracted, { effort });
@@ -134,7 +134,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     } else claims = declaredClaims(extracted);
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
-    const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog));
+    const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog), leafIndex(catalog));
     const verified = assemble(extracted, claims, measurements, cfg);
     const t2 = performance.now();
     opts.err(`verify: ${measurements.length} measurements, ${seconds(t2 - t1)}`);
@@ -147,7 +147,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const saved = persist(opts.cwd, { ...files, [SNAPSHOT]: snapshot });
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
     if (opts.json) opts.out(JSON.stringify(verified, null, 2));
-    for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped)) opts.err(line);
+    for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped, extracted.tables.filter((t) => t.rowSecurity).length)) opts.err(line);
     const used = ai?.usage();
     if (used && used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
     if (used?.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
@@ -438,7 +438,7 @@ function notExamined(skipped: string[]): string[] {
   return [`not examined: ${skipped.slice(0, NOT_EXAMINED_NAMED).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`];
 }
 
-function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { contextualize: number; write: number }, skipped: string[]): string[] {
+function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { contextualize: number; write: number }, skipped: string[], filtered: number): string[] {
   const count = (prefix: string, status: string) => Object.entries(v.verdicts).filter(([id, x]) => id.startsWith(prefix) && x.status === status).length;
   const rel = (s: string) => count("relationship:", s);
   const sus = (s: string) => count("suspicion:", s);
@@ -452,6 +452,11 @@ function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { con
     `dbtruth: ${v.database}`,
     `relations: ${v.relations}${v.fitsInContext ? " (fits in an agent's context)" : ""}`,
     ...notExamined(skipped),
+    ...(filtered > 0
+      ? [
+          `row level security filters ${filtered} relation${filtered === 1 ? "" : "s"} for this role: their measurements are not taken, since the rows read are not all the rows`,
+        ]
+      : []),
     `relationships: ${rel("confirmed") - weak} confirmed, ${weak} on weak evidence, ${rel("broken")} broken, ${rel("rejected")} rejected, ${rel("unverifiable")} unverifiable, ${rel("empty")} empty`,
     ...broken,
     `suspicions: ${sus("confirmed")} confirmed, ${sus("rejected")} rejected, ${sus("unverifiable")} unverifiable, ${sus("empty")} empty`,

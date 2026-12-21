@@ -5,7 +5,7 @@ Part of dbtruth's documentation: [the README](README.md) is the short version, a
 ## Development
 
 ```bash
-docker compose up -d --wait         # fixture, clean, scale, sampling, polymorph and fixture_template on port 54329
+docker compose up -d --wait         # fixture, clean, scale, sampling, polymorph, composite, skew, rls, fanout and the templates on port 54329
 npm test                            # every test file
 npm run test:unit                   # only the tests that need no database
 npm run test:db                     # only the tests that need the databases
