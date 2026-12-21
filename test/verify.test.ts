@@ -535,6 +535,18 @@ test("the dead-table age is the newest value up to now over every date and times
   assert.deepEqual(m?.numbers, { exact: 1, count: 120, ageDays: 400 });
 });
 
+test("a column --hide names dates no table: its newest value is a value, so the age is read from the other columns, or not at all", async () => {
+  const columns = [
+    { name: "issued_on", type: "date", nullable: false, nullRate: 0, distinct: 0, maxLength: 0, visible: false },
+    { name: "seen_at", type: "timestamp with time zone", nullable: false, nullRate: 0, distinct: 0, maxLength: 0, visible: false, hidden: true as const },
+  ];
+  const suspicion = claims({ suspicions: [{ kind: "dead_table", tables: ["visits"], detail: "old" }] });
+  const [one] = await verify(fakeDb(answer({ count: 120, age_days: "4" })), config, extractOf(table("visits", 120, { columns })), suspicion, noKeys);
+  assert.equal(one?.query, 'SELECT count(*)::float8 AS count, ceil(EXTRACT(EPOCH FROM (now() - greatest(max("issued_on") FILTER (WHERE "issued_on" <= now())))) / 86400) AS age_days FROM "public"."visits"');
+  const [none] = await verify(fakeDb(answer({ count: 120, age_days: null })), config, extractOf(table("visits", 120, { columns: [columns[1]!] })), suspicion, noKeys);
+  assert.doesNotMatch(none?.query ?? "", /seen_at/);
+});
+
 test("a dead-table age that is not a finite number is left out", async () => {
   // On Postgres 17 and later, now() less an infinite timestamp is an infinite interval, and its age -Infinity, which
   // JSON writes as null.

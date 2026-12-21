@@ -3,6 +3,21 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- **`dbtruth mcp` sends no values by default.** `describe_table` listed the
+  values of categorical columns on every call, so an agent learned through
+  the server what a person running the CLI does not send without
+  `--with-samples`. It now answers with names, types, counts and rates
+  only. Start the server with `dbtruth mcp --with-samples` to have it list
+  them again. Nothing else the tools answer changes.
+- **`--hide table.column`** keeps one column's values in the database
+  whatever else would show them (`--with-samples`, `--reveal`, a declared
+  key): no value list, no sample cell, no year range, no condition counted
+  on it. Repeatable; for a full run, `check` and `mcp`. A run records the
+  hidden columns in `context/snapshot.json`, and `check` hides them again
+  unasked. A name that matches no column is warned about.
+
 ## 0.5.2 (2026-12-19)
 
 - A join's rows are now sampled one by one (`TABLESAMPLE BERNOULLI`), not a

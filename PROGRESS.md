@@ -7430,3 +7430,37 @@ of each lost point, in the format of section 4.7 of the plan.
 - `npm run acceptance` as ubuntu, with pgbouncer: every task that has
   checks at 100/100.
 - Commit: T11.4: Release 0.5.2 prepared (score 100)
+
+## T11.5 describe_table sends no values by default; --hide table.column
+### Iteration 1: 100/100
+- Asked for in the project thread: through MCP an agent saw the values of
+  categorical columns, which the CLI sends only with `--with-samples`;
+  make `describe_table` follow the same default, and add `--hide
+  table.column` for a column with few values that is still sensitive.
+- Read first: `describe_table` called `extract` with `samples: true` on
+  every call; `--reveal` could only add columns; `check` and the dead-table
+  age read columns no flag could keep out.
+- The opt-in is `dbtruth mcp --with-samples`, set by whoever adds the
+  server, not a tool argument the agent could pass. `--hide` on the full
+  run, `check` and `mcp`; the snapshot records it as `hidden` so that
+  `check` hides it again.
+- Tests first red on the old `src/` (stashed): "describe_table sends no
+  value by default ..." and "--hide: no tool reads ..." failed, the
+  existing describe_table tests passed.
+- Sabotage, three, each restored from a copy: `describe_table` back to
+  `samples: true`: A1 red with "orders: no column's values". `hidden`
+  taken out of the visibility rule and of `shownWhateverTheValues`: A2 red
+  with "orders.status" (values sent) and A3 red. The dead-table age over
+  every time column again: A4 red on the statement's text.
+- `npm run verify` as a non-root user on a local Postgres 16 (UTF-8, port
+  54329, the compose file's seeds): 427 tests, 423 pass, 0 fail, 4 skipped
+  (two live tests without a key, two PgBouncer tests without the binary).
+- `npm run acceptance -- --task T11.5`: 100/100.
+- The whole acceptance as a non-root user: T11.4 at 95, its `changelog`
+  check holding 0.5.2's section first, ahead of the new "Unreleased". The
+  check now allows that one section before it (named in NOTES); T11.4
+  100/100. Sabotage of the new pattern: the "Unreleased" heading renamed
+  to "## 0.5.3 (...)" fails it. Every other task with checks at 100 but
+  T8.1 (86), whose two PgBouncer tests skip without the binary, as on
+  main; T6.2, T8.2, T8.3, T9.7 and T9.8 have no checks.
+- Commit: T11.5: describe_table sends no values by default; --hide table.column (score 100)

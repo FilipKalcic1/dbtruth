@@ -140,6 +140,33 @@ test("--dry-run=<file> writes there, and with --with-samples the file holds the 
   assert.doesNotMatch(text, CANARY);
 });
 
+test("--hide keeps a column's values out of the request whatever would show them, says so before it, warns of a name that matches nothing, and the snapshot records what it hid", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-hide-"));
+  const hide = ["orders.status", "public.orders.customer_id", "customers.created_at", "orders.statuss"];
+  const args = ["--url", FIXTURE_URL, "--with-samples", "--reveal", "orders.status", ...hide.flatMap((h) => ["--hide", h])];
+  const run = await command([...args, "--dry-run"], {}, cwd);
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(run.stderr.includes("WARNING: --hide orders.statuss: no such column, nothing hidden; name it as table.column, or schema.table.column outside public"), run.stderr);
+  assert.match(run.stderr, /; never the values of orders\.status, public\.orders\.customer_id, customers\.created_at, orders\.statuss \(--hide\)\. Nothing else leaves this machine\./);
+  const sent = JSON.parse(written(cwd, DRY_RUN_FILE).messages[0]!.content) as Extract;
+  const table = (name: string) => sent.tables.find((t) => t.name === name)!;
+  const column = (t: string, c: string) => table(t).columns.find((x) => x.name === c)!;
+  // status would be shown as categorical, and is revealed too; customer_id is a declared non-text key; created_at has a year range.
+  for (const [t, c] of [["orders", "status"], ["orders", "customer_id"], ["customers", "created_at"]] as const) {
+    const col = column(t, c);
+    assert.deepEqual([col.hidden, col.visible, col.values, col.years], [true, false, undefined, undefined], `${t}.${c}`);
+  }
+  assert.ok(table("orders").samples.length > 0, "sample rows are still sent");
+  for (const row of table("orders").samples) assert.deepEqual([row.status, row.customer_id], ["[hidden]", "[hidden]"]);
+  assert.ok(column("orders", "total_cents").visible === false && column("products", "category").values !== undefined, "other columns as before");
+
+  // A run without a key writes the snapshot: it names what was hidden, sorted, for check.
+  const keyless = await command(hide.flatMap((h) => ["--hide", h]).concat(["--url", FIXTURE_URL]), {}, cwd);
+  assert.notEqual(keyless.status, 1, keyless.stderr);
+  const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { hidden?: string[] };
+  assert.deepEqual(snapshot.hidden, [...hide].sort());
+});
+
 const CLEAN_URL = FIXTURE_URL.replace(/\/fixture$/, "/clean");
 const NO_KEY_LINE = "no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare";
 const noKeyLines = (joins: number) => [
