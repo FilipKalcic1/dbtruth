@@ -8417,3 +8417,11 @@ of each lost point, in the format of section 4.7 of the plan.
   checks, the two manual items and the sabotage record. The 259 checks of all
   tasks that read a file, run apart, all pass.
 - Commit: T12.12: The README: what you get without dbtruth, and with it (score 100)
+### Iteration 3: 100/100
+- Found after the commit, checking the Action against the new page: the test in
+  its open pull request looks for `<a name="in-three-steps">` where a line
+  starts, and the anchor had moved to the end of one. The link worked, and that
+  test would have failed with the next version of dbtruth it is run on. The
+  anchor starts a line again, and the task's check `old-anchor` now asks for
+  that: red against the page as committed, green after.
+- The step of the Action's test, run by hand on this page: every link found.

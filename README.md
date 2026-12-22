@@ -33,7 +33,7 @@ Three questions about [the test database](#try-it-without-your-own-database), as
 | How many cars are in the fleet? | `FROM cars` finds **0**. | `cars.md` says *The old vehicle table, replaced by vehicles*. That one holds **120**. |
 | What if a join breaks later? | You find out from a wrong number, or not at all. | [The next pull request's check fails](#keep-it-true-on-every-pull-request), and a comment names the join. |
 
-**The three wrong queries run without an error**, so nothing tells you that their numbers are wrong. If your agent can query the database freely and the tables are few, you may need no tool at all: a good one finds a broken join by itself when it looks. dbtruth is for when it cannot look, when many people and agents need the same answer, and for CI.<a name="in-three-steps"></a>
+<a name="in-three-steps"></a>**The three wrong queries run without an error**, so nothing tells you that their numbers are wrong. If your agent can query the database freely and the tables are few, you may need no tool at all: a good one finds a broken join by itself when it looks. dbtruth is for when it cannot look, when many people and agents need the same answer, and for CI.
 
 ## Quick start
 

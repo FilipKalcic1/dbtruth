@@ -965,7 +965,7 @@
   { "task": "T12.12", "id": "links", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/readme.test.ts", "expectStdout": "^ok \\d+ - every link from the README and the pages to the repository resolves, to the section it names$", "timeoutSeconds": 120 },
   { "task": "T12.12", "id": "index", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/readme.test.ts", "expectStdout": "^ok \\d+ - docs/README\\.md and the README's table link every page of the documentation$", "timeoutSeconds": 120 },
   { "task": "T12.12", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 900 },
-  { "task": "T12.12", "id": "old-anchor", "part": "docs", "file": "README.md", "expectFile": "<a name=\"in-three-steps\"></a>\\s+^## Quick start$" },
+  { "task": "T12.12", "id": "old-anchor", "part": "docs", "file": "README.md", "expectFile": "^<a name=\"in-three-steps\"></a>(?:(?!^## )[\\s\\S])*^## Quick start$" },
   { "task": "T12.12", "id": "docs-readme", "part": "docs", "file": "docs/README.md", "expectFile": "is the short version: what you get without dbtruth$\\s+^and with it, a quick start," },
   { "task": "T12.12", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T12\\.12: the README compares what you get without dbtruth and with it\\.\\*\\*[\\s\\S]*^  - \\*\\*Why\\.\\*\\*[\\s\\S]*^  - \\*\\*What it does not say\\.\\*\\*[\\s\\S]*^  - \\*\\*Deliberately not done\\.\\*\\*" },
   { "task": "T12.12", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^## Unreleased$[\\s\\S]*^- The README compares what you get without dbtruth and with it: [\\s\\S]*^## 0\\.7\\.0 " },

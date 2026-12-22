@@ -4773,8 +4773,9 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     badges on fewer lines, `doctor` and the link for native Windows in a
     sentence instead of a block or a paragraph of their own, the two pages on
     what is sent in one row. No link and no fact is gone. The old name of the
-    quick start, `#in-three-steps`, still leads there, from the end of the
-    paragraph before it: the Action's released README links it.
+    quick start, `#in-three-steps`, still leads there, from the paragraph
+    before it: the Action's README links it, and the Action's own test looks
+    for it where a line starts.
   - **Deliberately not done.** A third picture: a table can be copied, searched
     and read aloud. On a phone 390 pixels wide it is 33 pixels too wide and
     scrolls, as two others on the page do by more; breaking
