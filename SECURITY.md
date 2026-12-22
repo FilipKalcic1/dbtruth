@@ -88,7 +88,19 @@ to keep one comment on the pull request.
   none among them).
 - Five runtime dependencies: `@anthropic-ai/sdk`,
   `@modelcontextprotocol/server`, `commander`, `pg` and `zod`; 23 packages
-  with theirs.
+  with theirs. The other 18 are `@babel/runtime`, `@modelcontextprotocol/core`,
+  `json-schema-to-ts`, `pg-cloudflare`, `pg-connection-string`, `pg-int8`,
+  `pg-pool`, `pg-protocol`, `pg-types`, `pgpass`, `postgres-array`,
+  `postgres-bytea`, `postgres-date`, `postgres-interval`, `split2`,
+  `standardwebhooks`, `ts-algebra` and `xtend`.
+- Each of the 23 is fixed at one version in `package.json`, the version the
+  release was tested with. `npx dbtruth` and the GitHub Action install those
+  and no newer ones, so a bad update of one does not reach you on the day it
+  comes out. The other side of it: neither does a fix, until dbtruth has a
+  release with it. To have one sooner, install dbtruth in your project and name
+  the package under `overrides` in its `package.json`. In a project that has
+  another version of one of them already, dbtruth may share that one: there your
+  own lock file decides.
 - Releases are published from this repository's release workflow with npm
   trusted publishing, so no npm token exists to leak, and carry npm
   provenance tying the package to the commit and the workflow that built it.

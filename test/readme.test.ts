@@ -320,11 +320,14 @@ test("every promise of the README has a way to check it, and its numbers are the
   assert.ok(rows.length >= 6, `${rows.length} promises`);
   // Something to run, or a file to read: not another sentence.
   for (const { promise, check } of rows) assert.match(check, /`[^`]+`|\]\(https:/, promise);
-  // How many packages those bring is npm's to change with any release of theirs, so the page counts only its own.
-  assert.equal(Object.keys((JSON.parse(read("package.json")) as { dependencies: Record<string, string> }).dependencies).length, 5);
+  // Its own are the packages src/ imports. package.json names theirs too, which fixes how many an install brings.
+  const imports = readdirSync(new URL("../src/", import.meta.url)).filter((file) => file.endsWith(".ts")).flatMap((file) => [...read(`src/${file}`).matchAll(/^(?:import|\}) .*?["']((?:@[^/"']+\/)?[^."'/@:]+)(?:\/[^"']*)?["'];$/gm)].map((m) => m[1]!));
+  assert.equal(new Set(imports).size, 5, [...new Set(imports)].join(", "));
   const { packages } = JSON.parse(read("package-lock.json")) as { packages: Record<string, { dev?: boolean; hasInstallScript?: boolean }> };
   assert.deepEqual(Object.entries(packages).filter(([path, p]) => path !== "" && !p.dev && p.hasInstallScript), []);
   assert.ok(trust.includes("Five dependencies, and no install script in them or in theirs."), "the package's own dependencies");
+  const brought = Object.keys((JSON.parse(read("package.json")) as { dependencies: Record<string, string> }).dependencies).length;
+  assert.ok(trust.includes(`All ${brought} packages an install brings are fixed at one version each`), `${brought} packages, each at one version`);
   assert.ok(trust.includes(`each is stopped after ${config.statementTimeoutSeconds} seconds, and no measurement starts once ${config.budgetSeconds} seconds are spent`), "the limits of config.ts");
   assert.ok(trust.includes("`pg_stat_activity`, where its connection is named `dbtruth`") && read("src/safety.ts").includes('application_name: "dbtruth"'), "the connection's name");
   // The line under the picture makes the same promises, and leads here.

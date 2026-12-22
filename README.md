@@ -1,7 +1,6 @@
 <h1 align="center">dbtruth</h1>
 
-<p align="center"><strong>Your schema says how your tables should join. dbtruth measures whether they do.</strong><br>
-  It runs the joins of your Postgres database on your own rows and writes down which ones hold, so you and your coding agent write SQL on facts instead of names.</p>
+<p align="center"><strong>Your schema says how your tables should join. dbtruth measures whether they do.</strong><br>It runs the joins of your Postgres database on your own rows and writes down which ones hold, so you and your coding agent write SQL on facts instead of names.</p>
 
 <div align="center">
 
@@ -155,6 +154,7 @@ The same goes for what this page promises. All of it, as the code does it, is in
 | **It contacts nothing else.** No telemetry, no account, no server of ours. | One file opens [the database](https://github.com/FilipKalcic1/dbtruth/blob/main/src/safety.ts), one [the API](https://github.com/FilipKalcic1/dbtruth/blob/main/src/model.ts), and [a test](https://github.com/FilipKalcic1/dbtruth/blob/main/test/structure.test.ts) fails if any other could. |
 | **It goes easy on your database.** One connection, one query at a time: each is stopped after 10 seconds, and no measurement starts once 90 seconds are spent. | Watch it in `pg_stat_activity`, where its connection is named `dbtruth`. Both limits have a flag: `npx dbtruth --help`. |
 | **The package is built from this repository**, by a public workflow. Five dependencies, and no install script in them or in theirs. | After `npm install -D dbtruth`, `npm audit signatures` verifies it, and npm's page for dbtruth names the commit. |
+| **You run the versions that were tested.** All 23 packages an install brings are fixed at one version each, so a bad update of one of them does not reach you through `npx dbtruth`. | [`package.json`](https://github.com/FilipKalcic1/dbtruth/blob/main/package.json) names every one, and [a test](https://github.com/FilipKalcic1/dbtruth/blob/main/test/structure.test.ts) fails when one is missing or not fixed. |
 
 ## Try it without your own database
 

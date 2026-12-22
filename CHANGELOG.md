@@ -9,6 +9,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   questions about the test database, each asked by the names alone and then
   with what `context/` says, and the two numbers. A test runs every query of
   it, and holds dbtruth's side to the words a run writes.
+- An install brings the versions dbtruth was tested with, and no others: all 23
+  packages are fixed at one version each. Up to 0.7.0 most were asked for by a
+  range, so a new version of any of them reached `npx dbtruth` and the Action on
+  the day it came out. A fix in one of them now comes with a release of dbtruth;
+  `SECURITY.md` says how to take one sooner.
 
 ## 0.7.0 (2026-12-22)
 

@@ -93,14 +93,23 @@ test("the MCP SDK and zod are outside the advisories known of them, in package.j
   // The tests speak to the server with the client of the same release.
   assert.equal(devDependencies!["@modelcontextprotocol/client"], server);
   assert.equal(packages["node_modules/@modelcontextprotocol/client"]!.version, server, "the lock's client");
-  // GHSA-mrhx-c7xc-m3w5 covers zod below 4.6.6. A range, so that an install shares the zod it already has.
+  // GHSA-mrhx-c7xc-m3w5 covers zod below 4.6.6.
   const zod = dependencies!["zod"]!;
-  assert.match(zod, /^\^\d+\.\d+\.\d+$/);
-  assert.ok(atLeast(zod.slice(1), "4.6.6"), `zod ${zod} in package.json`);
+  assert.ok(atLeast(zod, "4.6.6"), `zod ${zod} in package.json`);
   assert.ok(atLeast(packages["node_modules/zod"]!.version, "4.6.6"), `zod ${packages["node_modules/zod"]!.version} in the lock`);
   // The server needs @opentelemetry/api from 2.5.0 on. It is off unless asked for and dbtruth never asks, but SECURITY.md
   // says there is no telemetry, and that is easier to believe with no such package installed.
   assert.deepEqual(Object.keys(packages).filter((path) => path.includes("telemetry")), []);
+});
+
+test("package.json names every package an install brings, each at one exact version, the one the tests ran with", () => {
+  const { dependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Record<string, Record<string, string>>;
+  const { packages } = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8")) as { packages: Record<string, { version: string; dev?: boolean; devOptional?: boolean }> };
+  // npm answers a range with the newest version of the day, which nothing here has run. The packages only another one
+  // asks for are named as well: a range inside a package then finds the version already there. A second version of one
+  // would lie under the package that asks for it, where no name in package.json reaches it, and fails here by its path.
+  const installed = Object.entries(packages).filter(([path, p]) => path !== "" && !p.dev && !p.devOptional);
+  assert.deepEqual(dependencies, Object.fromEntries(installed.map(([path, p]) => [path.slice("node_modules/".length), p.version])));
 });
 
 test("no module of src/ opens a connection of its own, and git is the only program one starts", () => {

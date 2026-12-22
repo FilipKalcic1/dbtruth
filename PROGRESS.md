@@ -8425,3 +8425,30 @@ of each lost point, in the format of section 4.7 of the plan.
   anchor starts a line again, and the task's check `old-anchor` now asks for
   that: red against the page as committed, green after.
 - The step of the Action's test, run by hand on this page: every link found.
+
+## T13.1 An install brings the versions that were tested, and no others
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T9.7's decision on `zod` in NOTES;
+  npm's changelog and its pages on `npm-shrinkwrap.json` for 10, 11 and 12.
+- The way the check of the Action had proposed does not work. It had been tried
+  with npm 10 alone. npm 12 reads no lock file inside a package, and npm 10 and
+  11 install the development packages it lists.
+- Tests first, and red: `package.json names every package an install brings`
+  printing five names of 23; the README's row missing; the package smoke test
+  naming the 22 packages that came by a range or by no name at all.
+- Measured by `npx` from an empty cache, against a registry on this machine
+  that holds four forms of the package and passes every other request on to
+  npm's, with the lock of 0.7.0, on npm 10.8.2, 11.21.3 and 12.2.3. Packages in
+  a version other than the lock's: with ranges six, six and six; with the lock
+  file inside six on npm 12, and on 10 and 11 none of the 23 but 19 and 64
+  development packages beside them; with the packages inside none; with exact
+  versions none.
+- In a new project, exact versions: pnpm 10.34.10 none, bun 1.5.0 none, yarn
+  1.22.22 four, each a second copy under the package that asks for it.
+- The versions moved to were read before they were taken: `pg` 8.23.1 is 8
+  files, `commander` 15.1.0 is 7.
+- Two tests changed: NOTES names them.
+- Sabotage, eight, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  519 tests, 508 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.1: An install brings the versions that were tested, and no others (score 100)

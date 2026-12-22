@@ -4783,6 +4783,49 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     version either: npm shows the page of a release, so the comparison reaches
     npm with the next one.
 
+- **T13.1: an install brings the versions that were tested, and no others.**
+  `package.json` names all 23 packages under `dependencies`, the five `src/`
+  imports and the 18 these bring, each at one exact version, the lock's.
+  `commander`, `pg` and three packages of `pg` move to the versions users
+  already got.
+  - **Why.** 20 of the 25 entries that ask for a package name a range, and npm
+    answers a range with the newest version of the day. Installed on
+    2026-12-22, 0.7.0 brought six packages in a version nothing here had run.
+    One is the driver: `pg` 8.23.1 changes how it checks the certificate of a
+    server named by its address, and when it takes a connection as ending.
+    Nothing was wrong with it. A bad version of any of the 23 would have
+    reached every `npx dbtruth`, and every pull request the Action checks, in
+    the same way.
+  - **Measured**, with a small registry on this machine and the lock of 0.7.0:
+    by `npx` from an empty cache, six of the 23 differ from the lock with
+    ranges and none with exact versions, on npm 10.8.2, 11.21.3 and 12.2.3
+    alike. In a new project it holds with pnpm 10 and bun 1 too. yarn 1 looks
+    up the ranges inside each package apart, and brought four of the 18 in a
+    second, newer version; there the project's own lock file decides.
+  - **Not a lock file inside the package**, `npm-shrinkwrap.json`, which is what
+    the check of the Action had proposed. npm 12, of July 2026, does not read
+    one any more: the same six differ. npm 10 and 11 read it and install the
+    development packages it lists as well, 42 and 87 packages in place of 23.
+  - **Not the packages inside the package** (`bundleDependencies`), which is
+    what npm 12's changelog names instead. The versions hold, but 21 files
+    become 3,534 and 95 KB become 5 MB, and whoever wants to read what they run
+    has to find dbtruth's part in it first.
+  - **What it costs.** A fix in one of the 23 reaches users with a release of
+    dbtruth and not before. `SECURITY.md` says so, and how to take one sooner:
+    `overrides`, tried on npm 10, 11 and 12. A project that has other versions
+    keeps them. With older `zod`, `pg` and `commander`, with `zod` 3 and with a
+    newer `pg-protocol`, `doctor` and `mcp` worked beside them.
+  - **Tests changed.** T9.7's asked for a range for `zod`, "so that an install
+    shares the zod it already has". It asks for an exact version now, above the
+    same floor; an install still has one `zod`, since the ranges of the two SDKs
+    take it. T12.10's counted five names under `dependencies`, and counts the
+    packages `src/` imports instead.
+  - **Deliberately not done.** Nothing moves past the ranges of 0.7.0, so the
+    two SDKs stay where T9.7 put them. `@babel/runtime` stays at 7.29.7: the
+    version a range finds is a week old, and dbtruth never loads the package. No
+    bot opens pull requests for new versions: `CONTRIBUTING.md` says how to
+    move one.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print
