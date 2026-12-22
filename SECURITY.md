@@ -25,8 +25,8 @@ statistics, with no sample rows and no lists of values:
 - for each column: its name, type, whether it may be null, its comment, and
   statistics measured on a sample: the share of nulls, the number of
   distinct values, the length of the longest value, and, for a date or
-  timestamp column too varied to count as categorical, the years of its
-  oldest and newest value;
+  timestamp column too varied to count as categorical, one typed as a domain
+  over either among them, the years of its oldest and newest value;
 - the names of relations left out, over the time budget or the model's
   input limit.
 

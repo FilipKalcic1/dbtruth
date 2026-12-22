@@ -18,11 +18,14 @@ npx dbtruth check --markdown comment.md  # the report as a pull request comment,
 npx dbtruth check --snapshot <path> --url <url>
 ```
 
-Each claim is measured with the statement a full run builds from the schema as
-it is now, never with the query the snapshot stores, and with the settings the
-snapshot was measured with, so that a default changed in a later dbtruth cannot
-pass for a change in the data; the time budget and the statement timeout are
-this run's. Only the tables the claims name are sampled. stderr gets a line
+Each claim is measured with a statement built from the schema as it is now,
+never with the query the snapshot stores, and with the settings the snapshot
+was measured with, so that a default changed in a later dbtruth cannot pass for
+a change in the data. Nor can a rule changed there: a join on two ranges that
+the snapshot compared for equality is compared so again, though its key has a
+`PERIOD` now, and a table with rows that the snapshot could not date is not
+dated by a column typed as a domain. The time budget and the statement timeout
+are this run's. Only the tables the claims name are sampled. stderr gets a line
 for each claim that is not unchanged and for each relation added or dropped,
 then the count of each class; stdout stays empty unless `--json` asks for the
 report there.

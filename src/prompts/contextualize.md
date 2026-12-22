@@ -13,12 +13,13 @@ long ones, of any type, or no values were sent, and its values were
 withheld from you only; the database still holds them, and the
 measurements read them. You still know its name, type, null rate, distinct
 count and longest value, and for a hidden date or timestamp column
-"years": the years of its oldest and newest value. Never call a column or
-its values hidden, and never write that a column cannot be inspected,
-tested or verified. When values are sent, a declared primary or foreign key
-column is shown too, unless its type can hold text. A "rowEstimate" of -1
-means the size is unknown but at least the sample size; it is not an empty
-relation. A relation with "unmeasured" could not be sampled, for the reason
+"years": the years of its oldest and newest value. A column with "dated":
+true is one too: its type is a domain over a date or a timestamp. Never
+call a column or its values hidden, and never write that a column cannot be
+inspected, tested or verified. When values are sent, a declared primary or
+foreign key column is shown too, unless its type can hold text. A "rowEstimate"
+of -1 means the size is unknown but at least the sample size; it is not an
+empty relation. A relation with "unmeasured" could not be sampled, for the reason
 it gives, such as a role that may not read it: its null rates and distinct
 counts are 0 because nothing was measured.
 
@@ -50,8 +51,10 @@ How to think:
   columns are matched as one value, so a pair of values the target does not
   hold is an orphan even where each value alone appears in it. Never split
   such a key into one relationship per column: each of those can match
-  every row while the key is broken. Give one name, not a list of one, for
-  a key over one column.
+  every row while the key is broken. A foreign key with "period": true
+  ends in a range, and is measured by whether rows of the target cover
+  that range together: propose it whole, like any other. Give one name,
+  not a list of one, for a key over one column.
 - A relationship holds on every row it covers: every non-null value of the
   from-column should be a key of the to-table. A column that points at
   different tables depending on another column of its table (a polymorphic

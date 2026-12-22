@@ -29,7 +29,7 @@
 // claims keeps the rest.
 
 import type { Config } from "./config.js";
-import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, HOLDS_NO_TEXT, isIntegerType, isTimeType, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
+import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
 import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Table } from "./schemas.js";
 
 
@@ -346,7 +346,7 @@ export async function integerKeys(db: Db, cfg: Config, catalog: Catalog): Promis
  * A column as the catalog lists it, whether its collation calls values equal that differ byte for byte (Postgres 12 and
  * later), and whether its type can hold no text.
  */
-type ColumnBase = Pick<Column, "name" | "type" | "nullable" | "comment"> & { attnum: number; nondeterministic: boolean; nonText: boolean };
+type ColumnBase = Pick<Column, "name" | "type" | "dated" | "nullable" | "comment"> & { attnum: number; nondeterministic: boolean; nonText: boolean };
 
 /**
  * The relations listRelations lists, as a subquery of their oids. The columns and the keys are read of these, not of a
@@ -361,7 +361,7 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
             format_type(a.atttypid, a.atttypmod) AS type, NOT a.attnotnull AS nullable,
             col_description(a.attrelid, a.attnum) AS comment,
             coalesce((SELECT NOT o.collisdeterministic FROM pg_collation o WHERE o.oid = a.attcollation), false) AS nondeterministic,
-            ${HOLDS_NO_TEXT} AS non_text
+            ${HOLDS_NO_TEXT} AS non_text, ${DOMAIN_OVER_TIME} AS dated
        FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
       WHERE a.attrelid IN ${DESCRIBED_OIDS} AND a.attnum > 0 AND NOT a.attisdropped
       ORDER BY a.attrelid, a.attnum`,
@@ -374,6 +374,7 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
       attnum: Number(row.attnum),
       name: String(row.name),
       type: String(row.type),
+      ...(row.dated ? { dated: true as const } : {}),
       nullable: Boolean(row.nullable),
       ...(row.comment ? { comment: String(row.comment) } : {}),
       nondeterministic: Boolean(row.nondeterministic),
@@ -390,12 +391,18 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
  */
 type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number; localPairs: Table["foreignKeys"] };
 
+/**
+ * Whether the foreign key k ends in a PERIOD. pg_constraint has conperiod since Postgres 18; read from the row as JSON,
+ * a server without the column answers null instead of refusing the statement.
+ */
+const HAS_PERIOD = "contype = 'f' AND coalesce((to_jsonb(k) ->> 'conperiod')::boolean, false)";
+
 async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number, ColumnBase[]>): Promise<Map<number, Keys>> {
   // By name, not in the order the rows lie in, which a key dropped and added again changes: the snapshot's fingerprint reads the keys.
   const r = await db.catalog(
     `SELECT conrelid::bigint AS oid, contype::text AS contype, conkey, confrelid::bigint AS refoid, confkey,
-            (conparentid = 0) AS local
-       FROM pg_constraint
+            (conparentid = 0) AS local, ${HAS_PERIOD} AS period
+       FROM pg_constraint k
       WHERE contype IN ('p', 'f') AND conrelid IN ${DESCRIBED_OIDS}
       ORDER BY conrelid, conname`,
   );
@@ -418,7 +425,7 @@ async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number,
       const confkey = (row.confkey as number[]).map((n) => Number(n));
       // One entry per constraint, its columns together in the catalog's order. Split into one entry per column, as it
       // was up to 0.4.5, a key over two columns reads as two keys over one, and the server enforces neither of those.
-      const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)) } : undefined;
+      const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)), ...(row.period ? { period: true as const } : {}) } : undefined;
       // Only a key declared on this relation. A row with conparentid set is one Postgres adds: one for every partition
       // under a partitioned target, and on a partition the key it inherits. The extract folds partitions into their
       // parent, so claimed, the first kind is a join to a relation no claim can name (T12.1).
@@ -594,7 +601,7 @@ async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: S
       const base = `count(${q(c.name)}) AS nn${i}, count(DISTINCT ${q(c.name)}::text${byBytes}) AS d${i}, max(length(${q(c.name)}::text)) AS l${i}`;
       const years = `, date_part('year', min(${q(c.name)}))::float8 AS y0${i}, date_part('year', max(${q(c.name)}))::float8 AS y1${i}`;
       // A hidden column's oldest and newest are values: not even read.
-      return isTimeType(c.type) && c.hidden !== true ? base + years : base;
+      return isTimeColumn(c) && c.hidden !== true ? base + years : base;
     })
     .join(", ");
   const statsQuery = (source: string) => `SELECT count(*) AS n, ${aggregates} FROM ${source} s`;

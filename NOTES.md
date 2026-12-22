@@ -4445,6 +4445,95 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     its table's statistics (`date_part(unknown, bigint)`): the table is then
     reported as not measured. Two `citext` columns are still compared by text
     equality where `citext` is outside the search path (T3.1's notes).
+- **T12.6: a foreign key with a PERIOD is measured as the server holds it.**
+  Postgres 18 lets a key end in a range, and holds a row when the target's rows
+  with the same other columns cover that range together.
+  - **Why.** The ranges were compared for equality, so a key the server
+    enforces read rejected, 0 of 100 rows, and a rejected claim is left out of
+    `context/`. Found while checking T12.5 on Postgres 18.
+  - **The server's own rule.** `ri_triggers.c` asks whether the range is
+    contained in `range_agg` of the target's rows that overlap it, and so does
+    the statement kept with the verdict. Overlap alone would pass a row covered
+    in part, which the server refuses; containment in one row would fail a row
+    that runs across two. An empty range is covered by nothing, there and here.
+  - **What it costs.** The aggregate runs once per sampled row, where the plain
+    form is one anti join. The target always has the GiST index of its `WITHOUT
+    OVERLAPS` key, which answers it.
+  - **The target's types.** GiST compares a column with its own type only, where
+    a b-tree also knows an `integer` beside a `bigint`. Such a key was looked up
+    by its range alone: 50,000 rows against 20,000 ran into the time limit, and
+    the key read as not measured. The sampled keys now come out of a union whose
+    first arm is the target's own columns and holds no row, so they have the
+    target's types, as the server casts them. Not a cast: that has to name the
+    type, and one to `numeric(6,2)` rounds the value.
+  - **Reading the mark.** `pg_constraint.conperiod` is new in 18, and naming it
+    fails before. It is read from the row as JSON, which answers null there, so
+    one statement serves every version and needs no version check.
+  - **The join is an overlap,** so its line says `&&` and not `=`, and its
+    fan-out is measured although the target's key is unique: one row can overlap
+    several. `period` in the numbers says which column is the range. A table
+    joined to itself is given two names, `referencing` and `referenced`: with
+    its own on both sides, the condition asked whether a row overlaps itself.
+  - **Not in the fingerprint.** The mark would have moved it for a schema that
+    did not change. So a plain key replaced by one with a `PERIOD` on the same
+    columns, which a target with a key of either kind allows, moves nothing
+    either.
+  - **`check` measures by the snapshot's rule.** That replaced key was then
+    measured by coverage and read unchanged, while the `=` that `context/` joins
+    it on found 100 of 1,000 rows. A join whose numbers in the snapshot have a
+    hit rate and no `period` was compared for equality, and now is again: the
+    replaced key is a regression once its ranges differ, as in 0.6.0. By the
+    same rule a key 0.6.0 rejected stays rejected, and unchanged, until the next
+    run: neither a default nor a rule changed since may pass for a change in the
+    data. A key that loses its `PERIOD` is compared for equality too, and loses
+    nothing by it: a range that equals its target's is covered by it. The test
+    that expected `changed` for a key 0.6.0 rejected had `period` in its
+    snapshot, which 0.6.0 never wrote; it has 0.6.0's numbers now, and expects
+    `unchanged`.
+  - **Deliberately not done.** Only a declared key is measured so. A join of
+    ranges nobody declared, as every one is before Postgres 18, is still
+    compared for equality, and so is a claim whose key was dropped after the
+    snapshot: `check` then reads it as a regression to rejected. Asking for
+    coverage there needs a claim that says it means one, which neither the
+    prompt nor `measure_join` has. And an index has one collation: a `name`, or
+    a text column of collation `C`, that points at a text column of the default
+    one is still looked up by its range alone. The numbers are right, and a
+    large table meets the time limit. The server names the collation, which the
+    extract does not read.
+- **T12.7: a domain is a date by its type, not by its name.** Which columns are
+  dates and timestamps was read from the printed type, whose start alone was
+  compared, and a domain prints its own name.
+  - **Why.** `CREATE DOMAIN timestamp_ms AS bigint` was taken for a timestamp:
+    `date_part` failed, and with it the one statement that measures the table,
+    so no column of it had statistics. Its dead-table measurement failed too.
+    T12.5's notes saw it and left it.
+  - **Two rules, one for each side of a domain.** A type that is a date or a
+    timestamp is told by the whole of what the catalog prints, which no domain
+    can print: one of the same name is printed with its schema or in quotes. A
+    domain is told by `typoutput`, as T12.5 tells text, which it takes from the
+    type under it, however deep.
+  - **The exact name alone would have lost something.** A domain such as
+    `timestamp_utc` over a `timestamptz` was dated rightly, by luck of its
+    name. With the catalog asked, every domain over a date or a timestamp is.
+  - **What it sends.** So a column typed `birthday`, a domain over `date`, has
+    its year range sent, as one typed `date` always had. `--hide` keeps it back.
+  - **The mark travels.** `verify` dates a table from the columns the extract
+    gives it, so the mark is on the column, `dated`, only where the type does not
+    say it: a schema without such a domain sends what it sent. Prompt A says what
+    it means. It is not in the schema's fingerprint.
+  - **`check` dates no table by a new rule.** 0.6.0 counted the rows of a table
+    dated by such a domain alone and rejected the suspicion that it is dead. By
+    its age it is confirmed, so the first `check` after the upgrade called it a
+    regression, with no row changed. Where the snapshot's numbers have rows and
+    no age, `check` passes the domains over; a date column of its own still
+    dates the table, as it did in 0.6.0. One case is left: a table 0.6.0 called
+    dead by an old date column, which a domain dates as newer, reads `improved`.
+    The snapshot does not say which columns dated it, and what `context/` says
+    of it is wrong.
+  - **Deliberately not done.** An integer that holds a time, as `timestamp_ms`
+    does, dates nothing: only its name says so, and names are not read (R4).
+    `isIntegerType` still takes no domain over an integer for one, which costs a
+    join over it where its orphans fall and never a measurement.
 
 - **The scale test's budget is 0.03 s, not 0.3.** "300 tables: the budget is
   respected and output still renders" needs a budget too small for 300 tables.
@@ -4467,7 +4556,9 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
 - `safety.ts` checks that a statement begins with SELECT or WITH, quotes
   identifiers, and parses one line of `.env`.
 - `isTimeType` in `safety.ts` recognises dates and timestamps, by declared
-  type, for a hidden column's year range and the dead-table measurement, and
+  type, for a hidden column's year range and the dead-table measurement;
+  `DOMAIN_OVER_TIME` beside it the domains over one, by the server's function
+  that prints them, never by the domain's name; and
   `isIntegerType` in `safety.ts` the integer types, by declared type, for
   where a join's orphans fall. It also picks the joins that are weighed
   against other keys, and those keys.

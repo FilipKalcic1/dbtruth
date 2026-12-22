@@ -8090,3 +8090,129 @@ of each lost point, in the format of section 4.7 of the plan.
   budget of 0, or a `pg_sleep` longer than the limit.
 - Gates as a non-root user, with PgBouncer: `npm run verify` 476 tests, 474
   pass, 0 fail, 2 skipped (live).
+
+## T12.6 A foreign key with a PERIOD is measured as the server holds it
+### Iteration 1: 100/100 (on Postgres 18)
+- Read first: sections 3 and 4 of the plan, again before this task; NOTES on
+  T12.5, which found the bug, on T8.2, which measures a key whole, and on
+  T8.10, which leaves a unique key's fan-out unmeasured; every reader of
+  `foreignKeys`.
+- Why: a key the server enforces read rejected, 0 of 100 rows, and a rejected
+  claim is left out of `context/`.
+- What the server holds, tried on Postgres 18.7 before any code changed: a
+  range that two adjoining rows cover together is accepted, one covered in
+  part refused, an empty range refused whatever the target holds, a null in
+  either column accepted.
+- Tests first: all six red. A1 for the reason the task gives, 0 of 100; A2
+  with 100 orphans where 20 are.
+- Fixing the verdict alone would have misled: the join's line would have named
+  two columns to equate, which finds nothing, and the unique key would have
+  hidden that the overlap fans out. A3 is there for both.
+- `npm run verify` was red once: the troubleshooting test takes a `return` of a
+  template for an error message, and the new sentence was one. It is now
+  written as `fanOut`'s beside it is; the test did not move.
+- 50,000 rows sampled against a target of 100,000: the whole run, over seven
+  tables, took 1.8 s.
+- Sabotage, seven, each in a copy of the tree and each red: see
+  `acceptance/manual.json`.
+- The checks of A1 to A4 and two of the tests need Postgres 18. On an older
+  server their tests are skipped and those checks fail, so the task scores 100
+  only with `DATABASE_URL` on an 18.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on 18, 483 tests,
+  481 pass, 0 fail, 2 skipped (live); on 16, 483 tests, 475 pass, 0 fail, 8
+  skipped (6 for the version, 2 live). Of the 236 tests that need a database,
+  12 and 14 passed all but the same 8 skipped; two, on a file that cannot be
+  read, fail as root and were run again there as another user. After those runs
+  on 12, 14 and 16 only this file changed, but for a rewrapped prompt and one
+  unused piece of a sentence on 16. `npm run acceptance -- --task T12.6` on 18,
+  on the code as committed: 100/100 over 12 checks and the sabotage item.
+- Commit: T12.6: A foreign key with a PERIOD is measured as the server holds it (score 100)
+### Iteration 2: a review before the merge, 100/100 (on Postgres 18)
+- Read first: sections 3 and 4 of the plan, again before this round; NOTES on
+  this task and T12.7; every reader of a snapshot's numbers in `check`.
+- The review compared a build of this branch with one of `main` on 18.7. Four
+  of what it found should not reach `main`: three here, one under T12.7.
+  - `check` missed a changed key. A plain key replaced by one with a `PERIOD`
+    on the same columns read "1 unchanged", exit 0, where the `=` that
+    `context/` joins on found 100 of 1,000 rows. `main` reads a regression,
+    exit 2, and so does this branch now.
+  - The join's line of a table that points at itself said `employees.valid_at
+    && employees.valid_at`, which holds for every row: 900 rows where 90
+    match. With a name for each side it finds the 90.
+  - A key from `integer` to `bigint` was looked up by its range alone, and
+    50,000 rows against 20,000 met the time limit after 10.4 s: not measured.
+    It takes about 1 s now, as `bigint` to `bigint` does.
+- Tests first: A5 red with "4 unchanged" for the regression, A6 and the line's
+  own test with `staff.valid_at && staff.valid_at`, A7 with a plan whose index
+  condition is the range alone.
+- A first draft had `check` say that a claim is now measured another way, and
+  call it changed. That exits 0 where `main` exits 2, so it was dropped before
+  it was finished for the rule in NOTES: a claim is measured as its snapshot
+  was. No class and no field of the report changes.
+- One test of iteration 1 changed its expectation, and NOTES names it: the
+  snapshot it called 0.6.0's had numbers 0.6.0 never wrote.
+- The target's types, tried in SQL on 21 pairs of types a `PERIOD` key takes:
+  the plan looks up every column in all but `name` to `text`. In dbtruth, a
+  text column of collation `C` that points at one of the default is the same.
+  Both are confirmed, by a longer way; NOTES says what a large table then
+  does.
+- Sabotage, eight, each in a copy of the tree and each red: see
+  `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on 18, 492 tests,
+  490 pass, 0 fail, 2 skipped (live); on 16, 492 tests, 481 pass, 0 fail, 11
+  skipped (9 need Postgres 18, 2 are live). Of the 243 tests that need a
+  database, 12 and 14 passed all but the same 11 skipped and one that needs a
+  collation of ICU, which this machine's builds of the two do not have; CI's
+  do. `npm run acceptance` on 18, every task in one run: T12.6 and T12.7
+  100/100, and 94/100 over 57 tasks, as before, with no FAIL line; T6.2, T9.7
+  and T9.8 have no checks. After those runs only this file changed.
+- Commit: T12.6, T12.7: Four faults a review found before the merge (score 100)
+
+## T12.7 A domain is a date by its type, not by its name
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, again before this task; NOTES on
+  T12.5, which saw the bug and left it; the two readers of `isTimeType`, the
+  year range in `extract` and the dead-table age in `verify`.
+- Why: a column typed `timestamp_ms`, a domain over `bigint`, failed the one
+  statement that measures its table, with `function date_part(unknown, bigint)
+  does not exist`.
+- The decision that mattered: comparing the whole printed name fixes that bug
+  alone, and would have taken the date from a domain such as `timestamp_utc`,
+  which was dated rightly by luck of its name. So the catalog is asked about
+  domains, and one over a date or a timestamp is dated whatever its name.
+  That sends two years for a column where none were sent before; `SECURITY.md`,
+  `docs/privacy.md` and the changelog say so.
+- Tests first: A1 and A2 red for the reason the task gives. The `--hide` test
+  passed before the fix, by design: it pins what the wider rule must not reach.
+- Sabotage, six red and a seventh that is not, each in a copy of the tree: see
+  `acceptance/manual.json`. The seventh reads a hidden column's years in
+  `extract`'s statement; a guard older than this task drops them there, so
+  nothing that is written or sent differs, and no test of this task sees it.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on 16, 487 tests,
+  479 pass, 0 fail, 8 skipped (6 need Postgres 18, 2 are live). The 239 tests
+  that need a database pass on 12 and 14, the same 8 skipped. `npm run
+  acceptance` on 18, every task in one run: T12.6 and T12.7 100/100, and 94/100
+  over 57 tasks, as before, with no FAIL line; T6.2, T9.7 and T9.8 have no
+  checks. After those runs one paragraph of prompt A was rewrapped and this
+  file written; `npm run verify` ran again on 16, with the same counts, and on
+  18, 487 tests, 485 pass, 0 fail, 2 skipped (live). Then T12.6 and T12.7 were
+  rebased onto the scale test's fix above, which changes that test and two
+  documents; the scale test and the tests without a database ran again.
+- Commit: T12.7: A domain is a date by its type, not by its name (score 100)
+### Iteration 2: a review before the merge, 100/100
+- The fourth finding of T12.6's review. The first `check` after the upgrade
+  failed a build with no row changed: `main` rejected the suspicion that a
+  table dated by such a domain alone is dead, this branch confirmed it, and
+  that is a regression, exit 2. On any version of Postgres, and the changelog
+  did not say so.
+- `check` now measures the table as the snapshot's run did, and reads
+  `unchanged`, under `--fail-on change` too, until the next `npx dbtruth`.
+- Test first: A3 red with `regression`, exit 2, and an age of 2,853 days for
+  the table whose snapshot had none.
+- One case is left and is in the changelog and NOTES: a table `main` called
+  dead by an old date column, which a domain dates as newer, reads `improved`.
+  Tried with a snapshot `main` wrote: exit 0, and 2 under `--fail-on change`.
+- Sabotage, four, each in a copy of the tree and each red: see
+  `acceptance/manual.json`.
+- Gates: see T12.6, iteration 2; both tasks were finished in one tree.
+- Commit: T12.6, T12.7: Four faults a review found before the merge (score 100)
