@@ -18,6 +18,16 @@ test("a claim's table name is matched exactly first, then regardless of case, by
   assert.equal(findTable(tables, undefined), undefined);
 });
 
+test("a table of public with a dot in its name is found by its name alone, unless another relation is called that", () => {
+  const dotted = { name: "public.sales.orders", schema: "public" };
+  assert.equal(findTable([dotted], "public.sales.orders"), dotted);
+  assert.equal(findTable([dotted], "sales.orders"), dotted, "as every version up to 0.6.0 spelled it, so a snapshot from then still names it");
+  const inSales = { name: "sales.orders", schema: "sales" };
+  assert.equal(findTable([dotted, inSales], "sales.orders"), inSales, "a relation's own name wins over another's second spelling, whichever comes first");
+  assert.equal(findTable([dotted, inSales], "Sales.Orders"), inSales, "regardless of case too");
+  assert.equal(findTable([dotted, inSales], "public.sales.orders"), dotted);
+});
+
 test("validated claims spell every table as the extract does, and are deduplicated after that", () => {
   const relationship = (from: string, basis: "stated" | "inferred") => ({ from: { table: from, column: "customer_id" }, to: { table: "public.orders", column: "id" }, basis, confidence: 0.5, reason: "x" });
   const claims = claimsSchema(tables).parse({

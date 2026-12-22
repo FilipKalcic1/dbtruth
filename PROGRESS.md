@@ -8217,6 +8217,39 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates: see T12.6, iteration 2; both tasks were finished in one tree.
 - Commit: T12.6, T12.7: Four faults a review found before the merge (score 100)
 
+## T12.8 Every relation gets a file and a name of its own
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; NOTES on case collisions and on
+  T5.1's `context`; `write`, `displayName`, `bareName`, `findTable` and every
+  reader of a relation's name.
+- Why: found by an analysis of 0.6.0 (F6). Reproduced on a scratch database
+  before any code changed: eight relations, five files, exit 0 and not a word.
+- Reproducing it showed more than the finding says. Of two relations that also
+  share a name, a declared key to one was measured against the other: on a copy
+  of the fixture, a key every row satisfies read `rejected`. So the task became
+  a file and a name for each, not a file alone.
+- Tests first: six new, all red for the reason the task gives; A2 with
+  `rejected` where `confirmed` was expected, A3 with the title `# a_b` in the
+  answer to `a/b`. No existing test was changed.
+- Tried by hand: `check` of this branch against a snapshot that 0.6.0's code
+  wrote on the scratch database. It lists the renamed relations as stale under
+  both names, and a join that had been confirmed against the wrong table as a
+  regression. NOTES and CHANGELOG say so.
+- Sabotage, ten, each in a copy of the tree: nine red. The tenth, `bareName`
+  taking the schema unquoted, stayed green: `"a.b".c` was never read and no
+  test said so. The `--hide` test now asserts that each relation was read, and
+  is red under it. See `acceptance/manual.json`.
+- Gates as a non-root user, on Postgres 16, with PgBouncer: `npm run verify`
+  476 tests, 474 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance -- --task T12.8`: 100/100. The other tasks were not scored again:
+  their tests are in `npm run verify`, none was renamed, and all 223 checks
+  that read a file pass.
+- Then `main` was merged in, with T12.5 to T12.7. This task was T12.6 on its
+  branch until then, and its first commit says so. One conflict in code, the
+  import line of `src/extract.ts`. `npm run verify` again, the same way: 498
+  tests, 487 pass, 0 fail, 11 skipped (2 live, 9 that need Postgres 18).
+- Commit: T12.8: Every relation gets a file and a name of its own (score 100)
+
 ## T12.9 The dead-table age is read from an index or a sample before every row
 ### Iteration 1: 100/100
 - Read first: sections 3 and 4 of the plan; finding P1 of the analysis of
@@ -8262,3 +8295,12 @@ of each lost point, in the format of section 4.7 of the plan.
   over 14 checks and the sabotage item. Every check that reads a document, of
   every task, passes.
 - Commit: T12.9: Merge main, and date a table by its domains where a sample did (score 100)
+### Iteration 3: 100/100
+- `main` merged in again, with T12.8. Every conflict was two additions side by
+  side in the documents and the acceptance files; none was in code.
+- Gates as a non-root user, with PgBouncer, on Postgres 16:
+  `npm run verify` 505 tests, 494 pass, 0 fail, 11 skipped (the two live, and
+  those that need Postgres 18). The scorer was not run again: each of this
+  task's tests is in that run, and every check that reads a document, of every
+  task, passes.
+- Commit: T12.9: Merge main, with T12.8 (score 100)
