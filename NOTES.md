@@ -4640,6 +4640,29 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     on the parent, is not used, and neither are the indexes of the tables under
     a view.
 
+- **T9.7: the MCP SDK and zod at versions without known advisories.**
+  `@modelcontextprotocol/server`, and `@modelcontextprotocol/client` for the
+  tests, are at exactly 2.4.0, and `zod` at `^4.6.6`. The lock is refreshed for
+  them, and for `cross-spawn`, which only the tests' client brings in.
+  - **Why.** The first thing `npm install dbtruth` printed was `2 high severity
+    vulnerabilities`. The exact pin gave every user the server at 2.1.0, inside
+    GHSA-jm63-cq47-j5jp, GHSA-46jr-4wx8-v453 and GHSA-rvq5-wwqv-78pq, which
+    cover 2.0.0 to 2.2.x. None could be reached: all three are in the HTTP
+    transport and its authentication, and `mcp` serves on stdio only. `zod`
+    below 4.6.6 is inside GHSA-mrhx-c7xc-m3w5; a fresh install already took a
+    fixed one, this repository's lock did not.
+  - **2.4.0, not the 2.5.0 the plan named.** Both are outside the advisories.
+    From 2.5.0 the server depends on `@opentelemetry/api`. It is off unless a
+    program turns it on, and dbtruth would not, but `SECURITY.md` promises no
+    telemetry, and nobody reading `npm ls` should have to take that on trust.
+    The structure test refuses a package of that name, so the next upgrade
+    meets the same decision instead of passing it by.
+  - **What it costs.** Nothing found: nothing in `src/` changed, the MCP tests
+    and the package smoke test pass as they were, and a user still installs 25
+    packages.
+  - **Deliberately not done.** The upgrade changes nothing in what the server
+    answers, so no option the newer SDK adds is used.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

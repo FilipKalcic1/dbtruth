@@ -81,6 +81,9 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   took longer than the statement timeout came back `unverifiable`. Verdicts
   mean what they did. A table a sample shows to be alive carries
   `ageDaysAtMost` in place of `ageDays`: its newest value is no older.
+- The MCP SDK is 2.4.0 and `zod` at least 4.6.6, both outside the advisories
+  `npm audit` reported when 0.6.0 was installed. None of them could be reached
+  in dbtruth, which serves MCP on stdio only.
 
 ## 0.6.0 (2026-12-21)
 

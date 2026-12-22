@@ -2174,14 +2174,16 @@ tree holds an older 4.x to share.
 **Build.**
 - `@modelcontextprotocol/server` and, for the tests, `@modelcontextprotocol/
   client` at exactly 2.5.0, still exact, as T5.1 set; `zod` at `^4.6.6`;
-  the lock refreshed for them.
+  the lock refreshed for them. (Built with 2.4.0: from 2.5.0 the server
+  installs `@opentelemetry/api`, and dbtruth promises no telemetry. NOTES has
+  the decision.)
 - Nothing in `src/` changes unless the new SDK needs it.
 
 **Tests.**
 - `test/structure.test.ts`: the server SDK is at 2.3.0 or later, the client
   at the server's version, and `zod`'s range starts at 4.6.6 or later, in
   `package.json` and in the lock.
-- The MCP tests and the package smoke test, unchanged, pass on 2.5.0.
+- The MCP tests and the package smoke test, unchanged, pass on the new one.
 - Sabotage: the server back at 2.1.0 in `package.json`; `zod`'s floor back
   at 4.5.4.
 
@@ -3373,7 +3375,7 @@ under Unreleased.
 | `src/snapshot.ts` (`printedSince16`), `test/fixtures/viewdefs.json`, `test/viewdefs.ts`, `eval/fixture.json`, `eval/pagila.json` | T9.4 |
 | `src/safety.ts` (no rollback after a session the server ended) | T9.5 |
 | `src/safety.ts` (`plainTextAcrossNetwork`), `src/doctor.ts`, `test/wire.ts` | T9.6 |
-| `package.json`, `package-lock.json` (MCP SDK 2.5.0, `zod` ^4.6.6) | T9.7 |
+| `package.json`, `package-lock.json` (MCP SDK 2.4.0, `zod` ^4.6.6) | T9.7 |
 | `src/cli.ts` (`--with-samples`, `--dry-run`, a run without a key), `src/model.ts` (`requestBody`), `src/contextualize.ts` (`declaredClaims`), `src/write.ts` (no model), `src/doctor.ts`, `src/safety.ts` (the warning's link), `test/sent.test.ts`, `test/local.ts` | T10.1 to T10.4 |
 | `SECURITY.md`, `README.md`, `docs/*.md`, `docs/release-0.5.0.md` | T10.1 to T10.6 |
 

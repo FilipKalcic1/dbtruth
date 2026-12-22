@@ -78,6 +78,31 @@ test("only mcp.ts imports the MCP SDK, whose version is pinned", () => {
   assert.match(devDependencies!["@modelcontextprotocol/client"] ?? "", /^\d+\.\d+\.\d+$/);
 });
 
+test("the MCP SDK and zod are outside the advisories known of them, in package.json and in the lock", () => {
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Record<string, Record<string, string>>;
+  const { packages } = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8")) as { packages: Record<string, { version: string }> };
+  const atLeast = (version: string, floor: string) => {
+    const [a, b] = [version, floor].map((v) => v.split(".").map(Number)) as [number[], number[]];
+    const at = a.findIndex((n, i) => n !== b[i]);
+    return at < 0 || a[at]! > b[at]!;
+  };
+  // GHSA-jm63-cq47-j5jp, GHSA-46jr-4wx8-v453 and GHSA-rvq5-wwqv-78pq cover the server from 2.0.0 to 2.2.x.
+  const server = dependencies!["@modelcontextprotocol/server"]!;
+  assert.ok(atLeast(server, "2.3.0"), `@modelcontextprotocol/server ${server} in package.json`);
+  assert.equal(packages["node_modules/@modelcontextprotocol/server"]!.version, server, "the lock's server");
+  // The tests speak to the server with the client of the same release.
+  assert.equal(devDependencies!["@modelcontextprotocol/client"], server);
+  assert.equal(packages["node_modules/@modelcontextprotocol/client"]!.version, server, "the lock's client");
+  // GHSA-mrhx-c7xc-m3w5 covers zod below 4.6.6. A range, so that an install shares the zod it already has.
+  const zod = dependencies!["zod"]!;
+  assert.match(zod, /^\^\d+\.\d+\.\d+$/);
+  assert.ok(atLeast(zod.slice(1), "4.6.6"), `zod ${zod} in package.json`);
+  assert.ok(atLeast(packages["node_modules/zod"]!.version, "4.6.6"), `zod ${packages["node_modules/zod"]!.version} in the lock`);
+  // The server needs @opentelemetry/api from 2.5.0 on. It is off unless asked for and dbtruth never asks, but SECURITY.md
+  // says there is no telemetry, and that is easier to believe with no such package installed.
+  assert.deepEqual(Object.keys(packages).filter((path) => path.includes("telemetry")), []);
+});
+
 test("mcp.ts never loads model.ts at run time", () => {
   // Through the modules it imports for more than types, which TypeScript erases: write.ts imports model's types only.
   const loads = (file: string) => [...readFileSync(join(srcDir, file), "utf8").matchAll(/^import (?!type )[^;]*?from\s+["']\.\/([a-z]+)\.js["']/gm)].map((m) => `${m[1]}.ts`);

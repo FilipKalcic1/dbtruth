@@ -50,13 +50,13 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.123.0",
-    "@modelcontextprotocol/server": "2.1.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "commander": "^15.0.0",
     "pg": "^8.23.0",
-    "zod": "^4.5.4"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.1.0",
+    "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "^26.4.1",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.13",

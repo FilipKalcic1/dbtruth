@@ -8304,3 +8304,25 @@ of each lost point, in the format of section 4.7 of the plan.
   task's tests is in that run, and every check that reads a document, of every
   task, passes.
 - Commit: T12.9: Merge main, with T12.8 (score 100)
+
+## T9.7 The MCP SDK and zod at versions without known advisories
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; the task, written on 2026-12-13
+  and not started; `src/mcp.ts`; the server's changelog from 2.2.0 to 2.6.0.
+- Why now: found while the README for 0.7.0 was being checked. `npm install` of
+  the packed 0.6.0 in an empty project prints `2 high severity
+  vulnerabilities`, before a newcomer has read a line about trust.
+- The test first, red for the reason the task gives:
+  `@modelcontextprotocol/server 2.1.0 in package.json`.
+- 2.4.0 and not the plan's 2.5.0, which installs `@opentelemetry/api`: NOTES
+  has the decision, and the test holds it.
+- Nothing in `src/` changed. No existing test was changed.
+- A2, `npm audit --omit=dev` on 2026-12-22: `found 0 vulnerabilities`. With the
+  development packages it named `cross-spawn`, which only the tests' client
+  brings in; `npm audit fix` moved it in the lock, and it says the same.
+- Sabotage, four, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer, on Postgres 16: `npm run verify`
+  506 tests, 495 pass, 0 fail, 11 skipped (the two live, and those that need
+  Postgres 18). The first run of it failed 211 tests, every one of them a
+  database test: it was started with `DATABASE_URL` set and empty.
+- Commit: T9.7: The MCP SDK and zod at versions without known advisories (score 100)

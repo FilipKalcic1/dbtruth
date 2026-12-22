@@ -92,10 +92,10 @@ own, also calls GitHub's API to keep one comment on the pull request.
   trusted publishing, so no npm token exists to leak, and carry npm
   provenance tying the package to the commit and the workflow that built it.
   `npm audit signatures` in a project that installed it checks that.
-- `npm audit` reports advisories against `@modelcontextprotocol/server`
-  2.1.0. All of them are in its HTTP transport and its authentication;
-  dbtruth serves MCP on stdio only, so none is reachable as it runs.
-  Upgrading is T9.7 in `BUILD_PLAN.md`.
+- `npm audit` had nothing to report on them when 0.7.0 was prepared
+  (2026-12-22). Up to 0.6.0 it named three advisories in the HTTP transport
+  of `@modelcontextprotocol/server` and its authentication, which dbtruth
+  never used: it serves MCP on stdio only.
 
 ## Read-only, by construction
 
