@@ -3,6 +3,13 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- The README compares what you get without dbtruth and with it: three
+  questions about the test database, each asked by the names alone and then
+  with what `context/` says, and the two numbers. A test runs every query of
+  it, and holds dbtruth's side to the words a run writes.
+
 ## 0.7.0 (2026-12-22)
 
 **Upgrading.** Run `npx dbtruth` once more and commit `context/`. Until then

@@ -391,6 +391,7 @@ Overview:
 | T12.9 | The dead-table age is read from an index or a sample before every row | P1 |
 | T12.10 | The README: what it shows is real, what it promises can be checked | P0 |
 | T12.11 | Release 0.7.0 prepared | P0 |
+| T12.12 | The README: what you get without dbtruth, and with it | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3437,6 +3438,51 @@ what to do when upgrading at its head. The version check of 0.6.0 takes any
 **Acceptance.** A1 `npm run verify`, and the acceptance run no lower than it
 stands, with no task of this release below 100. A2 The workflow steps name
 0.7.0.
+
+#### T12.12 The README: what you get without dbtruth, and with it (P1)
+
+**Why.** The owner asked for a comparison of the two. The page shows a broken
+join and the file a run writes, and never says what follows from them: a query
+that runs without an error and answers with the wrong number.
+
+**Build.**
+- A section before the quick start, linked from the opening: three questions
+  about the test database, each asked twice. Without dbtruth the query goes by
+  the names of tables and columns; with it, the same query is changed by what a
+  file under `context/tables/` says, in that file's words, and by nothing else.
+  A last row says what happens when a join breaks later.
+- Under it, that a good agent with a few tables may need no tool at all. That
+  stood at the end of "How it compares" and moves here, where a reader who has
+  just seen the table needs it.
+- The page stays under 200 lines: the lines come from its layout, and no fact
+  it states goes.
+
+**Edge cases.**
+- A reader who takes the table for a promise that an agent answers better.
+  None was measured that would carry it, so the page does not say it.
+- The test database changes, or the wording of a file does: the test reads
+  both sides from the page and runs them.
+- A phone, where the table has three columns.
+
+**Tests.** `test/shown.test.ts`, on the fixture: each question's two queries,
+taken from the page, return the numbers beside them; what the page quotes from
+a file is in the file a run writes, and names the change between the two
+queries. Sabotage: a number changed on either side; a quote the file does not
+hold; the fix of the join in `src/` worded another way.
+
+**Acceptance.**
+- A1 Before the quick start, and linked from the opening, the page shows what
+  a question about the test database is answered without dbtruth and with it.
+- A2 Every number in it is what its query returns on the test database, and
+  every change between the two queries is one a file of `context/` names.
+- A3 Beside it the page says when no tool is needed, and nowhere that an agent
+  answers better with dbtruth.
+- A4 The page is still under 200 lines and has lost no fact (manual: what
+  moved, and where to).
+- A5 It reads well as GitHub shows it, light and dark, wide and on a phone
+  (manual: looked at, and by whom).
+
+**Docs.** `README.md`, `docs/README.md`, NOTES, CHANGELOG.
 
 ---
 

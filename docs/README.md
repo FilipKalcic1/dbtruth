@@ -1,8 +1,9 @@
 # dbtruth documentation
 
-[The README](../README.md) is the short version: a quick start, what you get,
-giving it to your agent and to CI, how to check what it promises, trying it on
-a test database, and how it compares. Everything else is here.
+[The README](../README.md) is the short version: what you get without dbtruth
+and with it, a quick start, giving it to your agent and to CI, how to check
+what it promises, trying it on a test database, and how it compares.
+Everything else is here.
 
 | Page | What is in it |
 |---|---|

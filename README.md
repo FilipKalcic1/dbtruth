@@ -1,16 +1,13 @@
 <h1 align="center">dbtruth</h1>
 
-<p align="center">
-  <strong>Your schema says how your tables should join. dbtruth measures whether they do.</strong><br>
-  It runs the joins of your Postgres database on your own rows and writes down which ones hold, so you and your coding agent write SQL on facts instead of names.
-</p>
+<p align="center"><strong>Your schema says how your tables should join. dbtruth measures whether they do.</strong><br>
+  It runs the joins of your Postgres database on your own rows and writes down which ones hold, so you and your coding agent write SQL on facts instead of names.</p>
 
 <div align="center">
 
-[![ci](https://github.com/FilipKalcic1/dbtruth/actions/workflows/ci.yml/badge.svg)](https://github.com/FilipKalcic1/dbtruth/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/dbtruth)](https://www.npmjs.com/package/dbtruth)
+[![ci](https://github.com/FilipKalcic1/dbtruth/actions/workflows/ci.yml/badge.svg)](https://github.com/FilipKalcic1/dbtruth/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dbtruth)](https://www.npmjs.com/package/dbtruth)
 
-[Quick start](#quick-start) · [What you get](#what-you-get) · [In your CI](#keep-it-true-on-every-pull-request) · [Check it yourself](#dont-trust-it-check-it) · [How it compares](#how-it-compares) · [Docs](https://github.com/FilipKalcic1/dbtruth/tree/main/docs)
+[Without and with it](#without-dbtruth-and-with-it) · [Quick start](#quick-start) · [What you get](#what-you-get) · [In your CI](#keep-it-true-on-every-pull-request) · [Check it yourself](#dont-trust-it-check-it) · [How it compares](#how-it-compares) · [Docs](https://github.com/FilipKalcic1/dbtruth/tree/main/docs)
 
 </div>
 
@@ -25,7 +22,18 @@
 
 **This page is the short version. Everything else is in [docs/](https://github.com/FilipKalcic1/dbtruth/tree/main/docs):** setup in detail, every command, and every error message with its fix.
 
-<a name="in-three-steps"></a>
+## Without dbtruth, and with it
+
+Three questions about [the test database](#try-it-without-your-own-database), asked in SQL ([the queries](https://github.com/FilipKalcic1/dbtruth/blob/main/test/shown.test.ts)): once as the names of tables and columns suggest it, and once after reading `context/`:
+
+| You ask | Without dbtruth | With dbtruth |
+|---|---|---|
+| How many orders came from each country? | The names match, so `JOIN customers`. The countries add up to **440**, and nothing says that 60 orders are missing. | `orders.md` says *An inner join drops the orphans: use LEFT JOIN*. They add up to all **500**, 60 of them without a customer. |
+| How many orders are pending? | `WHERE status = 'pending'` finds **100**. | `orders.md` says *Compare with lower(btrim(status))*. That finds **200**. |
+| How many cars are in the fleet? | `FROM cars` finds **0**. | `cars.md` says *The old vehicle table, replaced by vehicles*. That one holds **120**. |
+| What if a join breaks later? | You find out from a wrong number, or not at all. | [The next pull request's check fails](#keep-it-true-on-every-pull-request), and a comment names the join. |
+
+<a name="in-three-steps"></a>**The three wrong queries run without an error**, so nothing tells you that their numbers are wrong. If your agent can query the database freely and the tables are few, you may need no tool at all: a good one finds a broken join by itself when it looks. dbtruth is for when it cannot look, when many people and agents need the same answer, and for CI.
 
 ## Quick start
 
@@ -45,11 +53,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 For a server that is not on your machine, end the URL with
 `?sslmode=verify-full`, or the connection is not encrypted (dbtruth warns).
 
-```bash
-npx dbtruth doctor          # one line per check: ok, or what to fix; spends nothing
-```
-
-Then measure, in the way that fits you:
+`npx dbtruth doctor` then checks all of it, one line per check: ok, or what to fix. It spends nothing. Now measure, in the way that fits you:
 
 | You have | Do this | You get |
 |---|---|---|
@@ -88,13 +92,11 @@ This is `context/tables/orders.md`, as a run on [the test database](#try-it-with
 
 ## Give it to your agent
 
-The skill from `init --skill` tells Claude Code to read `context/` before it writes SQL. Add the MCP server, and it can also measure a join it is not sure of, while it writes, with no API key:
+The skill from `init --skill` tells Claude Code to read `context/` before it writes SQL. Add the MCP server, and it can also measure a join it is not sure of, while it writes, with no API key ([on native Windows, in Cursor, or with any other agent](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md)):
 
 ```bash
 claude mcp add --transport stdio dbtruth -- npx -y dbtruth mcp
 ```
-
-On native Windows, in Cursor, or with any other agent: [Giving it to your agent](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md).
 
 ## Keep it true on every pull request
 
@@ -179,7 +181,6 @@ That file is what Claude Code answered for this database, so it needs no key and
 | Databases | Postgres | Postgres, MySQL, SQLite, libSQL, Oracle | Snowflake, BigQuery, Postgres, DuckDB |
 
 - **Pick another tool** for a warehouse or a semantic layer (semlayer), or to gate the SQL an agent writes, or for MySQL, SQLite or Oracle (Schemap).
-- **You may need none** if your agent can query the database freely and the tables are few: a good one finds a broken join by itself when it looks. dbtruth is for when it cannot look, when many people and agents need the same answer, and for CI.
 
 ## Documentation
 
@@ -188,8 +189,7 @@ That file is what Claude Code answered for this database, so it needs no key and
 | [Setup, commands and troubleshooting](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md) | poolers, row level security, the model, monorepos; every command; every message with its cause and fix |
 | [Giving it to your agent](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md) | Claude Code, Cursor and other agents; the skill; the MCP server and its four tools |
 | [Keeping context true: check and CI](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/check-and-ci.md) | `dbtruth check`, the GitHub Action and its workflow, the Team tier |
-| [Security](https://github.com/FilipKalcic1/dbtruth/blob/main/SECURITY.md) | what is sent and what never is, the read-only guarantees, reporting a vulnerability |
-| [What it sends, and what it never does](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/privacy.md) | the same at more length: which values a model may see, and when |
+| [Security](https://github.com/FilipKalcic1/dbtruth/blob/main/SECURITY.md), and [what it sends, at more length](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/privacy.md) | what is sent and what never is, which values a model may see and when, the read-only guarantees, reporting a vulnerability |
 | [How it works](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/how-it-works.md) | how a join and a suspicion are measured, a real run's output, tuning, what it does not do |
 | [Contributing](https://github.com/FilipKalcic1/dbtruth/blob/main/CONTRIBUTING.md) | the test databases, the tests and gates, how accuracy is scored |
 

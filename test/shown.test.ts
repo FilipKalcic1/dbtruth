@@ -56,3 +56,58 @@ test("the query the README tells the reader to run by hand is in the snapshot, a
     await client.end();
   }
 });
+
+// ---------- without dbtruth, and with it (T12.12) ----------
+
+/**
+ * The questions of the comparison: the query each side of the table gives in short, whole, and the one change that a file
+ * of the run makes in it. Neither the numbers nor the file's words are here: the page has them, and is compared with a run.
+ */
+const ASKED: Record<string, { sql: (words: string) => string; file: string; change: [from: string, to: string] }> = {
+  "How many orders came from each country?": {
+    sql: (join) => `SELECT sum(orders) FROM (SELECT c.country, count(*) AS orders FROM orders o ${join} c ON c.id = o.customer_id GROUP BY c.country) per_country`,
+    file: "orders.md",
+    change: ["JOIN", "LEFT JOIN"],
+  },
+  "How many orders are pending?": { sql: (where) => `SELECT count(*) FROM orders ${where}`, file: "orders.md", change: ["status", "lower(btrim(status))"] },
+  "How many cars are in the fleet?": { sql: (from) => `SELECT count(*) ${from}`, file: "cars.md", change: ["cars", "vehicles"] },
+};
+
+test("each side of the README's comparison is what its query returns, and the two differ only by what a file of the run says", { timeout: 60_000 }, async () => {
+  const table = /^## Without dbtruth, and with it$[\s\S]*?\n\n((?:\|.*\n)+)/m.exec(README)?.[1];
+  assert.ok(table, "the README has no comparison");
+  const rows = table.trimEnd().split("\n").slice(2).map((row) => {
+    const [question = "", without = "", withIt = ""] = row.slice(2, -2).split(" | ");
+    return { question, without, withIt };
+  });
+  const asked = rows.filter(({ question }) => question in ASKED);
+  assert.deepEqual(asked.map(({ question }) => question), Object.keys(ASKED), "the page asks each question once");
+  const { cwd } = await shownRun();
+  const client = new pg.Client({ connectionString: FIXTURE_URL });
+  await client.connect();
+  try {
+    const answer = async (query: string) => Number(Object.values((await client.query<Record<string, string>>(query)).rows[0]!)[0]);
+    for (const { question, without, withIt } of asked) {
+      const { sql, file, change: [from, to] } = ASKED[question]!;
+      // The words of the query in a code span, and the number it answers with in bold.
+      const [, words = ""] = /`([^`]+)`/.exec(without) ?? [];
+      assert.ok(words.includes(from), `${question}: no query without dbtruth in "${without}"`);
+      const [wrong, right] = [await answer(sql(words)), await answer(sql(words.replace(from, to)))];
+      const shown = [without, withIt].map((cell) => Number(/\*\*(\d+)\*\*/.exec(cell)?.[1]));
+      assert.deepEqual(shown, [wrong, right], question);
+      assert.notEqual(wrong, right, `${question}: the two sides are the same`);
+      // The file by its name in a code span, and what it says in italics: words the run wrote, which name the change.
+      const [, named, quote = ""] = /^`([^`]+)` says \*([^*]+)\*/.exec(withIt) ?? [];
+      assert.equal(named, file, question);
+      assert.ok(quote.includes(to), `${question}: "${quote}" does not name ${to}`);
+      assert.ok(readFileSync(join(cwd, "context", "tables", file), "utf8").includes(quote), `${file} does not say "${quote}"`);
+      // Any other number in a cell is how many rows the two sides differ by.
+      for (const cell of [without, withIt]) {
+        const others = [...cell.replace(/`[^`]*`/g, "").matchAll(/(?<!\*)\b(\d+)\b(?!\*)/g)].map((m) => Number(m[1]));
+        assert.deepEqual(others, others.map(() => right - wrong), `${question}: ${cell}`);
+      }
+    }
+  } finally {
+    await client.end();
+  }
+});
