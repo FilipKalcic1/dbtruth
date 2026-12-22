@@ -4905,6 +4905,16 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     Between the merge and that run the workflow step above names a version npm
     does not have yet, so the two belong close together.
 
+## Unreleased
+
+- **T14.1: the README links the Action.** The section on pull requests named it
+  and showed its step, and neither can be clicked.
+  - **Why.** The Action's README links dbtruth at its head, but the way back went
+    through `docs/check-and-ci.md`. npm shows the README alone, so a reader there
+    had no link to the Action at all.
+  - **Deliberately not done.** No release for it: GitHub shows the link once this
+    is merged, npm with the next version.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print
