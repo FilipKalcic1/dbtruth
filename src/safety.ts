@@ -515,12 +515,23 @@ const PRINT_NO_TEXT: readonly string[] = [
  */
 export const HOLDS_NO_TEXT = `t.typoutput = ANY ('{${PRINT_NO_TEXT.map((f) => `pg_catalog.${f}`).join(", ")}}'::regproc[])`;
 
-/** A date or a timestamp, as the catalog writes a column's type; an array of them is not, its values being no single date. */
+/**
+ * Whether a type is a domain over a date or a timestamp, as a condition on pg_type t: asked, as above, of the function
+ * that prints its values, since a domain is printed by a name of its own, which can say anything.
+ */
+export const DOMAIN_OVER_TIME = "(t.typtype = 'd' AND t.typoutput = ANY ('{pg_catalog.date_out, pg_catalog.timestamp_out, pg_catalog.timestamptz_out}'::regproc[]))";
+
+/**
+ * A date or a timestamp, as the catalog writes the type of a column that is one: the whole of what it writes, since a
+ * domain's name can begin the same way. An array of them is not, its values being no single date.
+ */
 export function isTimeType(type: string): boolean {
-  const trimmed = type.trim().toLowerCase();
-  if (trimmed.endsWith("[]")) return false;
-  const base = trimmed.replace(/\(.*\)/, "").trim();
-  return base.startsWith("timestamp") || base === "date";
+  return /^(date|timestamp(\(\d+\))? with(out)? time zone)$/.test(type);
+}
+
+/** A column that holds dates or timestamps: typed as one, or as a domain over one, which extract marks. */
+export function isTimeColumn(c: { type: string; dated?: true }): boolean {
+  return c.dated === true || isTimeType(c.type);
 }
 
 /** smallint, integer or bigint, as the catalog writes a column's type; an array of them, or a domain over one, is not. */

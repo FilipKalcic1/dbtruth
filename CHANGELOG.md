@@ -50,6 +50,14 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   now says to join on the ranges overlapping, and how far that fans out. The
   first `check` after the upgrade lists such a key as changed, which fails no
   build.
+- A column typed as a domain is taken for a date or a timestamp by the type
+  under the domain, not by the domain's name. Up to 0.6.0 one named like
+  `timestamp_ms` over a `bigint` was taken for a timestamp, which failed its
+  table's statistics, so the whole table was reported as not measured. And a
+  domain over a date or a timestamp with any other name was not taken for one:
+  its column now ages a table suspected dead, and the years of its oldest and
+  newest value are sent, as a date column's are. `--hide table.column` keeps
+  them back.
 
 ## 0.6.0 (2026-12-21)
 

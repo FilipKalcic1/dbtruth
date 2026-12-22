@@ -44,7 +44,8 @@ range or a composite type; a type an extension adds. What is not shown is sent
 as `"[hidden]"`, and the hidden values are never even read out of the
 database: the sample rows shown to the model select only the visible columns.
 The model keeps the column's name, type, null rate, distinct count, longest
-value, and for dates the years of its oldest and newest value. Names, emails,
+value, and for dates, a domain over a date or a timestamp among them, the years
+of its oldest and newest value. Names, emails,
 addresses, tokens, free text, and also national ids stored as numbers, phone
 numbers, birth dates and salaries, fall out of the gate when every value is
 different, on a 40-row table as much as on a 40-million-row one, because a

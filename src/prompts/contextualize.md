@@ -13,12 +13,13 @@ long ones, of any type, or no values were sent, and its values were
 withheld from you only; the database still holds them, and the
 measurements read them. You still know its name, type, null rate, distinct
 count and longest value, and for a hidden date or timestamp column
-"years": the years of its oldest and newest value. Never call a column or
-its values hidden, and never write that a column cannot be inspected,
-tested or verified. When values are sent, a declared primary or foreign key
-column is shown too, unless its type can hold text. A "rowEstimate" of -1
-means the size is unknown but at least the sample size; it is not an empty
-relation. A relation with "unmeasured" could not be sampled, for the reason
+"years": the years of its oldest and newest value. A column with "dated":
+true is one too: its type is a domain over a date or a timestamp. Never
+call a column or its values hidden, and never write that a column cannot be
+inspected, tested or verified. When values are sent, a declared primary or
+foreign key column is shown too, unless its type can hold text. A "rowEstimate"
+of -1 means the size is unknown but at least the sample size; it is not an
+empty relation. A relation with "unmeasured" could not be sampled, for the reason
 it gives, such as a role that may not read it: its null rates and distinct
 counts are 0 because nothing was measured.
 

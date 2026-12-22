@@ -8127,3 +8127,35 @@ of each lost point, in the format of section 4.7 of the plan.
   unused piece of a sentence on 16. `npm run acceptance -- --task T12.6` on 18,
   on the code as committed: 100/100 over 12 checks and the sabotage item.
 - Commit: T12.6: A foreign key with a PERIOD is measured as the server holds it (score 100)
+
+## T12.7 A domain is a date by its type, not by its name
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, again before this task; NOTES on
+  T12.5, which saw the bug and left it; the two readers of `isTimeType`, the
+  year range in `extract` and the dead-table age in `verify`.
+- Why: a column typed `timestamp_ms`, a domain over `bigint`, failed the one
+  statement that measures its table, with `function date_part(unknown, bigint)
+  does not exist`.
+- The decision that mattered: comparing the whole printed name fixes that bug
+  alone, and would have taken the date from a domain such as `timestamp_utc`,
+  which was dated rightly by luck of its name. So the catalog is asked about
+  domains, and one over a date or a timestamp is dated whatever its name.
+  That sends two years for a column where none were sent before; `SECURITY.md`,
+  `docs/privacy.md` and the changelog say so.
+- Tests first: A1 and A2 red for the reason the task gives. The `--hide` test
+  passed before the fix, by design: it pins what the wider rule must not reach.
+- Sabotage, six red and a seventh that is not, each in a copy of the tree: see
+  `acceptance/manual.json`. The seventh reads a hidden column's years in
+  `extract`'s statement; a guard older than this task drops them there, so
+  nothing that is written or sent differs, and no test of this task sees it.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on 16, 487 tests,
+  479 pass, 0 fail, 8 skipped (6 need Postgres 18, 2 are live). The 239 tests
+  that need a database pass on 12 and 14, the same 8 skipped. `npm run
+  acceptance` on 18, every task in one run: T12.6 and T12.7 100/100, and 94/100
+  over 57 tasks, as before, with no FAIL line; T6.2, T9.7 and T9.8 have no
+  checks. After those runs one paragraph of prompt A was rewrapped and this
+  file written; `npm run verify` ran again on 16, with the same counts, and on
+  18, 487 tests, 485 pass, 0 fail, 2 skipped (live). Then T12.6 and T12.7 were
+  rebased onto the scale test's fix above, which changes that test and two
+  documents; the scale test and the tests without a database ran again.
+- Commit: T12.7: A domain is a date by its type, not by its name (score 100)

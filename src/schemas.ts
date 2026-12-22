@@ -10,6 +10,7 @@ import { z } from "zod";
 export type Column = {
   name: string;
   type: string;
+  dated?: true; // typed as a domain over a date or a timestamp, which the type's name does not say
   nullable: boolean;
   comment?: string;
   nullRate: number; // on sample, 0..1
@@ -68,7 +69,7 @@ export type IntegerKey = { schema: string; name: string; column: string; rowEsti
 
 /** A relation as the catalog alone describes it, before it is sized or sampled. */
 export type CatalogRelation = Omit<Table, "rowEstimate" | "estimateSource" | "unmeasured" | "columns" | "samples"> & {
-  columns: Pick<Column, "name" | "type" | "nullable" | "comment">[];
+  columns: Pick<Column, "name" | "type" | "dated" | "nullable" | "comment">[];
 };
 
 /** The schema-only view: what sizes the schema against an agent's context, and what the snapshot's fingerprint is taken over. */

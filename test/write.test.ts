@@ -126,6 +126,10 @@ test("prompt A does not propose a reference table as dead for its age, and promp
   );
 });
 
+test("prompt A says that a dated column is a date or a timestamp", () => {
+  assert.ok(prompt("contextualize").includes('A column with "dated": true is one too: its type is a domain over a date or a timestamp.'));
+});
+
 test("prompt A proposes a key with a PERIOD whole, and prompt B joins it on the overlap", () => {
   assert.ok(prompt("contextualize").includes('A foreign key with "period": true ends in a range, and is measured by whether rows of the target cover that range together: propose it whole, like any other.'));
   assert.ok(prompt("write").includes("Join it on those columns and on the ranges overlapping (&&), never on the ranges being equal, and say so where you name it."));

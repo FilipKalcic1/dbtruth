@@ -875,5 +875,15 @@
   { "task": "T12.6", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T12\\.6: a foreign key with a PERIOD is measured as the server holds it\\.\\*\\*[\\s\\S]*^  - \\*\\*Why\\.\\*\\*[\\s\\S]*^  - \\*\\*Deliberately not done\\.\\*\\*" },
   { "task": "T12.6", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^## Unreleased$[\\s\\S]*^- A foreign key with a `PERIOD` \\(Postgres 18\\) is measured as the server holds\\n  it[\\s\\S]*^## 0\\.6\\.0 " },
   { "task": "T12.6", "id": "how-it-works", "part": "docs", "file": "docs/how-it-works.md", "expectFile": "^A declared foreign key with a `PERIOD` \\(Postgres 18\\) ends in a range" },
-  { "task": "T12.6", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "timeoutSeconds": 300 }
+  { "task": "T12.6", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "timeoutSeconds": 300 },
+  { "task": "T12.7", "id": "A1", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/times.test.ts", "expectStdout": "^ok \\d+ - A1 a domain named like a timestamp over another type is measured as that type, and its table with it$", "timeoutSeconds": 300 },
+  { "task": "T12.7", "id": "A2", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/times.test.ts", "expectStdout": "^ok \\d+ - A2 a domain over a date or a timestamp is one, whatever it is called: it has a year range and ages its table$", "timeoutSeconds": 300 },
+  { "task": "T12.7", "id": "hide", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/times.test.ts", "expectStdout": "^ok \\d+ - a column --hide names has no year range and dates no table, though its type is a domain over a timestamp$", "timeoutSeconds": 300 },
+  { "task": "T12.7", "id": "prompt-a", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/write.test.ts", "expectStdout": "^ok \\d+ - prompt A says that a dated column is a date or a timestamp$", "timeoutSeconds": 300 },
+  { "task": "T12.7", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 900 },
+  { "task": "T12.7", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T12\\.7: a domain is a date by its type, not by its name\\.\\*\\*[\\s\\S]*^  - \\*\\*Why\\.\\*\\*[\\s\\S]*^  - \\*\\*What it sends\\.\\*\\*[\\s\\S]*^  - \\*\\*Deliberately not done\\.\\*\\*[\\s\\S]*^  `DOMAIN_OVER_TIME` beside it" },
+  { "task": "T12.7", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^## Unreleased$[\\s\\S]*^- A column typed as a domain is taken for a date or a timestamp by the type\\n  under the domain[\\s\\S]*^## 0\\.6\\.0 " },
+  { "task": "T12.7", "id": "privacy", "part": "docs", "file": "docs/privacy.md", "expectFile": "for dates, a domain over a date or a timestamp among them, the years" },
+  { "task": "T12.7", "id": "security", "part": "docs", "file": "SECURITY.md", "expectFile": "one typed as a domain\\n  over either among them, the years" },
+  { "task": "T12.7", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "timeoutSeconds": 300 }
 ]

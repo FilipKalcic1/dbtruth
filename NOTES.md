@@ -4474,6 +4474,31 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     snapshot: `check` then reads it as a regression to rejected. Asking for
     coverage there needs a claim that says it means one, which neither the
     prompt nor `measure_join` has.
+- **T12.7: a domain is a date by its type, not by its name.** Which columns are
+  dates and timestamps was read from the printed type, whose start alone was
+  compared, and a domain prints its own name.
+  - **Why.** `CREATE DOMAIN timestamp_ms AS bigint` was taken for a timestamp:
+    `date_part` failed, and with it the one statement that measures the table,
+    so no column of it had statistics. Its dead-table measurement failed too.
+    T12.5's notes saw it and left it.
+  - **Two rules, one for each side of a domain.** A type that is a date or a
+    timestamp is told by the whole of what the catalog prints, which no domain
+    can print: one of the same name is printed with its schema or in quotes. A
+    domain is told by `typoutput`, as T12.5 tells text, which it takes from the
+    type under it, however deep.
+  - **The exact name alone would have lost something.** A domain such as
+    `timestamp_utc` over a `timestamptz` was dated rightly, by luck of its
+    name. With the catalog asked, every domain over a date or a timestamp is.
+  - **What it sends.** So a column typed `birthday`, a domain over `date`, has
+    its year range sent, as one typed `date` always had. `--hide` keeps it back.
+  - **The mark travels.** `verify` dates a table from the columns the extract
+    gives it, so the mark is on the column, `dated`, only where the type does not
+    say it: a schema without such a domain sends what it sent. Prompt A says what
+    it means. It is not in the schema's fingerprint.
+  - **Deliberately not done.** An integer that holds a time, as `timestamp_ms`
+    does, dates nothing: only its name says so, and names are not read (R4).
+    `isIntegerType` still takes no domain over an integer for one, which costs a
+    join over it where its orphans fall and never a measurement.
 
 - **The scale test's budget is 0.03 s, not 0.3.** "300 tables: the budget is
   respected and output still renders" needs a budget too small for 300 tables.
@@ -4496,7 +4521,9 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
 - `safety.ts` checks that a statement begins with SELECT or WITH, quotes
   identifiers, and parses one line of `.env`.
 - `isTimeType` in `safety.ts` recognises dates and timestamps, by declared
-  type, for a hidden column's year range and the dead-table measurement, and
+  type, for a hidden column's year range and the dead-table measurement;
+  `DOMAIN_OVER_TIME` beside it the domains over one, by the server's function
+  that prints them, never by the domain's name; and
   `isIntegerType` in `safety.ts` the integer types, by declared type, for
   where a join's orphans fall. It also picks the joins that are weighed
   against other keys, and those keys.

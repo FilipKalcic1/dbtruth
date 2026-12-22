@@ -386,6 +386,7 @@ Overview:
 | T12.4 | A server's message that can quote a value is not passed on | P0 |
 | T12.5 | A declared key whose type can hold text is not shown | P0 |
 | T12.6 | A foreign key with a PERIOD is measured as the server holds it | P0 |
+| T12.7 | A domain is a date by its type, not by its name | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3154,6 +3155,47 @@ where their tests are skipped.
 
 **Docs.** `docs/how-it-works.md`, beside the key over more than one column;
 both prompts. NOTES entry; CHANGELOG, under Unreleased.
+
+#### T12.7 A domain is a date by its type, not by its name (P1)
+
+**Why.** `isTimeType` takes a column for a date or a timestamp when its printed
+type starts with `timestamp`. A domain prints its own name, so one called
+`timestamp_ms` over a `bigint` is taken for a timestamp:
+`date_part(unknown, bigint)` does not exist, the statement that measures the
+table fails, and the whole table is reported as not measured. The other way
+round, a domain over a date with any other name is not taken for one: it has no
+year range and ages no table. Found during T12.5.
+
+**Build.**
+- `isTimeType` compares the whole printed type, not its start.
+- `extract` asks the catalog whether a domain is over a date or a timestamp, by
+  the function that prints its values, as T12.5 asks about text, and marks the
+  column `dated`. The mark is only on such a domain's column, and not in the
+  schema's fingerprint.
+- The year range and the dead-table age read both.
+
+**Edge cases.**
+- A domain over a domain; a domain over an array of dates; an array of a domain
+  over a timestamp; a domain over text or a number in a schema whose name
+  starts with `timestamp`; `timestamp(3)`.
+- A domain over a timestamp whose name starts with `timestamp`: dated before,
+  and still.
+- `--hide` on a column so typed: no year range, and it ages no table.
+
+**Tests.** `test/times.test.ts`, on a copy of the fixture, through the command
+line; `test/write.test.ts`, prompt A. Sabotage: the start of the name again; the
+whole name alone, no catalog; a domain over anything marked; the mark not read
+by `extract`, or by `verify`; `--hide` passed over.
+
+**Acceptance.**
+- A1 A table with a domain named like a timestamp over another type is measured,
+  that column as its own type, and so is a suspicion that the table is dead.
+- A2 A column typed as a domain over a date or a timestamp, whatever its name,
+  has a year range when hidden and ages its table.
+
+**Docs.** `SECURITY.md`, `docs/privacy.md` and `docs/how-it-works.md`, where
+they name dates; prompt A. NOTES entry, and the part on string matching;
+CHANGELOG, under Unreleased.
 
 ---
 
