@@ -34,20 +34,25 @@ lists.** A column's values are shown to the model only if it is categorical, wha
 50 distinct values, none longer than 30 characters, and values that repeat in
 earnest, at least one of them more than once and at least two non-null rows
 per distinct value on average (`--categorical-min-rows-per-value`), all
-measured on a sample. The one exception is a declared
-non-text key, a primary key or foreign key column, which is an identifier by
-declaration. Everything else is sent as `"[hidden]"`, and the hidden values
-are never even read out of the database: the sample rows shown to the model
-select only the visible columns. The model keeps the column's name, type,
-null rate, distinct count, longest value, and for dates the years of its
-oldest and newest value. Names, emails, addresses, tokens, free text, and
-also national ids stored as numbers, phone numbers, birth dates and salaries,
-fall out of the gate when every value is different, on a 40-row table as much
-as on a 40-million-row one, because a column where every row is different is
-an identifier whatever its count; a constant secret such as a shared password
-hash is low-cardinality but long, and stays hidden too. There is no
-column-name matching anywhere in the code, so it does not depend on anyone
-having guessed your naming convention.
+measured on a sample. The one exception is a declared key, a primary key or
+foreign key column, which is an identifier by declaration, and only where its
+type can hold no text: a number, a uuid, a date or time, a boolean, an enum, a
+network address or a bit string, or a domain over one of these. A key of any
+other type is judged by its values, as any column is: text under any name,
+`citext` and a domain over text among them; `jsonb` and `bytea`; an array, a
+range or a composite type; a type an extension adds. What is not shown is sent
+as `"[hidden]"`, and the hidden values are never even read out of the
+database: the sample rows shown to the model select only the visible columns.
+The model keeps the column's name, type, null rate, distinct count, longest
+value, and for dates, a domain over a date or a timestamp among them, the years
+of its oldest and newest value. Names, emails,
+addresses, tokens, free text, and also national ids stored as numbers, phone
+numbers, birth dates and salaries, fall out of the gate when every value is
+different, on a 40-row table as much as on a 40-million-row one, because a
+column where every row is different is an identifier whatever its count; a
+constant secret such as a shared password hash is low-cardinality but long,
+and stays hidden too. There is no column-name matching anywhere in the code,
+so it does not depend on anyone having guessed your naming convention.
 
 **Small tables.** Repeating in earnest is what keeps a small table's per-row
 values out. Until 0.4.3 one repeat was enough: in a table of 25 employees

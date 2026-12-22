@@ -31,7 +31,7 @@ function scansOf(node: Node): string[] {
  * The suspicion that each table is dead, measured and decided as a run does; what the plan of the kept query reads whole;
  * and the row the statement gives that knows of no index, which reads every row.
  */
-async function suspect(url: string, names: string[], cfg = config): Promise<Record<string, Dead>> {
+async function suspect(url: string, names: string[], cfg = config, earlier: Record<string, Verdict> = {}): Promise<Record<string, Dead>> {
   const db = await connect(url, cfg);
   const admin = new pg.Client({ connectionString: url });
   await admin.connect();
@@ -39,7 +39,7 @@ async function suspect(url: string, names: string[], cfg = config): Promise<Reco
     const catalog = await readCatalog(db);
     const e = await extract(db, cfg, catalog.filter((r) => names.includes(r.name)), { samples: false, reveal: new Set() });
     const suspicions = names.map((name) => ({ kind: "dead_table" as const, tables: [name], detail: "old" }));
-    const measured = await verify(db, cfg, e, { entities: [], tables: [], questions: [], relationships: [], suspicions }, async () => [], leafIndex(catalog));
+    const measured = await verify(db, cfg, e, { entities: [], tables: [], questions: [], relationships: [], suspicions }, async () => [], leafIndex(catalog), earlier);
     const out: Record<string, Dead> = {};
     for (const [i, name] of names.entries()) {
       const table = e.tables.find((t) => t.name === name)!;
@@ -167,4 +167,26 @@ test("A4 a recent value in a sample keeps a large table alive without a scan of 
   assert.equal(once.verdict.status, "rejected", "alive by one row");
   assert.equal(once.verdict.measurement.numbers.ageDays, 4);
   assert.deepEqual(once.scans, ["once"], once.verdict.measurement.query);
+});
+
+test("a large table is dated by an indexed column typed as a domain, and check dates it so again where its snapshot kept the age as a bound", LIMIT, async (t) => {
+  const url = await database(
+    t,
+    "CREATE DOMAIN moment AS timestamptz",
+    `CREATE TABLE visits AS SELECT i AS id, (${daysAgo(0)} - i * interval '1 minute')::moment AS seen_at, ${daysAgo(200)} AS made_at FROM generate_series(0, ${ROWS}) i`,
+    "CREATE INDEX ON visits (seen_at)",
+    "CREATE INDEX ON visits (made_at)",
+    "ANALYZE",
+  );
+  const { visits } = await suspect(url, ["visits"]);
+  assert.deepEqual(visits!.scans, [], visits!.verdict.measurement.query);
+  assert.deepEqual([visits!.verdict.status, visits!.verdict.measurement.numbers.ageDays], ["rejected", 1]);
+
+  const again = async (numbers: Record<string, number>) => {
+    const earlier = { "suspicion:dead_table:visits": { status: "rejected" as const, measurement: { query: "", numbers: { exact: 0, count: ROWS, ...numbers } } } };
+    return (await suspect(url, ["visits"], config, earlier)).visits!.verdict;
+  };
+  assert.equal((await again({ ageDaysAtMost: 2 })).status, "rejected", "the snapshot dated it, so its domain still does");
+  assert.equal((await again({ ageDays: 2 })).status, "rejected");
+  assert.equal((await again({})).measurement.numbers.ageDays, 201, "a snapshot that could not date it is measured again without the domain");
 });

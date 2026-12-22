@@ -25,8 +25,8 @@ statistics, with no sample rows and no lists of values:
 - for each column: its name, type, whether it may be null, its comment, and
   statistics measured on a sample: the share of nulls, the number of
   distinct values, the length of the longest value, and, for a date or
-  timestamp column too varied to count as categorical, the years of its
-  oldest and newest value;
+  timestamp column too varied to count as categorical, one typed as a domain
+  over either among them, the years of its oldest and newest value;
 - the names of relations left out, over the time budget or the model's
   input limit.
 
@@ -36,8 +36,9 @@ Comments and view definitions are sent as the database holds them, whole.
 (by default at most 50 distinct values, none longer than 30 characters, and
 at least two rows per value on average: the rule in docs/privacy.md), and 15
 sample rows per relation that show only those columns, declared key columns
-that are not text, and a column named by `--reveal table.column`; every other
-cell is `"[hidden]"`. A hidden value is never read out of the database.
+whose type can hold no text, and a column named by `--reveal table.column`;
+every other cell is `"[hidden]"`. A hidden value is never read out of the
+database.
 
 **With `--hide table.column`** a column's values stay in the database whatever
 else would show them: no value list, no sample cell, no year range, no

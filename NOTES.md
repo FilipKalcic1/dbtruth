@@ -4396,7 +4396,155 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     schema; the name is one the catalog holds. Nothing is read from the
     severity, which the driver gives only in the server's language.
 
-- **T12.6: the dead-table age is read from an index or a sample before every
+- **T12.5: a declared key whose type can hold text is not shown.** A declared
+  key is an identifier by declaration and is shown whatever its values, but
+  for text, which 0.1.6 hid. What counts as text is now asked of the catalog,
+  not read from the type's name.
+  - **Why.** `typeFamily` compared the printed name with a list of eleven. A
+    domain over text prints its own name, and `citext` outside the search path
+    prints as `extensions.citext`: T3.1 saw the second and left it. Neither was
+    on the list, so a key typed `email_address` was in the sample rows of
+    `--with-samples`, fifteen addresses a table. Found by an analysis of
+    0.6.0, which named the domain and `citext`; a test over every kind of type
+    a key can have found thirteen more that gave the value up, `hstore`,
+    `ltree`, arrays and composite types among them.
+  - **The default mode had a way too,** which the analysis missed: `verify`
+    measures a condition on a column that is shown and has few, short values.
+    Over such a key, `measure_join` or a run with `--claims` counted 1 row for
+    an address a member has and 0 for one nobody has. T5.1 refuses both on a
+    text key, in the same words, and now does on these.
+  - **The function that prints a type's values says what they can hold.** A
+    domain takes `typoutput` from the type under it, however deep, and no name
+    or schema moves it. `HOLDS_NO_TEXT` in `safety.ts` lists the functions of
+    numbers, uuids, dates and times, booleans, enums, network addresses and
+    bit strings, 23 of them; whatever is off the list counts as text. The
+    category Postgres gives a type (`typcategory`), which the analysis
+    suggested, is inherited too, but `S` is only the string types: `jsonb`,
+    `hstore`, an array and a composite type are other letters, and `N`, the
+    numbers, has `regrole` and `regclass`, which print names.
+  - **Checked beyond the tests.** With every contrib extension installed, the
+    list picks the same 25 types on Postgres 12, 14, 16 and 18, each a number,
+    a date or the like. A function that did not exist would fail the column
+    listing, and the run with it: all 23 are in Postgres's source, once each,
+    from 12 to 19. The new join in that listing adds 0.3 ms over 300 relations
+    and about 10 ms over 1,500 of twelve columns each.
+  - **What it costs.** A key that holds no text but whose type is off the list
+    is hidden as well: an array of numbers, a range of dates, such as the
+    period in a key `WITHOUT OVERLAPS` of Postgres 18, `isbn13`, `xid8`,
+    `pg_lsn`. Its type, null rate and counts are still sent, and `--reveal`
+    shows it. A `check` whose snapshot holds a condition on a key now hidden
+    lists that claim as not measured, which fails no build.
+  - **Prompt A said that declared keys are always shown,** which has not been
+    so for a text key since 0.1.6. It now says which are.
+  - `typeFamily` had one question left, whether a type is a date, and is now
+    `isTimeType`, with the same answers. One fake catalog reply in
+    `test/extract.test.ts` gained the new field.
+  - **Deliberately not done.** `isTimeType` still reads the printed name. A
+    domain over `date` has no year range and ages no table, and one over a
+    number whose name starts with `timestamp` is taken for a time, which fails
+    its table's statistics (`date_part(unknown, bigint)`): the table is then
+    reported as not measured. Two `citext` columns are still compared by text
+    equality where `citext` is outside the search path (T3.1's notes).
+- **T12.6: a foreign key with a PERIOD is measured as the server holds it.**
+  Postgres 18 lets a key end in a range, and holds a row when the target's rows
+  with the same other columns cover that range together.
+  - **Why.** The ranges were compared for equality, so a key the server
+    enforces read rejected, 0 of 100 rows, and a rejected claim is left out of
+    `context/`. Found while checking T12.5 on Postgres 18.
+  - **The server's own rule.** `ri_triggers.c` asks whether the range is
+    contained in `range_agg` of the target's rows that overlap it, and so does
+    the statement kept with the verdict. Overlap alone would pass a row covered
+    in part, which the server refuses; containment in one row would fail a row
+    that runs across two. An empty range is covered by nothing, there and here.
+  - **What it costs.** The aggregate runs once per sampled row, where the plain
+    form is one anti join. The target always has the GiST index of its `WITHOUT
+    OVERLAPS` key, which answers it.
+  - **The target's types.** GiST compares a column with its own type only, where
+    a b-tree also knows an `integer` beside a `bigint`. Such a key was looked up
+    by its range alone: 50,000 rows against 20,000 ran into the time limit, and
+    the key read as not measured. The sampled keys now come out of a union whose
+    first arm is the target's own columns and holds no row, so they have the
+    target's types, as the server casts them. Not a cast: that has to name the
+    type, and one to `numeric(6,2)` rounds the value.
+  - **Reading the mark.** `pg_constraint.conperiod` is new in 18, and naming it
+    fails before. It is read from the row as JSON, which answers null there, so
+    one statement serves every version and needs no version check.
+  - **The join is an overlap,** so its line says `&&` and not `=`, and its
+    fan-out is measured although the target's key is unique: one row can overlap
+    several. `period` in the numbers says which column is the range. A table
+    joined to itself is given two names, `referencing` and `referenced`: with
+    its own on both sides, the condition asked whether a row overlaps itself.
+  - **Not in the fingerprint.** The mark would have moved it for a schema that
+    did not change. So a plain key replaced by one with a `PERIOD` on the same
+    columns, which a target with a key of either kind allows, moves nothing
+    either.
+  - **`check` measures by the snapshot's rule.** That replaced key was then
+    measured by coverage and read unchanged, while the `=` that `context/` joins
+    it on found 100 of 1,000 rows. A join whose numbers in the snapshot have a
+    hit rate and no `period` was compared for equality, and now is again: the
+    replaced key is a regression once its ranges differ, as in 0.6.0. By the
+    same rule a key 0.6.0 rejected stays rejected, and unchanged, until the next
+    run: neither a default nor a rule changed since may pass for a change in the
+    data. A key that loses its `PERIOD` is compared for equality too, and loses
+    nothing by it: a range that equals its target's is covered by it. The test
+    that expected `changed` for a key 0.6.0 rejected had `period` in its
+    snapshot, which 0.6.0 never wrote; it has 0.6.0's numbers now, and expects
+    `unchanged`.
+  - **Deliberately not done.** Only a declared key is measured so. A join of
+    ranges nobody declared, as every one is before Postgres 18, is still
+    compared for equality, and so is a claim whose key was dropped after the
+    snapshot: `check` then reads it as a regression to rejected. Asking for
+    coverage there needs a claim that says it means one, which neither the
+    prompt nor `measure_join` has. And an index has one collation: a `name`, or
+    a text column of collation `C`, that points at a text column of the default
+    one is still looked up by its range alone. The numbers are right, and a
+    large table meets the time limit. The server names the collation, which the
+    extract does not read.
+- **T12.7: a domain is a date by its type, not by its name.** Which columns are
+  dates and timestamps was read from the printed type, whose start alone was
+  compared, and a domain prints its own name.
+  - **Why.** `CREATE DOMAIN timestamp_ms AS bigint` was taken for a timestamp:
+    `date_part` failed, and with it the one statement that measures the table,
+    so no column of it had statistics. Its dead-table measurement failed too.
+    T12.5's notes saw it and left it.
+  - **Two rules, one for each side of a domain.** A type that is a date or a
+    timestamp is told by the whole of what the catalog prints, which no domain
+    can print: one of the same name is printed with its schema or in quotes. A
+    domain is told by `typoutput`, as T12.5 tells text, which it takes from the
+    type under it, however deep.
+  - **The exact name alone would have lost something.** A domain such as
+    `timestamp_utc` over a `timestamptz` was dated rightly, by luck of its
+    name. With the catalog asked, every domain over a date or a timestamp is.
+  - **What it sends.** So a column typed `birthday`, a domain over `date`, has
+    its year range sent, as one typed `date` always had. `--hide` keeps it back.
+  - **The mark travels.** `verify` dates a table from the columns the extract
+    gives it, so the mark is on the column, `dated`, only where the type does not
+    say it: a schema without such a domain sends what it sent. Prompt A says what
+    it means. It is not in the schema's fingerprint.
+  - **`check` dates no table by a new rule.** 0.6.0 counted the rows of a table
+    dated by such a domain alone and rejected the suspicion that it is dead. By
+    its age it is confirmed, so the first `check` after the upgrade called it a
+    regression, with no row changed. Where the snapshot's numbers have rows and
+    no age, `check` passes the domains over; a date column of its own still
+    dates the table, as it did in 0.6.0. One case is left: a table 0.6.0 called
+    dead by an old date column, which a domain dates as newer, reads `improved`.
+    The snapshot does not say which columns dated it, and what `context/` says
+    of it is wrong.
+  - **Deliberately not done.** An integer that holds a time, as `timestamp_ms`
+    does, dates nothing: only its name says so, and names are not read (R4).
+    `isIntegerType` still takes no domain over an integer for one, which costs a
+    join over it where its orphans fall and never a measurement.
+
+- **The scale test's budget is 0.03 s, not 0.3.** "300 tables: the budget is
+  respected and output still renders" needs a budget too small for 300 tables.
+  0.3 s was not: CI's Postgres 12 on Node 22 sampled all 300 in it, and the
+  test failed. The 0.3.0 entry's "which 300 tables always exhaust" was wrong
+  about that number. At 0.03 s a run samples a few dozen at most. Its
+  assertions are unchanged. A change to an earlier task's test, decided by the
+  owner. Not done: a budget of 0, which samples no table, so the model claims
+  nothing and nothing is left to run out.
+
+- **T12.9: the dead-table age is read from an index or a sample before every
   row.** Of a table larger than `sampleRows`, each date or timestamp column that
   an index leads with is a subquery of its own. For the columns that have none
   a sample is read, and every row only when nothing in it is recent.
@@ -4426,6 +4574,10 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     It appears on rejected claims alone. `verify.ts` compares it with
     `staleAfterDays` only to know whether to go on; the verdict is still
     `verdict.ts`'s.
+  - **T12.7's rule for `check` reads both numbers.** A snapshot that found rows
+    and no date has its table dated by no domain. One that kept `ageDaysAtMost`
+    did find a date; taken for undated, a table alive by a domain's column alone
+    would be called dead by the next `check`.
   - **Per column, not all or nothing.** A subquery over a column with no index
     is a scan of its own, so several of them would cost several scans. Those
     columns stay in the one aggregate they shared.
@@ -4445,15 +4597,19 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
 
 ## Where string matching does appear, and why it is syntax, not meaning
 
-- `typeFamily` in `safety.ts` names the Postgres type families whose values
-  are free text or dates. It decides visibility by type, which the spec
+- `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print
+  the types whose values can hold no text. It decides which declared keys are
+  shown by what their type is, not by what it is called, which the spec
   allows; it never reads a column's name or values.
 - `schemas.ts` matches a claim's table name to an extracted table (exact,
   then case-insensitive, on the display or the qualified name) when the
   model's reply is validated, and spells it as the extract does from then on.
 - `safety.ts` checks that a statement begins with SELECT or WITH, quotes
   identifiers, and parses one line of `.env`.
-- `verify.ts` recognises timestamp types for the dead-table measurement, and
+- `isTimeType` in `safety.ts` recognises dates and timestamps, by declared
+  type, for a hidden column's year range and the dead-table measurement;
+  `DOMAIN_OVER_TIME` beside it the domains over one, by the server's function
+  that prints them, never by the domain's name; and
   `isIntegerType` in `safety.ts` the integer types, by declared type, for
   where a join's orphans fall. It also picks the joins that are weighed
   against other keys, and those keys.

@@ -384,7 +384,10 @@ Overview:
 | T12.2 | A conditional join that fans out keeps a query that reruns | P0 |
 | T12.3 | A member of the owning role bypasses row level security as the owner does | P1 |
 | T12.4 | A server's message that can quote a value is not passed on | P0 |
-| T12.6 | The dead-table age is read from an index or a sample before every row | P1 |
+| T12.5 | A declared key whose type can hold text is not shown | P0 |
+| T12.6 | A foreign key with a PERIOD is measured as the server holds it | P0 |
+| T12.7 | A domain is a date by its type, not by its name | P1 |
+| T12.9 | The dead-table age is read from an index or a sample before every row | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2788,10 +2791,10 @@ A codebase analysis of 0.6.0 (commit `c447934`, 2026-12-21) reproduced each
 defect it reports on Postgres 16 before any code changed. The three with a
 one-line cause came first. The fourth, a server's error message that quotes a
 value and reaches prompt A in the default mode, wanted a decision, which T12.4
-makes. It found more: a key typed as a domain over text shown in sample rows,
-a dead-table age that reads whole tables, and two relations that share a
-per-table file name. Those want decisions this phase does not make and are not
-planned here, but for the second, which the owner has since decided: T12.6.
+makes. A fifth, a key typed as a domain over text shown in sample rows, is
+T12.5. It found more: a dead-table age that reads whole tables, which is T12.9
+since the owner decided it, and two relations that share a per-table file name.
+That one wants a decision this phase does not make and is not planned here.
 
 #### T12.1 A foreign key to a partitioned table is one join (P1)
 
@@ -3037,9 +3040,195 @@ rows it touches; `docs/privacy.md`, what is told of a statement that fails;
 guarantee 7 in `safety.ts`. NOTES entry, which names what it reverses in T5.1
 and T9.5; CHANGELOG, under Unreleased.
 
----
+#### T12.5 A declared key whose type can hold text is not shown (P0)
 
-#### T12.6 The dead-table age is read from an index or a sample before every row (P1)
+**Why.** A declared key column is shown whatever its values, an identifier by
+declaration, unless its type is text (0.1.6). Whether it is was read from the
+type's name as the catalog prints it, against a list. A domain over text has a
+name of its own, and `citext` installed in a schema outside the search path is
+printed with that schema, as T3.1's notes say; neither is on the list, so both
+were shown. Reproduced on a scratch database, a key typed `email_address`, a
+domain over text, beside the same key typed `text`:
+- with `--with-samples` the request carried fifteen addresses of the first,
+  one per sample row, and `"[hidden]"` for the second;
+- by default, with no sample row sent, a condition on the first was measured:
+  `email = 'person7@...'` over 1 row, and an address no row holds over 0, so
+  that the answer tells which address exists. On the second both are refused,
+  as T5.1 has it. A condition is measured only on a column with few, short
+  values, so this needs a key of at most 50 of them, none over 30 characters.
+
+Other types hold text and are not on the list either: `hstore` and `ltree`, an
+array, a composite type with a text field, a range over text. Each can be a
+key.
+
+**Build.**
+- A type is judged by the function that prints its values
+  (`pg_type.typoutput`), which a domain takes from the type under it, however
+  deep, and which neither the type's name nor its schema changes.
+- A declared key is shown only when that function is one of a closed list:
+  those of numbers, uuids, dates and times, booleans, enums, network addresses
+  and bit strings. Any other type may hold text and counts as text: text under
+  any name, `json`, `bytea`; an array, a range or a composite type, whose own
+  entry does not say what it holds; and a type an extension adds.
+- The mark travels beside the catalog's columns, as `nondeterministic` does: in
+  nothing that is sent or written, and not in the schema's fingerprint.
+- `typeFamily` answered two questions by the printed name. The one about text
+  goes; the one about dates stays, as `isTimeType`, with the same answers.
+- Prompt A says that declared keys are always shown. It was not so for a text
+  key; it now says which are.
+
+**Edge cases.**
+- A domain over a domain; a domain over `citext`; an array of a domain.
+- A foreign key column, as well as a primary key; a key over two columns, one
+  of each kind, each judged by its own type.
+- A key hidden for its type whose values are few and repeat: categorical by
+  its values, and shown, as any column is.
+- `--reveal` shows such a key, and `--hide` still wins over it.
+- A domain over a number, a uuid, a date or an enum: shown, as its base is.
+
+**Tests.** `test/keys.test.ts`, on a copy of the fixture: a table keyed by each
+type a key can have and one that points at it, read in the request the command
+line writes with `--with-samples`, and guesses at a key's value given to a run
+with `--claims`. `test/mcp.test.ts`: the same guesses by `measure_join`.
+Sabotage: the printed name judged by the old list again; the category `S` alone
+for text; a domain judged by its own entry; a type off the list shown; every
+key hidden; and the mark left in what is sent.
+
+**Acceptance.**
+- A1 With `--with-samples` the request holds no value of a declared key whose
+  type can hold text, whatever the type is called, and still holds its type,
+  null rate, distinct count and longest value.
+- A2 A declared key whose type holds none is shown as before, and so is one
+  typed as a domain over such a type.
+- A3 A condition on a declared key whose type can hold text is not measured,
+  and the answer for a value that exists is the one for a value that does not:
+  `measure_join`, and a run given `--claims`.
+
+**Docs.** `docs/privacy.md` and `SECURITY.md`, the rule on declared keys; prompt
+A's sentence on it. NOTES entry, and the part on string matching, which names
+`typeFamily`; CHANGELOG, under Unreleased.
+
+#### T12.6 A foreign key with a PERIOD is measured as the server holds it (P0)
+
+**Why.** Postgres 18 takes a foreign key whose last column is a range:
+`FOREIGN KEY (room, PERIOD during) REFERENCES rooms (id, PERIOD valid)`. The
+server holds a row when the target's rows with the same room cover its range
+together. dbtruth compared the ranges for equality, so a key the server
+enforces read `rejected`, 0 of 100 rows, and a rejected claim is left out of
+`context/`: a valid declared key vanished, or `measure_join` told an agent to
+"find the right key". Found during T12.5.
+
+**Build.**
+- `extract` reads `pg_constraint.conperiod`, in a statement every supported
+  version accepts, and marks the key `period`. The mark is in what the model
+  and `describe_table` are given, and not in the schema's fingerprint.
+- `verify` measures a claim over exactly such a key's columns, in any order, by
+  the server's rule: the target's rows with the same other columns that overlap
+  the range, taken together (`range_agg`), contain it. A key only partitions
+  declare counts too. Any other claim keeps its statement, word for word.
+- The fan-out is measured over the overlap, though the target's key is unique:
+  a range can overlap several of its rows.
+- The verdict's numbers gain `period`, the place of the range among the
+  columns, and the join's line says to join on the overlap (`&&`). Of a table
+  joined to itself, it gives each side a name.
+- The sampled keys take the types of the target's columns before they are
+  looked up, as the server casts them: the target's index is GiST, which
+  compares a column with its own type only.
+- `check` measures a join by the rule its snapshot's run measured it by: one
+  whose numbers have a hit rate and no `period` was compared for equality, and
+  is compared so again, whatever its key is now.
+
+**Edge cases.**
+- A range that two rows of the target cover only together; one covered in part;
+  one of a key the target does not have; a null in either column.
+- A multirange; a domain over a range; a target whose unique key holds nulls; a
+  key declared by a partition alone; a key added `NOT VALID`.
+- A key from a table to itself; one whose two sides differ in type; a value
+  finer than the target's precision.
+- For `check`: a plain key replaced by one with a `PERIOD` on the same columns,
+  and the other way round; a snapshot 0.6.0 wrote; one whose run could not
+  measure the key.
+- Postgres 12 to 17, which have no `conperiod`.
+
+**Tests.** `test/period.test.ts`, on a copy of the fixture, skipped before
+Postgres 18; `test/write.test.ts`, the prompts. Sabotage: equality again;
+overlap alone; containment in a single row; the mark not read; the fan-out left
+to the unique key; the mark in the fingerprint; a partition's key not looked
+at; the snapshot's numbers not read by `check`, or read where they give no hit
+rate; the table's own name on both sides; the types left as they are, in either
+statement, or cast by name.
+
+**Acceptance.** On Postgres 18; the checks of A1 to A7 fail on an older server,
+where their tests are skipped.
+- A1 A key the server enforces is confirmed at 100%, ranges that take two rows
+  to cover among them.
+- A2 A range covered in part, or for a key the target lacks, is an orphan.
+- A3 The join's line gives the overlap to join on, with its fan-out, and the
+  query kept reruns to its numbers.
+- A4 `measure_join` and `describe_table` know the key, whichever of its columns
+  is named first.
+- A5 `check` finds a plain key replaced by one with a `PERIOD` on the same
+  columns a regression once the ranges differ, since `context/` joins them on
+  equality, and a key 0.6.0 rejected unchanged.
+- A6 The join's line for a key from a table to itself names its two rows apart,
+  and the join it gives finds each row's match and no other.
+- A7 A key whose two sides differ in type is looked up in the target's index by
+  all its columns, and no value is rounded to the target's precision.
+
+**Docs.** `docs/how-it-works.md`, beside the key over more than one column;
+`docs/check-and-ci.md`, how a claim is measured again; both prompts. NOTES
+entry; CHANGELOG, under Unreleased.
+
+#### T12.7 A domain is a date by its type, not by its name (P1)
+
+**Why.** `isTimeType` takes a column for a date or a timestamp when its printed
+type starts with `timestamp`. A domain prints its own name, so one called
+`timestamp_ms` over a `bigint` is taken for a timestamp:
+`date_part(unknown, bigint)` does not exist, the statement that measures the
+table fails, and the whole table is reported as not measured. The other way
+round, a domain over a date with any other name is not taken for one: it has no
+year range and ages no table. Found during T12.5.
+
+**Build.**
+- `isTimeType` compares the whole printed type, not its start.
+- `extract` asks the catalog whether a domain is over a date or a timestamp, by
+  the function that prints its values, as T12.5 asks about text, and marks the
+  column `dated`. The mark is only on such a domain's column, and not in the
+  schema's fingerprint.
+- The year range and the dead-table age read both.
+- `check` does not date a table by a domain where its snapshot's run found rows
+  and no date.
+
+**Edge cases.**
+- A domain over a domain; a domain over an array of dates; an array of a domain
+  over a timestamp; a domain over text or a number in a schema whose name
+  starts with `timestamp`; `timestamp(3)`.
+- A domain over a timestamp whose name starts with `timestamp`: dated before,
+  and still.
+- `--hide` on a column so typed: no year range, and it ages no table.
+- For `check`: a snapshot 0.6.0 wrote; one that dates the table; a table that
+  had no rows, that lost them since, or that has a date column of its own.
+
+**Tests.** `test/times.test.ts`, on a copy of the fixture, through the command
+line; `test/write.test.ts`, prompt A. Sabotage: the start of the name again; the
+whole name alone, no catalog; a domain over anything marked; the mark not read
+by `extract`, or by `verify`; `--hide` passed over; the snapshot's numbers not
+read by `check`; every date column passed over with the domains; a table that
+had no rows taken for one that could not be dated.
+
+**Acceptance.**
+- A1 A table with a domain named like a timestamp over another type is measured,
+  that column as its own type, and so is a suspicion that the table is dead.
+- A2 A column typed as a domain over a date or a timestamp, whatever its name,
+  has a year range when hidden and ages its table.
+- A3 The first `check` after the upgrade finds no table dead that no row
+  changed in.
+
+**Docs.** `SECURITY.md`, `docs/privacy.md` and `docs/how-it-works.md`, where
+they name dates; `docs/check-and-ci.md`, how a claim is measured again; prompt
+A. NOTES entry, and the part on string matching; CHANGELOG, under Unreleased.
+
+#### T12.9 The dead-table age is read from an index or a sample before every row (P1)
 
 **Why.** The age of a table suspected dead is `max(c) FILTER (WHERE c <= now())`
 over every date and timestamp column, and Postgres answers no aggregate with a
@@ -3079,6 +3268,9 @@ read for a value each index holds at its end.
 - A small table is counted, so read whole whatever its indexes: the same
   statement as before, and nothing asked of the catalog.
 - A catalog that does not answer: every column is read as before.
+- A column typed as a domain over a date (T12.7) is looked up in its index like
+  any other. For `check`, a snapshot whose number is `ageDaysAtMost` dated the
+  table, so the table is dated by its domains again.
 
 **Tests.** `test/deadtable.test.ts`, on copies of the fixture with tables of
 60,000 rows: what the plan of the kept query reads, and its numbers against
@@ -3087,7 +3279,8 @@ catalog is asked, what follows when it does not answer, and where a sample
 settles the claim. `test/verdict.test.ts` and `test/write.test.ts`: the new
 number. Sabotage: the indexes ignored; a partial or an invalid index taken for
 a whole one; the bound at `now()` dropped from the lookup; the columns with no
-index left out; a sample trusted to call a table dead; and no sample read.
+index left out; a sample trusted to call a table dead; no sample read; and a
+snapshot's `ageDaysAtMost` not taken for a date.
 
 **Acceptance.**
 - A1 The age of a large table whose date and timestamp columns each lead an

@@ -130,6 +130,15 @@ test("prompt A does not propose a reference table as dead for its age, and promp
   );
 });
 
+test("prompt A says that a dated column is a date or a timestamp", () => {
+  assert.ok(prompt("contextualize").includes('A column with "dated": true is one too: its type is a domain over a date or a timestamp.'));
+});
+
+test("prompt A proposes a key with a PERIOD whole, and prompt B joins it on the overlap", () => {
+  assert.ok(prompt("contextualize").includes('A foreign key with "period": true ends in a range, and is measured by whether rows of the target cover that range together: propose it whole, like any other.'));
+  assert.ok(prompt("write").includes("Join it on those columns and on the ranges overlapping (&&), never on the ranges being equal, and say so where you name it."));
+});
+
 test("a duplicate measured both ways says which table the plain numbers are over and which the Reverse ones, in both tables' files", () => {
   const duplicate = { kind: "duplicate_entity" as const, tables: ["products", "products_legacy"], detail: "same columns and values" };
   const id = "suspicion:duplicate_entity:products+products_legacy";
@@ -232,6 +241,21 @@ test("joinLine words a rejected join, which the per-table file leaves out", () =
   // Every other line is the one the file shows.
   const orders = tableFile(shop, shop.tables[0]!).split("\n");
   for (const r of shop.claims.relationships.slice(0, 2)) assert.ok(orders.includes(`- ${joinLine(r, shop.verdicts[relationshipId(r)]!)}`), relationshipId(r));
+});
+
+test("the join a PERIOD key makes of a table to itself names its two rows apart, and not the table twice", () => {
+  const key = (from: string, to: string, during: string): Relationship => ({ from: { table: from, column: ["manager_id", during] }, to: { table: to, column: ["id", "valid_at"] }, basis: "stated", confidence: 1, reason: "fk" });
+  const numbers = { total: 90, hits: 90, orphans: 0, hit: 1, nulls: 0, exact: 1, period: 2 };
+  const said = (r: Relationship, v = verdict("confirmed", numbers)) => joinLine(r, v).replace(/^.*? A PERIOD key: /, "");
+  assert.equal(
+    said(key("employees", "employees", "employed")),
+    "rows of employees together cover the whole employed of a row that matches, so join employees to itself, as `referencing` and `referenced`, on the other columns and `referencing.employed && referenced.valid_at`, not `=`.",
+  );
+  assert.equal(
+    said(key("contracts", "employees", "employed")),
+    "rows of employees together cover the whole employed of a row that matches, so join on the other columns and `contracts.employed && employees.valid_at`, not `=`.",
+  );
+  assert.match(said(key("employees", "employees", "valid_at"), verdict("broken", { ...numbers, hits: 81, orphans: 9, hit: 0.9 })), /`referencing\.valid_at && referenced\.valid_at`, not `=`\.$/);
 });
 
 test("a table's file is named by the table, flat under tables/", () => {
@@ -346,6 +370,12 @@ test("prompt A says values are sent only when allowed, and what their absence me
     a.includes('When every "samples" is empty and no column has "values", no value was sent at all, which says nothing about the data'),
     "contextualize.md says that no samples and no values lists is the setting, not a finding about the data",
   );
+});
+
+test("prompt A says which declared keys are shown, not that every one is", () => {
+  const a = prompt("contextualize");
+  assert.ok(!a.includes("key columns are always shown"), "contextualize.md no longer says that every declared key is shown: one whose type can hold text is not");
+  assert.ok(a.includes("When values are sent, a declared primary or foreign key column is shown too, unless its type can hold text."), "contextualize.md says which are");
 });
 
 test("prompt A proposes the foreign keys a partitioned table's partitions declare, as stated relationships of the table", () => {

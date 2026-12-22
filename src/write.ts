@@ -161,6 +161,7 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
   // A row with a null in any column of the key is not an orphan, so the sentence says which columns were needed whole.
   const missing = fromColumns.length === 1 ? `no ${fromColumns[0]}` : `no complete ${spellColumns(fromColumns, ", ")}`;
   const nulls = n.nulls ? ` ${n.nulls} sampled rows (${pct(n.nulls / (n.total! + n.nulls))}) have ${missing}; an inner join drops them too.` : "";
+  const period = overlapHint(r, n);
   if (verdict.status === "confirmed") {
     const match = `${pct(n.hit!)} of ${n.total} sampled rows match`;
     // A join confirmed on inference whose values other keys would hold too is not stated as a fact: the line leads with
@@ -168,12 +169,31 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
     if (n.alsoFits) {
       return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${n.alsoFits} other key${n.alsoFits === 1 ? "" : "s"}, so the match alone does not prove this join (inferred).${nulls}${fanOut(n)}`;
     }
-    return `${edge}: confirmed, ${match}${inferred}.${nulls}${fanOut(n)}`;
+    return `${edge}: confirmed, ${match}${inferred}.${period}${nulls}${fanOut(n)}`;
   }
-  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${pct(n.hit!)} match (${n.hits} of ${n.total} sampled), ${n.orphans} orphans${orphanShape(n, side(r.to))}${inferred}. An inner join drops the orphans: use LEFT JOIN, or filter them on purpose.${nulls}${fanOut(n)}`;
+  const dropped = period ? "drops the orphans whose range overlaps none and keeps one covered in part" : "drops the orphans";
+  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${pct(n.hit!)} match (${n.hits} of ${n.total} sampled), ${n.orphans} orphans${orphanShape(n, side(r.to))}${inferred}. An inner join ${dropped}: use LEFT JOIN, or filter them on purpose.${period}${nulls}${fanOut(n)}`;
   if (verdict.status === "rejected") return `${edge}: rejected, ${pct(n.hit!)} of ${n.total} sampled rows match: these columns do not relate; find the right key.`;
   const status = verdict.skipped ? `not measured: ${verdict.skipped}` : verdict.status;
   return `${edge} (${r.basis === "stated" ? status : `inferred, ${status}`})`;
+}
+
+/**
+ * How to join on a declared key with a PERIOD, whose place among the columns verify gives: a row is matched by the rows
+ * that cover its range together, so an equality of the two ranges, how any other key reads, would find next to nothing.
+ * A table joined to itself gets a name for each side: with its own on both, the condition would ask whether a row
+ * overlaps itself, which every row does.
+ */
+function overlapHint(r: Relationship, n: Record<string, number>): string {
+  const [from, to] = [columnsOf(r.from)[(n.period ?? 0) - 1], columnsOf(r.to)[(n.period ?? 0) - 1]];
+  if (from === undefined || to === undefined) return "";
+  const itself = r.from.table === r.to.table;
+  const [left, right] = itself ? ["referencing", "referenced"] : [r.from.table, r.to.table];
+  const named = itself ? ` ${r.to.table} to itself, as \`${left}\` and \`${right}\`,` : "";
+  return (
+    ` A PERIOD key: rows of ${r.to.table} together cover the whole ${from} of a row that matches, so join${named} on the other columns` +
+    ` and \`${left}.${from} && ${right}.${to}\`, not \`=\`.`
+  );
 }
 
 /**

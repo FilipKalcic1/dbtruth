@@ -36,8 +36,8 @@ gives them the same definition), inconsistent values (case and whitespace
 collisions) and missing keys (a table's primary key; a view or a
 materialized view cannot have one, so a missing key claimed of either is
 rejected). A dead table's newest timestamp is taken over
-every date and timestamp column, values up to now only, so a date still to
-come keeps no table alive. On a large table a column that an index leads with
+every date and timestamp column, one typed as a domain over either among
+them, values up to now only, so a date still to come keeps no table alive. On a large table a column that an index leads with
 costs one lookup. Where a column has none, a sample is read first: a recent
 value in it proves the table alive, and the verdict says `ageDaysAtMost`, since
 the newest may be newer still. Only when the sample holds nothing recent is
@@ -61,6 +61,14 @@ did up to 0.4.5, such a key reads as two keys over one, each of which can match
 every row while the key itself is broken. A row with a null in any of its key
 columns is not an orphan, which is what the server itself does (`MATCH
 SIMPLE`); those rows are counted apart, as a null single column is.
+
+A declared foreign key with a `PERIOD` (Postgres 18) ends in a range, and is
+measured by the server's own rule: a row matches when the rows of the target
+with the same other columns cover its range together, even where no single one
+does. Its line in `context/` says to join on the ranges overlapping (`&&`), not
+on their being equal, with a name for each side where a table is joined to
+itself, and its fan-out is that join's. `period` among its numbers is the place
+of the range among the key's columns, counted from 1.
 
 A join can be right about every row and still be wrong to use. The hit rate
 answers whether every value finds a match; it never answers how many. Where the

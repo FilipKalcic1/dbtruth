@@ -8,9 +8,10 @@
 // Visibility is one rule for every type. A column's values are shown when it is
 // categorical: few distinct values, none long, and at least one value that repeats,
 // so a small table's per-row identifiers stay hidden too. Declared primary and foreign
-// key columns are shown unless they are text, an identifier by declaration. Everything
-// else is "[hidden]"; the model keeps the name, type, null rate, distinct count, longest
-// value, and for dates and timestamps the year range.
+// key columns, identifiers by declaration, are shown too, unless their type can hold
+// text, which the catalog says and the type's name does not. Everything else is
+// "[hidden]"; the model keeps the name, type, null rate, distinct count, longest value,
+// and for dates and timestamps the year range.
 //
 // A partitioned table stands for its partitions: one logical table, with the number
 // of partitions, how many carry foreign keys of their own, and those keys, each with
@@ -28,7 +29,7 @@
 // claims keeps the rest.
 
 import type { Config } from "./config.js";
-import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, isIntegerType, q, qualified, querySampled, sampleSource, typeFamily, type Db, type QueryResult, type Row } from "./safety.js";
+import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
 import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Table } from "./schemas.js";
 
 
@@ -48,9 +49,10 @@ export const HIDDEN = "[hidden]";
 
 /**
  * The relations dbtruth describes, each with what the catalog says of its size, which extract turns into a row estimate,
- * and with the columns whose collation is nondeterministic, if it has any: extract's own, in nothing it returns.
+ * and with the columns whose collation is nondeterministic and those whose type can hold no text, if it has any:
+ * extract's own, in nothing it returns.
  */
-export type Catalog = (CatalogRelation & { size: Size & { leaves?: LeafSize[] }; nondeterministic?: string[] })[];
+export type Catalog = (CatalogRelation & { size: Size & { leaves?: LeafSize[] }; nondeterministic?: string[]; nonText?: string[] })[];
 
 /**
  * The leaves of each partitioned relation, by the display name a Table carries. A tree is sampled leaf by leaf (T8.8),
@@ -76,6 +78,7 @@ export async function readCatalog(db: Db): Promise<Catalog> {
       const partitionForeignKeys = partitionKeysByParent.get(rel.oid);
       const columns = columnsByOid.get(rel.oid) ?? [];
       const nondeterministic = columns.filter((c) => c.nondeterministic).map((c) => c.name);
+      const nonText = columns.filter((c) => c.nonText).map((c) => c.name);
       return {
         name: displayName(rel.schema, rel.table),
         schema: rel.schema,
@@ -88,9 +91,10 @@ export async function readCatalog(db: Db): Promise<Catalog> {
         primaryKey: keysByOid.get(rel.oid)?.primaryKey ?? null,
         foreignKeys: keysByOid.get(rel.oid)?.foreignKeys ?? [],
         ...(partitionForeignKeys ? { partitionForeignKeys } : {}),
-        columns: columns.map(({ attnum: _attnum, nondeterministic: _nondeterministic, ...c }) => c),
+        columns: columns.map(({ attnum: _attnum, nondeterministic: _nondeterministic, nonText: _nonText, ...c }) => c),
         size: { estimate: rel.estimate, pages: rel.pages, ...(rel.leaves ? { leaves: rel.leaves } : {}) },
         ...(nondeterministic.length > 0 ? { nondeterministic } : {}),
+        ...(nonText.length > 0 ? { nonText } : {}),
       };
     });
 }
@@ -104,7 +108,7 @@ export async function extract(db: Db, cfg: Config, catalog: Catalog, opts: Extra
 
   for (const entry of mostJoinedFirst(catalog)) {
     if (db.budget().spentMs >= extractBudgetMs) continue;
-    const { size, columns, nondeterministic, ...relation } = entry;
+    const { size, columns, nondeterministic, nonText, ...relation } = entry;
     const estimate = await estimateRows(size, cfg.pilotPages, pilot(db, cfg, relation));
     const base: Table = {
       ...relation,
@@ -112,7 +116,8 @@ export async function extract(db: Db, cfg: Config, catalog: Catalog, opts: Extra
       columns: columns.map((c) => ({ ...c, nullRate: 0, distinct: 0, maxLength: 0, visible: false })),
       samples: [],
     };
-    profiled.set(entry, await profile(db, cfg, opts, base, { reveal: matchedReveal, hide: matchedHide }, new Set(nondeterministic), size.leaves));
+    const marked = { nondeterministic: new Set(nondeterministic), nonText: new Set(nonText) };
+    profiled.set(entry, await profile(db, cfg, opts, base, { reveal: matchedReveal, hide: matchedHide }, marked, size.leaves));
   }
 
   // In catalog order, whatever order they were read in: the model, the files and the snapshot see the one order.
@@ -337,8 +342,11 @@ export async function integerKeys(db: Db, cfg: Config, catalog: Catalog): Promis
   return keys;
 }
 
-/** A column as the catalog lists it, and whether its collation calls values equal that differ byte for byte (Postgres 12 and later). */
-type ColumnBase = Pick<Column, "name" | "type" | "nullable" | "comment"> & { attnum: number; nondeterministic: boolean };
+/**
+ * A column as the catalog lists it, whether its collation calls values equal that differ byte for byte (Postgres 12 and
+ * later), and whether its type can hold no text.
+ */
+type ColumnBase = Pick<Column, "name" | "type" | "dated" | "nullable" | "comment"> & { attnum: number; nondeterministic: boolean; nonText: boolean };
 
 /**
  * The relations listRelations lists, as a subquery of their oids. The columns and the keys are read of these, not of a
@@ -352,8 +360,9 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
     `SELECT a.attrelid::bigint AS oid, a.attnum::int AS attnum, a.attname AS name,
             format_type(a.atttypid, a.atttypmod) AS type, NOT a.attnotnull AS nullable,
             col_description(a.attrelid, a.attnum) AS comment,
-            coalesce((SELECT NOT o.collisdeterministic FROM pg_collation o WHERE o.oid = a.attcollation), false) AS nondeterministic
-       FROM pg_attribute a
+            coalesce((SELECT NOT o.collisdeterministic FROM pg_collation o WHERE o.oid = a.attcollation), false) AS nondeterministic,
+            ${HOLDS_NO_TEXT} AS non_text, ${DOMAIN_OVER_TIME} AS dated
+       FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
       WHERE a.attrelid IN ${DESCRIBED_OIDS} AND a.attnum > 0 AND NOT a.attisdropped
       ORDER BY a.attrelid, a.attnum`,
   );
@@ -365,9 +374,11 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
       attnum: Number(row.attnum),
       name: String(row.name),
       type: String(row.type),
+      ...(row.dated ? { dated: true as const } : {}),
       nullable: Boolean(row.nullable),
       ...(row.comment ? { comment: String(row.comment) } : {}),
       nondeterministic: Boolean(row.nondeterministic),
+      nonText: Boolean(row.non_text),
     });
     out.set(Number(row.oid), list);
   }
@@ -380,12 +391,18 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
  */
 type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number; localPairs: Table["foreignKeys"] };
 
+/**
+ * Whether the foreign key k ends in a PERIOD. pg_constraint has conperiod since Postgres 18; read from the row as JSON,
+ * a server without the column answers null instead of refusing the statement.
+ */
+const HAS_PERIOD = "contype = 'f' AND coalesce((to_jsonb(k) ->> 'conperiod')::boolean, false)";
+
 async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number, ColumnBase[]>): Promise<Map<number, Keys>> {
   // By name, not in the order the rows lie in, which a key dropped and added again changes: the snapshot's fingerprint reads the keys.
   const r = await db.catalog(
     `SELECT conrelid::bigint AS oid, contype::text AS contype, conkey, confrelid::bigint AS refoid, confkey,
-            (conparentid = 0) AS local
-       FROM pg_constraint
+            (conparentid = 0) AS local, ${HAS_PERIOD} AS period
+       FROM pg_constraint k
       WHERE contype IN ('p', 'f') AND conrelid IN ${DESCRIBED_OIDS}
       ORDER BY conrelid, conname`,
   );
@@ -408,7 +425,7 @@ async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number,
       const confkey = (row.confkey as number[]).map((n) => Number(n));
       // One entry per constraint, its columns together in the catalog's order. Split into one entry per column, as it
       // was up to 0.4.5, a key over two columns reads as two keys over one, and the server enforces neither of those.
-      const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)) } : undefined;
+      const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)), ...(row.period ? { period: true as const } : {}) } : undefined;
       // Only a key declared on this relation. A row with conparentid set is one Postgres adds: one for every partition
       // under a partitioned target, and on a partition the key it inherits. The extract folds partitions into their
       // parent, so claimed, the first kind is a join to a relation no claim can name (T12.1).
@@ -503,19 +520,19 @@ async function profile(
   opts: ExtractOptions,
   table: Table,
   matched: { reveal: Set<string>; hide: Set<string> },
-  nondeterministic: Set<string>,
+  marked: { nondeterministic: Set<string>; nonText: Set<string> },
   leaves?: Leaf[],
 ): Promise<Table> {
   const hidden = named(table, opts.hide ?? new Set(), matched.hide);
   const cols = table.columns.map((c) => (hidden.has(c.name) ? { ...c, hidden: true as const } : c));
   if (cols.length === 0) return table;
-  const shownRegardless = shownWhateverTheValues({ ...table, columns: cols }, opts.reveal, matched.reveal);
+  const shownRegardless = shownWhateverTheValues({ ...table, columns: cols }, marked.nonText, opts.reveal, matched.reveal);
   const keysOnly = () => ({ ...table, columns: cols.map((c) => ({ ...c, visible: shownRegardless(c) })) });
 
   // A materialized view that was never refreshed cannot be read at all: schema only, nothing shown.
   if (table.populated === false) return { ...keysOnly(), rowEstimate: 0, unmeasured: "a materialized view that has never been refreshed cannot be read" };
 
-  const { source, stats } = await statistics(db, cfg, { ...table, columns: cols }, nondeterministic, leaves);
+  const { source, stats } = await statistics(db, cfg, { ...table, columns: cols }, marked.nondeterministic, leaves);
   // Statistics unavailable: keep the schema, show only declared keys, sample nothing, and say why. The estimate stands,
   // except a 0 that nothing confirmed, which becomes unknown and so has no source.
   if (!stats.ok) {
@@ -542,14 +559,14 @@ async function profile(
 }
 
 /**
- * Whether a column is shown whatever its values: a declared primary or foreign key column that is not text, an
- * identifier by declaration, or one named by --reveal; never one named by --hide. Every reveal entry that names one of
+ * Whether a column is shown whatever its values: a declared primary or foreign key column, an identifier by declaration,
+ * whose type can hold no text, or one named by --reveal; never one named by --hide. Every reveal entry that names one of
  * the relation's columns is matched up front, whatever else decides visibility.
  */
-function shownWhateverTheValues(table: Table, reveal: Set<string>, matchedReveal: Set<string>): (c: Column) => boolean {
+function shownWhateverTheValues(table: Table, nonText: Set<string>, reveal: Set<string>, matchedReveal: Set<string>): (c: Column) => boolean {
   const keyColumns = new Set([...(table.primaryKey ?? []), ...table.foreignKeys.flatMap((f) => f.columns)]);
   const revealed = named(table, reveal, matchedReveal);
-  return (c: Column) => c.hidden !== true && ((keyColumns.has(c.name) && typeFamily(c.type) !== "text") || revealed.has(c.name));
+  return (c: Column) => c.hidden !== true && ((keyColumns.has(c.name) && nonText.has(c.name)) || revealed.has(c.name));
 }
 
 /** The relation's columns that entries name, as table.column or schema.table.column, each entry that names one added to matched. */
@@ -584,7 +601,7 @@ async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: S
       const base = `count(${q(c.name)}) AS nn${i}, count(DISTINCT ${q(c.name)}::text${byBytes}) AS d${i}, max(length(${q(c.name)}::text)) AS l${i}`;
       const years = `, date_part('year', min(${q(c.name)}))::float8 AS y0${i}, date_part('year', max(${q(c.name)}))::float8 AS y1${i}`;
       // A hidden column's oldest and newest are values: not even read.
-      return typeFamily(c.type) === "time" && c.hidden !== true ? base + years : base;
+      return isTimeColumn(c) && c.hidden !== true ? base + years : base;
     })
     .join(", ");
   const statsQuery = (source: string) => `SELECT count(*) AS n, ${aggregates} FROM ${source} s`;

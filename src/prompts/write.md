@@ -11,9 +11,13 @@ highest value of the key the relationship points at and below its lowest;
 the rest lie inside its range. A relationship confirmed on inference from
 an integer column may carry candidates and alsoFits: how many other
 integer keys that fill most of their range it was compared with, and how
-many of those ranges hold every value it holds. A suspicion that names
-more than one table is measured over the table named in "over", beside
-its numbers. A duplicate_entity suspicion's numbers are sharedColumns
+many of those ranges hold every value it holds. A relationship with period
+is a foreign key whose column at that place, counted from 1, is a range: a
+row is a hit when rows of the target with the same other columns cover its
+range together. Join it on those columns and on the ranges overlapping (&&),
+never on the ranges being equal, and say so where you name it. A suspicion
+that names more than one table is measured over the table named in "over",
+beside its numbers. A duplicate_entity suspicion's numbers are sharedColumns
 (how many column names its two tables share), total (the distinct sampled
 rows of the table named in "over" on all of those columns), matched (how
 many of those rows are also in the other table) and overlap (matched /
