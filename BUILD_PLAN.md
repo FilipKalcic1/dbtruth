@@ -390,6 +390,7 @@ Overview:
 | T12.8 | Every relation gets a file and a name of its own | P1 |
 | T12.9 | The dead-table age is read from an index or a sample before every row | P1 |
 | T12.10 | The README: what it shows is real, what it promises can be checked | P0 |
+| T12.11 | Release 0.7.0 prepared | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3419,6 +3420,23 @@ snippet; a `fetch` in `src/`.
 
 **Docs.** `README.md`, `docs/README.md`, `docs/check-and-ci.md`,
 `SECURITY.md`, `CONTRIBUTING.md`, the skill, NOTES, CHANGELOG.
+
+#### T12.11 Release 0.7.0 prepared (P0)
+
+**Why.** 0.6.0 is on npm; T12.1 to T12.10 and T9.7 ship in 0.7.0. A minor, not
+a patch: more key columns are hidden by default, some relations change their
+name or file, a server's message is told by its code where it could quote a
+value, and a database with a foreign key to a partitioned table sees its schema
+fingerprint move once.
+
+**Build.** Version 0.7.0, in the workflow steps the pages give too; the
+"Unreleased" sections of CHANGELOG and NOTES become 0.7.0, the CHANGELOG's with
+what to do when upgrading at its head. The version check of 0.6.0 takes any
+0.x. Publishing, the tag and the release are the maintainer's.
+
+**Acceptance.** A1 `npm run verify`, and the acceptance run no lower than it
+stands, with no task of this release below 100. A2 The workflow steps name
+0.7.0.
 
 ---
 

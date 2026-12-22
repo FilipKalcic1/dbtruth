@@ -4246,7 +4246,34 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     definition of not unique, not a judgement to tune, so there is no number
     for `config.ts` to hold.
 
-## Unreleased
+## 0.7.0 (2026-12-22)
+
+- **T12.11: release 0.7.0 prepared.** Version 0.7.0 in `package.json`, the lock
+  and the workflow steps the README and `docs/check-and-ci.md` give, no tag;
+  the "Unreleased" sections of CHANGELOG and NOTES become 0.7.0, the
+  CHANGELOG's with what to do when upgrading at its head.
+  - **Why a minor and not a patch.** What is hidden, named and written changes:
+    more key columns are hidden by default (T12.5); a relation with a dot or a
+    slash in its name gets another name or file (T12.8); a server's message is
+    told by its code where it could quote a value (T12.4); a foreign key with a
+    `PERIOD` and a date typed as a domain are measured by another rule (T12.6,
+    T12.7); and a database with a foreign key to a partitioned table sees its
+    schema fingerprint move once (T12.1).
+  - **Checks changed with this release.** T11.6's `version` check pinned 0.6.0
+    and now takes any 0.x; its `changelog` check allowed one "Unreleased"
+    section above 0.6.0 and now allows any sections, as T11.4's did after 0.6.0
+    was cut. The `changelog` checks of T9.7 and T12.1 to T12.10, and T12.7's
+    `changelog-check`, looked under "Unreleased" and now look under 0.7.0.
+  - **A page put right on the way.** `SECURITY.md` still said that the MCP
+    server's answers hold the values of categorical columns. Since T11.5 they
+    do only when it was started with `--with-samples`, as `docs/privacy.md` and
+    `docs/agents.md` say, and now it says so too.
+  - **After it is on npm.** The Action's default dbtruth, 0.4.1, is raised in
+    its own repository, which can name 0.7.0 only then.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.7.0 once this is merged.
+    Between the merge and that run the workflow step above names a version npm
+    does not have yet, so the two belong close together.
 
 - **T12.1: a foreign key to a partitioned table is one join.** A key that
   references a partitioned table read as one key per partition under it as
@@ -4587,7 +4614,6 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     read as one. `--hide` and `--reveal` take `table.column` for that table in
     any schema, as before. An old snapshot's `a.b.c` is not taken for
     `"a.b".c`.
-
 
 - **T12.9: the dead-table age is read from an index or a sample before every
   row.** Of a table larger than `sampleRows`, each date or timestamp column that

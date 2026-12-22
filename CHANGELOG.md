@@ -3,7 +3,14 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.7.0 (2026-12-22)
+
+**Upgrading.** Run `npx dbtruth` once more and commit `context/`. Until then
+its files hold what the older version wrote, a value from an error message or a
+table's older name among it, and `check` measures by the rules they were
+written with. In a workflow, set `dbtruth-version` to 0.7.0. More key columns
+are hidden than before: to send one with `--with-samples` all the same, name it
+with `--reveal table.column`.
 
 - A foreign key to a partitioned table is one join. Up to 0.6.0 it also read
   as one join to each partition under the target, each reported not measured

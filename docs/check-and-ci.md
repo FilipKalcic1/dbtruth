@@ -113,7 +113,7 @@ jobs:
       - uses: FilipKalcic1/dbtruth-action@v1
         with:
           database-url: ${{ secrets.DBTRUTH_DATABASE_URL }}
-          dbtruth-version: 0.6.0
+          dbtruth-version: 0.7.0
 ```
 
 `dbtruth-version` is the dbtruth the job runs: name the one that writes your
@@ -188,7 +188,7 @@ jobs:
       - uses: FilipKalcic1/dbtruth-action@v1
         with:
           database-url: postgres://postgres:postgres@localhost:5432/postgres
-          dbtruth-version: 0.6.0
+          dbtruth-version: 0.7.0
 ```
 
 ## Team tier

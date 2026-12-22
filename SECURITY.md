@@ -76,9 +76,10 @@ update check, no crash report. Only `src/safety.ts` imports the Postgres driver 
 `src/model.ts` imports the Anthropic SDK, which `test/structure.test.ts`
 enforces. The MCP server speaks on stdin and stdout only, to the agent that
 started it; its answers go from there to that agent's model, so they hold
-names, types, counts, rates, the values of categorical columns and queries,
-never a hidden value or a sample row. The GitHub Action, a repository of its
-own, also calls GitHub's API to keep one comment on the pull request.
+names, types, counts, rates and queries, the values of categorical columns
+only when it was started with `--with-samples`, and never a hidden value or a
+sample row. The GitHub Action, a repository of its own, also calls GitHub's API
+to keep one comment on the pull request.
 
 ## Installing it
 

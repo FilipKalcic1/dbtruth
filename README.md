@@ -53,7 +53,7 @@ Then measure, in the way that fits you:
 
 | You have | Do this | You get |
 |---|---|---|
-| Claude Code, no API key | Ask it: *Build context/ for this database with dbtruth. I have no API key.* | The joins your schema declares and the ones it doesn't, measured, on the plan you already have |
+| Claude Code, no API key | Ask it: *Build context/ for this database with dbtruth. I have no API key.* | The joins your schema declares and the ones Claude proposes beyond them, measured, on the plan you already have |
 | An [Anthropic API key](https://console.anthropic.com) | `npx dbtruth` | The same, and a summary of the whole database; about $0.10 to $0.25 a run for up to 30 tables |
 | Neither | `npx dbtruth` | The joins your foreign keys declare, measured |
 
@@ -116,7 +116,7 @@ It is one step of a workflow:
 - uses: FilipKalcic1/dbtruth-action@v1
   with:
     database-url: ${{ secrets.DBTRUTH_DATABASE_URL }}
-    dbtruth-version: 0.6.0
+    dbtruth-version: 0.7.0
 ```
 
 The whole workflow, and which database to give it: [CI](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/check-and-ci.md#ci). `npx dbtruth check` measures them the same way on your own machine. The Action is free on public repositories, and on private ones until the [Team tier](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/check-and-ci.md#team-tier) opens; the command line stays free.

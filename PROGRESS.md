@@ -8357,3 +8357,32 @@ of each lost point, in the format of section 4.7 of the plan.
   Postgres 18). `npm run acceptance -- --task T12.10`: 100/100 over 21 checks,
   the two manual items and the sabotage record.
 - Commit: T12.10: The README: what it shows is real, what it promises can be checked (score 100)
+
+## T12.11 Release 0.7.0 prepared
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T11.6's entry here and in NOTES,
+  the record of how 0.6.0 was prepared; `.github/workflows/release.yml`.
+- Version 0.7.0 by `npm version --no-git-tag-version`, and in the three
+  workflow steps the pages give: the test on them went red with the version
+  raised and the pages untouched, as it is there to do.
+- The upgrade note at the head of the CHANGELOG's section was checked against
+  the code: a run clears the files an older version left (`src/write.ts`), and
+  `--reveal` shows a hidden column only with `--with-samples`.
+- Fourteen checks moved, all named in NOTES: each is one a release has to move.
+- The first step of the release workflow, run by hand on this tree: the version
+  is `package.json`'s, npm does not have it, no tag has it, and the CHANGELOG
+  gives the release its text.
+- Found on a last reading, and fixed: `SECURITY.md` on the MCP server's answers
+  (NOTES), and in the README "the ones it doesn't", which promised every join
+  the schema leaves out where only the proposed ones are measured.
+- Sabotage, four, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  517 tests, 506 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18);
+  on 18, 517 tests, 515 pass, 0 fail, 2 skipped (live).
+- `npm run acceptance` on 16: 58 of the 61 tasks at 100/100. T6.2 and T9.8
+  have no checks, and T12.6's need Postgres 18. There T12.6, T12.10 and T12.11
+  are at 100/100 too.
+- The other steps of the release workflow, typecheck, unit tests and build,
+  with no database at all: 263 tests, 263 pass.
+- Not done here, and not this session's to do: publishing.
+- Commit: T12.11: Release 0.7.0 prepared (score 100)
