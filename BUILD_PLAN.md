@@ -382,6 +382,7 @@ Overview:
 | T8.10 | Fan-out measured on a non-unique key | P0 |
 | T12.1 | A foreign key to a partitioned table is one join | P1 |
 | T12.2 | A conditional join that fans out keeps a query that reruns | P0 |
+| T12.3 | A member of the owning role bypasses row level security as the owner does | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2887,6 +2888,57 @@ numbers kept. Sabotage: the fan-out statement appended after the note again.
   join's and the fan-out's statements, and the note once, last.
 
 **Docs.** NOTES entry; CHANGELOG, under Unreleased.
+
+---
+
+#### T12.3 A member of the owning role bypasses row level security as the owner does (P1)
+
+**Why.** Postgres applies a relation's policies to every role except a
+superuser, a role with `BYPASSRLS`, and the relation's owner where the
+relation does not `FORCE ROW LEVEL SECURITY`; and the owner, there, is any
+role with the owner's privileges, so a member of the owning role that inherits
+them bypasses the policies too. T8.3's predicate compared `relowner` with
+`current_user` alone. Reproduced on a scratch database: a LOGIN role in the
+group role that owns `tickets` read all 100 of its rows, 50 of them ones the
+policy would hide, while `doctor` told it row level security filtered
+`tickets`, and a run left the dead-table claim over it unmeasured. Nothing
+was reported wrong; measurements were lost, for tables owned by a group role
+that application roles belong to, which is a common setup.
+
+**Build.**
+- `FILTERED_BY_ROW_SECURITY` becomes the server's own answer for the
+  connected role, `row_security_active(c.oid)`, which Postgres 9.5 and later
+  have. It covers the superuser, `BYPASSRLS`, the owner and a role with the
+  owner's privileges, and `FORCE ROW LEVEL SECURITY`, and reads flags and
+  memberships, never a policy. `doctor` and the extract still share the one
+  definition.
+- Every role this did not affect gets the same answer as before; a member of
+  the owning role that inherits its privileges is filtered only where the
+  relation forces the policy.
+
+**Edge cases.**
+- A member that does not inherit the owner's privileges (`NOINHERIT`): without
+  `SET ROLE` it is not the owner, so every policy filters it, as before.
+- A role with `BYPASSRLS`, which the fixture lacked: it bypasses every policy,
+  the one that forces the policy on its owner included.
+- The superuser, the owner and the owner of a relation that forces the policy
+  keep T8.3's tests, unchanged.
+
+**Tests.** `test/rls.test.ts`, over three roles added to `rls.sql`:
+`tickets_team`, a member of `tickets_owner` that inherits; `tickets_auditor`,
+a member that does not; and `rls_bypasser`, with `BYPASSRLS`. `doctor` and a
+full run for each. Sabotage: the comparison with `current_user` alone again;
+and membership taken without inheritance (`pg_has_role(..., 'MEMBER')`).
+
+**Acceptance.**
+- A1 `doctor` counts a member of the owning role that inherits its privileges
+  as the owner: of `rls`'s three relations, only the one that forces the
+  policy is filtered.
+- A2 In a full run, such a member measures a relation that does not force the
+  policy over all its rows, as the owner does, and nothing over one that does.
+
+**Docs.** NOTES entry; CHANGELOG, under Unreleased; `docs/setup.md`'s
+paragraph on row level security names the member of the owning role.
 
 ---
 

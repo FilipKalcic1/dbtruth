@@ -53,7 +53,9 @@ relation: every claim over it is `unverifiable` with the reason, never a
 confirmed dead table or a rejected join. `doctor` counts them before a run and
 the summary repeats the count. To measure them, run on a copy as a role that
 bypasses the policies: a superuser, a role with `BYPASSRLS`, or the relations'
-owner where they do not `FORCE ROW LEVEL SECURITY`.
+owner where they do not `FORCE ROW LEVEL SECURITY`. The owner, there, includes
+a member of the owning role that inherits its privileges, as a role does
+unless it was created `NOINHERIT`.
 
 No key yet? Leave its line out: `doctor` checks everything else without one,
 and a run writes what needs no model.

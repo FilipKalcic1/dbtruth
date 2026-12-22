@@ -16,6 +16,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   gives `$1`, which put the `;` ending the join's statement inside a comment,
   and a weighed branch lost the end of its fan-out statement. The numbers
   were right; the query handed out with them could not be rerun.
+- A member of the role that owns a table, inheriting its privileges, now
+  counts as the owner under row level security, as Postgres counts it: where
+  the table does not force its policies, the member's measurements over it are
+  taken. Up to 0.6.0 such a member was told the table was filtered, and every
+  claim over it came back `unverifiable`.
 
 ## 0.6.0 (2026-12-21)
 

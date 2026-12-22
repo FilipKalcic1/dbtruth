@@ -4307,6 +4307,37 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     the tests that split each kept query at its `;` and rerun every statement
     hold the order in place.
 
+- **T12.3: a member of the owning role bypasses row level security as the
+  owner does.** Whether a policy filters a relation for the connected role is
+  now the server's own answer, `row_security_active`, in place of T8.3's
+  comparison of the relation's owner with `current_user`.
+  - **Why.** Postgres passes over a relation's policies for its owner, where
+    the relation does not force them, and the owner there is any role with
+    the owner's privileges: a member of the owning role that inherits them,
+    which is how a group role that owns the tables and an application's login
+    roles are often set up. dbtruth told such a member that those relations
+    were filtered, and measured nothing over them. On a scratch database, a
+    login role in the group role that owns `tickets` read all 100 of its
+    rows, 50 of them rows the policy would hide, while `doctor` reported
+    `tickets` filtered and a run left the claim over it unmeasured.
+    Measurements were lost, never wrong. Found by an analysis of 0.6.0.
+  - **Why the server's answer.** Every bypass is Postgres's decision, so
+    asking it cannot drift from it: `row_security_active(oid)`, in every
+    supported version, covers the superuser, `BYPASSRLS`, the owner and a
+    role with its privileges, and `FORCE ROW LEVEL SECURITY`, from flags and
+    memberships. Nothing reads a policy, as before (R4). The `rls` fixture
+    gains a member that inherits, one that does not (`NOINHERIT`), and a role
+    with `BYPASSRLS`, a bypass T8.3 named and the fixture lacked; what each
+    reads was checked on the server before a line changed.
+  - **What it costs.** Nothing: one call per relation, in the two catalog
+    queries that already read the flags. Every other role gets the answer it
+    got before; the tests of T8.3 stand unchanged.
+  - **Deliberately not done.** dbtruth does not `SET ROLE`: a member that does
+    not inherit could become the owner and read every row, but which role
+    reads is the person's choice, and the role given is the role used. The
+    advice `doctor` prints, a role that bypasses the policies such as the
+    relations' owner, holds as it is; `docs/setup.md` names the member.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

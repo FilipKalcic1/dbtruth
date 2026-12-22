@@ -7919,3 +7919,48 @@ of each lost point, in the format of section 4.7 of the plan.
   not installed in this container). `npm run acceptance -- --task T12.2`:
   100/100 over 8 checks and the sabotage item; T12.1 still 100/100.
 - Commit: T12.2: A conditional join that fans out keeps a query that reruns (score 100)
+
+## T12.3 A member of the owning role bypasses row level security as the owner does
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, again before this task; T8.3's
+  task body and NOTES (the three bypasses, and why the owner case is the one
+  easy to get wrong); `FILTERED_BY_ROW_SECURITY` in `src/safety.ts` and its
+  two readers, the extract's relation listing and `doctor`'s count;
+  `test/fixtures/rls.sql` and `test/rls.test.ts`.
+- Why: found by an analysis of 0.6.0 and reproduced on a scratch database
+  before any code changed: a login role in the group role that owns a table
+  read every row of it, while `doctor` said row level security filtered it.
+- The decision that mattered: patch the comparison or ask the server. Postgres
+  decides every bypass itself (`check_enable_rls`), and `row_security_active`
+  is that decision for the current role, in every supported version, with no
+  error path and no read of a policy. A hand-written membership test is easy
+  to get subtly wrong: `pg_has_role(owner, 'MEMBER')` counts a NOINHERIT
+  member as the owner, which the server does not, and that wrong fix is the
+  second sabotage below.
+- The fixture first: three roles (a member that inherits, one that does not,
+  and one with `BYPASSRLS`, which T8.3 named and the fixture lacked), loaded
+  into the local cluster as CI loads it, and each role's reads checked on the
+  server: `tickets_team` 300 and 0, `tickets_auditor` 0 and 0,
+  `rls_bypasser` 300 and 50, with `row_security_active` agreeing for all five
+  roles.
+- Tests first: A1 and A2 red for the reason the task describes (`doctor`
+  said "filters 2 of 3 relations for tickets_team"; the join over tickets came
+  back unverifiable). The two edge-case tests, the NOINHERIT member and the
+  `BYPASSRLS` role, passed before the fix, by design: they pin answers the fix
+  must keep, and the second sabotage shows the first of them is not idle.
+- No test moved. T8.3's tests ran unchanged against the new predicate and the
+  grown fixture; T8.3 still scores 100.
+- Not changed: the line a filtered measurement carries in place of a query
+  ("pg_class.relrowsecurity is true for tickets and this role does not bypass
+  it") stays true as it is, and so does `doctor`'s advice.
+- Sabotage, two, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer installed as CI installs it:
+  `npm run verify` 465 tests, 463 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance -- --task T12.3`: 100/100 over 11 checks and the sabotage item.
+- The whole suite, run once before PgBouncer was installed: 94/100 over 53
+  tasks, as `main`'s last record over 50, with T12.1, T12.2 and T12.3 at 100.
+  Its only FAIL lines were T8.1's four PgBouncer checks, whose tests skip
+  without the binary. With it, T8.1 scores 100. T6.2, T9.7 and T9.8 have no
+  checks, as before.
+- Commit: T12.3: A member of the owning role bypasses row level security as the owner does (score 100)

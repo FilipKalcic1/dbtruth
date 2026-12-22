@@ -517,16 +517,14 @@ export function qualified(t: { schema: string; name: string }): string {
  */
 /**
  * Whether row level security filters the relation `c` for the connected role: the role sees only the rows its policies
- * allow, so what a measurement reads is a slice of the table. A role bypasses the policies three ways, and all three
- * have to be here or a bypassing role is told its relations are filtered: a superuser, a role with BYPASSRLS, and the
- * owner of a relation that does not FORCE ROW LEVEL SECURITY. Read by `extract` for the relations and by `doctor` for
- * its count; one definition, so neither can drift from the other (T8.3).
+ * allow, so what a measurement reads is a slice of the table. The server's own answer, which reads flags and
+ * memberships and never a policy: a superuser and a role with BYPASSRLS pass over every policy, and so does the owner
+ * of a relation that does not FORCE ROW LEVEL SECURITY, where the owner is any role with the owner's privileges. That
+ * includes a member of the owning role that inherits them, which a comparison with current_user alone, up to 0.6.0,
+ * told its relations were filtered (T12.3). Read by `extract` for the relations and by `doctor` for its count; one
+ * definition, so neither can drift from the other (T8.3).
  */
-export const FILTERED_BY_ROW_SECURITY =
-  `(c.relrowsecurity
-     AND NOT (SELECT r.rolsuper OR r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user)
-     AND NOT (c.relowner = (SELECT r.oid FROM pg_roles r WHERE r.rolname = current_user)
-              AND NOT c.relforcerowsecurity))`;
+export const FILTERED_BY_ROW_SECURITY = "row_security_active(c.oid)";
 
 export const DESCRIBED_RELATIONS =
   "c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' " +

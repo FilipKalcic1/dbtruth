@@ -22,6 +22,9 @@ const asRole = (role: string) => FIXTURE_URL.replace(/\/\/[^@]*@/, `//${role}:${
 const BYPASSES = FIXTURE_URL.replace(/\/[^/]+$/, "/rls"); // the fixture's superuser
 const FILTERED = asRole("tenant_blind"); // every policy filters it
 const OWNER = asRole("tickets_owner"); // owns tickets, which does not FORCE, so it bypasses that one
+const TEAM = asRole("tickets_team"); // a member of tickets_owner that inherits its privileges: the owner, to Postgres
+const AUDITOR = asRole("tickets_auditor"); // a member of tickets_owner that does not inherit them: filtered, as any role
+const BYPASSER = asRole("rls_bypasser"); // has BYPASSRLS, so every policy passes over it
 const CANARY = /canary-pii/i;
 const LIMIT = { timeout: 120_000 };
 
@@ -146,4 +149,46 @@ test("A3 the owner of a relation that forces the policy is filtered by it, and m
   // A superuser bypasses both, so neither is filtered for it.
   const { verified: superuser } = await offline(BYPASSES);
   assert.equal(superuser.verdicts["suspicion:dead_table:forced"]!.status, "rejected", "50 rows, so not dead");
+});
+
+// T12.3: Postgres counts a role with the owner's privileges as the owner, so a member of the owning role that inherits
+// them bypasses the policy where the owner does. Up to 0.6.0 the owner was compared with the connected role alone.
+
+test("A1 doctor counts a member of the owning role as the owner: only the relation that forces the policy is filtered", LIMIT, async () => {
+  const team = (await lines(TEAM)).find((l) => /row level security/.test(l));
+  assert.match(team ?? "", /^note row level security filters 1 of 3 relations for tickets_team: /, team ?? "(no line)");
+});
+
+test("A2 a member of the owning role measures a relation that does not force the policy over all its rows, and nothing over one that does", LIMIT, async () => {
+  const { verified } = await offline(TEAM);
+  const joined = verified.verdicts["relationship:tickets.agent_id->agents.id"]!;
+  const dead = verified.verdicts["suspicion:dead_table:tickets"]!;
+  const forced = verified.verdicts["suspicion:dead_table:forced"]!;
+  assert.equal(joined.status, "confirmed", `the member reads tickets as its owner does: ${JSON.stringify(joined)}`);
+  assert.equal(joined.measurement.numbers.total, 300, "all 300 rows");
+  assert.equal(dead.status, "rejected", `tickets holds rows, so it is not dead: ${JSON.stringify(dead)}`);
+  assert.equal(dead.measurement.numbers.count, 300);
+  assert.equal(forced.status, "unverifiable", `forced forces the policy on its owner, so on the member too: ${JSON.stringify(forced)}`);
+  assert.match(forced.skipped!, /row level security filters forced for this role/, forced.skipped!);
+});
+
+test("a member of the owning role that does not inherit its privileges is filtered by every policy, as any other role is", LIMIT, async () => {
+  const auditor = (await lines(AUDITOR)).find((l) => /row level security/.test(l));
+  assert.match(auditor ?? "", /^note row level security filters 2 of 3 relations for tickets_auditor: /, auditor ?? "(no line)");
+  const { verified } = await offline(AUDITOR);
+  for (const id of ["suspicion:dead_table:tickets", "suspicion:dead_table:forced", "relationship:tickets.agent_id->agents.id"]) {
+    const verdict = verified.verdicts[id]!;
+    assert.equal(verdict.status, "unverifiable", `${id}: without SET ROLE it is not the owner: ${JSON.stringify(verdict)}`);
+    assert.match(verdict.skipped!, /row level security/, verdict.skipped!);
+  }
+});
+
+test("a role with BYPASSRLS measures every relation, the one that forces the policy on its owner included", LIMIT, async () => {
+  assert.equal((await lines(BYPASSER)).find((l) => /row level security/.test(l)), undefined, "no line when nothing is filtered");
+  const { verified } = await offline(BYPASSER);
+  assert.equal(verified.verdicts["relationship:tickets.agent_id->agents.id"]!.measurement.numbers.total, 300);
+  assert.deepEqual(
+    ["tickets", "forced"].map((t) => [verified.verdicts[`suspicion:dead_table:${t}`]!.status, verified.verdicts[`suspicion:dead_table:${t}`]!.measurement.numbers.count]),
+    [["rejected", 300], ["rejected", 50]],
+  );
 });
