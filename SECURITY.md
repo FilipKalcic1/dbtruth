@@ -36,8 +36,9 @@ Comments and view definitions are sent as the database holds them, whole.
 (by default at most 50 distinct values, none longer than 30 characters, and
 at least two rows per value on average: the rule in docs/privacy.md), and 15
 sample rows per relation that show only those columns, declared key columns
-that are not text, and a column named by `--reveal table.column`; every other
-cell is `"[hidden]"`. A hidden value is never read out of the database.
+whose type can hold no text, and a column named by `--reveal table.column`;
+every other cell is `"[hidden]"`. A hidden value is never read out of the
+database.
 
 **With `--hide table.column`** a column's values stay in the database whatever
 else would show them: no value list, no sample cell, no year range, no

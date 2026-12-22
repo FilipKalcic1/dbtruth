@@ -500,17 +500,27 @@ export function errorMessage(e: unknown): string {
 
 // ---------- Postgres type families, by declared type, never by column name ----------
 
+/** The functions that print numbers, uuids, dates and times, booleans, enums, network addresses and bit strings. */
+const PRINT_NO_TEXT: readonly string[] = [
+  "int2out", "int4out", "int8out", "numeric_out", "float4out", "float8out", "cash_out", "oidout", "uuid_out",
+  "date_out", "time_out", "timetz_out", "timestamp_out", "timestamptz_out", "interval_out", "boolout", "enum_out",
+  "inet_out", "cidr_out", "macaddr_out", "macaddr8_out", "bit_out", "varbit_out",
+];
+
 /**
- * "text" for free-text families, "time" for dates and timestamps, "other" for everything else.
- * Arrays are "other": their values are neither a text key nor a single date.
+ * Whether a type's values can hold no text, as a condition on pg_type t. It asks which function prints them: a domain
+ * takes that from the type under it, however deep, and neither the type's name nor its schema changes it. The list is
+ * closed, so any other type counts as one that can: text under any name, json, bytea; an array, a range or a composite
+ * type, whose own entry does not say what it holds; and a type an extension adds.
  */
-export function typeFamily(type: string): "text" | "time" | "other" {
+export const HOLDS_NO_TEXT = `t.typoutput = ANY ('{${PRINT_NO_TEXT.map((f) => `pg_catalog.${f}`).join(", ")}}'::regproc[])`;
+
+/** A date or a timestamp, as the catalog writes a column's type; an array of them is not, its values being no single date. */
+export function isTimeType(type: string): boolean {
   const trimmed = type.trim().toLowerCase();
-  if (trimmed.endsWith("[]")) return "other";
+  if (trimmed.endsWith("[]")) return false;
   const base = trimmed.replace(/\(.*\)/, "").trim();
-  if (["text", "character varying", "character", "varchar", "char", "citext", "name", "json", "jsonb", "xml", "bytea"].includes(base)) return "text";
-  if (base.startsWith("timestamp") || base === "date") return "time";
-  return "other";
+  return base.startsWith("timestamp") || base === "date";
 }
 
 /** smallint, integer or bigint, as the catalog writes a column's type; an array of them, or a domain over one, is not. */

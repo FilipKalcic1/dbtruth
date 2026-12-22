@@ -344,6 +344,12 @@ test("prompt A says values are sent only when allowed, and what their absence me
   );
 });
 
+test("prompt A says which declared keys are shown, not that every one is", () => {
+  const a = prompt("contextualize");
+  assert.ok(!a.includes("key columns are always shown"), "contextualize.md no longer says that every declared key is shown: one whose type can hold text is not");
+  assert.ok(a.includes("When values are sent, a declared primary or foreign key column is shown too, unless its type can hold text."), "contextualize.md says which are");
+});
+
 test("prompt A proposes the foreign keys a partitioned table's partitions declare, as stated relationships of the table", () => {
   assert.ok(
     prompt("contextualize").includes('"partitionForeignKeys", each with how many partitions declare it: propose each as a relationship of the partitioned table, basis "stated", like its own foreignKeys.'),

@@ -30,7 +30,7 @@ test("a column shown for its key, or revealed, lists its values only when they r
   // The catalog: one table of 100 rows keyed by id, whose 40 non-null ids are all different (the other rows hold null).
   const replies: Row[][] = [
     [relation(1, "t", 100, 1)],
-    [{ oid: 1, attnum: 1, name: "id", type: "integer", nullable: true, comment: null }],
+    [{ oid: 1, attnum: 1, name: "id", type: "integer", nullable: true, comment: null, non_text: true }],
     [{ oid: 1, contype: "p", conkey: [1], refoid: 0, confkey: null, local: true }],
   ];
   const asked: string[] = [];

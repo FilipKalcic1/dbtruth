@@ -33,6 +33,16 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 - A view that fails with the code of a lost connection, because a function
   raises it or a foreign table's server is down, is reported as not measured.
   Up to 0.6.0 it stopped the whole run with `database connection lost`.
+- A declared key is shown whatever its values only when its type can hold no
+  text: a number, a uuid, a date or time, a boolean, an enum, a network address
+  or a bit string, or a domain over one of these. Up to 0.6.0 any type not
+  named like a text type passed. So the values of a key typed as a domain over
+  text, or as `citext` installed outside the search path, were in the sample
+  rows `--with-samples` sends. And with or without that flag, a join's
+  condition could be measured on such a key of at most 50 short values, which
+  tells whether a guessed value exists. A key typed as an array, a range, a
+  composite type or a type an extension adds is now hidden too, whatever it
+  holds; `--reveal table.column` shows one.
 
 ## 0.6.0 (2026-12-21)
 

@@ -384,6 +384,7 @@ Overview:
 | T12.2 | A conditional join that fans out keeps a query that reruns | P0 |
 | T12.3 | A member of the owning role bypasses row level security as the owner does | P1 |
 | T12.4 | A server's message that can quote a value is not passed on | P0 |
+| T12.5 | A declared key whose type can hold text is not shown | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2787,10 +2788,10 @@ A codebase analysis of 0.6.0 (commit `c447934`, 2026-12-21) reproduced each
 defect it reports on Postgres 16 before any code changed. The three with a
 one-line cause came first. The fourth, a server's error message that quotes a
 value and reaches prompt A in the default mode, wanted a decision, which T12.4
-makes. It found more: a key typed as a domain over text shown in sample rows,
-a dead-table age that reads whole tables, and two relations that share a
-per-table file name. Those want decisions this phase does not make and are not
-planned here.
+makes. A fifth, a key typed as a domain over text shown in sample rows, is
+T12.5. It found more: a dead-table age that reads whole tables, and two
+relations that share a per-table file name. Those want decisions this phase
+does not make and are not planned here.
 
 #### T12.1 A foreign key to a partitioned table is one join (P1)
 
@@ -3035,6 +3036,74 @@ pooler's error not taken for one; and no words kept at all.
 rows it touches; `docs/privacy.md`, what is told of a statement that fails;
 guarantee 7 in `safety.ts`. NOTES entry, which names what it reverses in T5.1
 and T9.5; CHANGELOG, under Unreleased.
+
+#### T12.5 A declared key whose type can hold text is not shown (P0)
+
+**Why.** A declared key column is shown whatever its values, an identifier by
+declaration, unless its type is text (0.1.6). Whether it is was read from the
+type's name as the catalog prints it, against a list. A domain over text has a
+name of its own, and `citext` installed in a schema outside the search path is
+printed with that schema, as T3.1's notes say; neither is on the list, so both
+were shown. Reproduced on a scratch database, a key typed `email_address`, a
+domain over text, beside the same key typed `text`:
+- with `--with-samples` the request carried fifteen addresses of the first,
+  one per sample row, and `"[hidden]"` for the second;
+- by default, with no sample row sent, a condition on the first was measured:
+  `email = 'person7@...'` over 1 row, and an address no row holds over 0, so
+  that the answer tells which address exists. On the second both are refused,
+  as T5.1 has it. A condition is measured only on a column with few, short
+  values, so this needs a key of at most 50 of them, none over 30 characters.
+
+Other types hold text and are not on the list either: `hstore` and `ltree`, an
+array, a composite type with a text field, a range over text. Each can be a
+key.
+
+**Build.**
+- A type is judged by the function that prints its values
+  (`pg_type.typoutput`), which a domain takes from the type under it, however
+  deep, and which neither the type's name nor its schema changes.
+- A declared key is shown only when that function is one of a closed list:
+  those of numbers, uuids, dates and times, booleans, enums, network addresses
+  and bit strings. Any other type may hold text and counts as text: text under
+  any name, `json`, `bytea`; an array, a range or a composite type, whose own
+  entry does not say what it holds; and a type an extension adds.
+- The mark travels beside the catalog's columns, as `nondeterministic` does: in
+  nothing that is sent or written, and not in the schema's fingerprint.
+- `typeFamily` answered two questions by the printed name. The one about text
+  goes; the one about dates stays, as `isTimeType`, with the same answers.
+- Prompt A says that declared keys are always shown. It was not so for a text
+  key; it now says which are.
+
+**Edge cases.**
+- A domain over a domain; a domain over `citext`; an array of a domain.
+- A foreign key column, as well as a primary key; a key over two columns, one
+  of each kind, each judged by its own type.
+- A key hidden for its type whose values are few and repeat: categorical by
+  its values, and shown, as any column is.
+- `--reveal` shows such a key, and `--hide` still wins over it.
+- A domain over a number, a uuid, a date or an enum: shown, as its base is.
+
+**Tests.** `test/keys.test.ts`, on a copy of the fixture: a table keyed by each
+type a key can have and one that points at it, read in the request the command
+line writes with `--with-samples`, and guesses at a key's value given to a run
+with `--claims`. `test/mcp.test.ts`: the same guesses by `measure_join`.
+Sabotage: the printed name judged by the old list again; the category `S` alone
+for text; a domain judged by its own entry; a type off the list shown; every
+key hidden; and the mark left in what is sent.
+
+**Acceptance.**
+- A1 With `--with-samples` the request holds no value of a declared key whose
+  type can hold text, whatever the type is called, and still holds its type,
+  null rate, distinct count and longest value.
+- A2 A declared key whose type holds none is shown as before, and so is one
+  typed as a domain over such a type.
+- A3 A condition on a declared key whose type can hold text is not measured,
+  and the answer for a value that exists is the one for a value that does not:
+  `measure_join`, and a run given `--claims`.
+
+**Docs.** `docs/privacy.md` and `SECURITY.md`, the rule on declared keys; prompt
+A's sentence on it. NOTES entry, and the part on string matching, which names
+`typeFamily`; CHANGELOG, under Unreleased.
 
 ---
 

@@ -4396,17 +4396,78 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     schema; the name is one the catalog holds. Nothing is read from the
     severity, which the driver gives only in the server's language.
 
+- **T12.5: a declared key whose type can hold text is not shown.** A declared
+  key is an identifier by declaration and is shown whatever its values, but
+  for text, which 0.1.6 hid. What counts as text is now asked of the catalog,
+  not read from the type's name.
+  - **Why.** `typeFamily` compared the printed name with a list of eleven. A
+    domain over text prints its own name, and `citext` outside the search path
+    prints as `extensions.citext`: T3.1 saw the second and left it. Neither was
+    on the list, so a key typed `email_address` was in the sample rows of
+    `--with-samples`, fifteen addresses a table. Found by an analysis of
+    0.6.0, which named the domain and `citext`; a test over every kind of type
+    a key can have found thirteen more that gave the value up, `hstore`,
+    `ltree`, arrays and composite types among them.
+  - **The default mode had a way too,** which the analysis missed: `verify`
+    measures a condition on a column that is shown and has few, short values.
+    Over such a key, `measure_join` or a run with `--claims` counted 1 row for
+    an address a member has and 0 for one nobody has. T5.1 refuses both on a
+    text key, in the same words, and now does on these.
+  - **The function that prints a type's values says what they can hold.** A
+    domain takes `typoutput` from the type under it, however deep, and no name
+    or schema moves it. `HOLDS_NO_TEXT` in `safety.ts` lists the functions of
+    numbers, uuids, dates and times, booleans, enums, network addresses and
+    bit strings, 23 of them; whatever is off the list counts as text. The
+    category Postgres gives a type (`typcategory`), which the analysis
+    suggested, is inherited too, but `S` is only the string types: `jsonb`,
+    `hstore`, an array and a composite type are other letters, and `N`, the
+    numbers, has `regrole` and `regclass`, which print names.
+  - **Checked beyond the tests.** With every contrib extension installed, the
+    list picks the same 25 types on Postgres 12, 14, 16 and 18, each a number,
+    a date or the like. A function that did not exist would fail the column
+    listing, and the run with it: all 23 are in Postgres's source, once each,
+    from 12 to 19. The new join in that listing adds 0.3 ms over 300 relations
+    and about 10 ms over 1,500 of twelve columns each.
+  - **What it costs.** A key that holds no text but whose type is off the list
+    is hidden as well: an array of numbers, a range of dates, such as the
+    period in a key `WITHOUT OVERLAPS` of Postgres 18, `isbn13`, `xid8`,
+    `pg_lsn`. Its type, null rate and counts are still sent, and `--reveal`
+    shows it. A `check` whose snapshot holds a condition on a key now hidden
+    lists that claim as not measured, which fails no build.
+  - **Prompt A said that declared keys are always shown,** which has not been
+    so for a text key since 0.1.6. It now says which are.
+  - `typeFamily` had one question left, whether a type is a date, and is now
+    `isTimeType`, with the same answers. One fake catalog reply in
+    `test/extract.test.ts` gained the new field.
+  - **Deliberately not done.** `isTimeType` still reads the printed name. A
+    domain over `date` has no year range and ages no table, and one over a
+    number whose name starts with `timestamp` is taken for a time, which fails
+    its table's statistics (`date_part(unknown, bigint)`): the table is then
+    reported as not measured. Two `citext` columns are still compared by text
+    equality where `citext` is outside the search path (T3.1's notes).
+
+- **The scale test's budget is 0.03 s, not 0.3.** "300 tables: the budget is
+  respected and output still renders" needs a budget too small for 300 tables.
+  0.3 s was not: CI's Postgres 12 on Node 22 sampled all 300 in it, and the
+  test failed. The 0.3.0 entry's "which 300 tables always exhaust" was wrong
+  about that number. At 0.03 s a run samples a few dozen at most. Its
+  assertions are unchanged. A change to an earlier task's test, decided by the
+  owner. Not done: a budget of 0, which samples no table, so the model claims
+  nothing and nothing is left to run out.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
-- `typeFamily` in `safety.ts` names the Postgres type families whose values
-  are free text or dates. It decides visibility by type, which the spec
+- `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print
+  the types whose values can hold no text. It decides which declared keys are
+  shown by what their type is, not by what it is called, which the spec
   allows; it never reads a column's name or values.
 - `schemas.ts` matches a claim's table name to an extracted table (exact,
   then case-insensitive, on the display or the qualified name) when the
   model's reply is validated, and spells it as the extract does from then on.
 - `safety.ts` checks that a statement begins with SELECT or WITH, quotes
   identifiers, and parses one line of `.env`.
-- `verify.ts` recognises timestamp types for the dead-table measurement, and
+- `isTimeType` in `safety.ts` recognises dates and timestamps, by declared
+  type, for a hidden column's year range and the dead-table measurement, and
   `isIntegerType` in `safety.ts` the integer types, by declared type, for
   where a join's orphans fall. It also picks the joins that are weighed
   against other keys, and those keys.

@@ -8019,3 +8019,74 @@ of each lost point, in the format of section 4.7 of the plan.
   was reworded, and `npm run verify` ran again on the tree as committed, with
   the same counts.
 - Commit: T12.4: A server's message that can quote a value is not passed on (score 100)
+
+## T12.5 A declared key whose type can hold text is not shown
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, again before this task; NOTES on
+  0.1.6, which hid a text key, and on T3.1, which saw that `citext` outside
+  the search path is not taken for text and left it; every caller of
+  `typeFamily`, and every place that reads whether a column is shown.
+- Why: found by an analysis of 0.6.0 (F3). Reproduced through the command line
+  before any code changed, on the finding's own SQL: the request that
+  `--with-samples` writes held 60 marked values, and holds none after the fix.
+- Reading who else asks whether a column is shown turned up a second way out,
+  which the analysis missed and which needs no flag: `verify` measures a
+  condition on such a key, so a guessed address answered "confirmed 1" when it
+  existed and "empty" when it did not. After the fix both get the answer a
+  plain text key gets. A3 is there for it.
+- The decision that mattered: what says that a type can hold text. Not its
+  name, which is what was wrong, and not the letter Postgres files it under,
+  the analysis's own suggestion, which would have left `jsonb`, `hstore`,
+  arrays and composite types shown. By the function that prints its values,
+  against a closed list, so that a type nobody thought of is hidden.
+- Tests first: A1, the test on edges, both of A3 and the prompt's test red for
+  the reason the task gives. A1 listed fifteen kinds of key that gave a marked
+  value up, where the analysis had named two. A2 passed before the fix, by
+  design: it pins what must stay shown.
+- Two sabotages were red with a message that named the wrong thing: a table
+  whose every column is hidden has no sample row to read. Each table in the
+  test now has a column that is shown, and the message names the key.
+- One existing test changed: the fake catalog in `test/extract.test.ts` answers
+  the new field (NOTES).
+- On the other versions CI runs: the tests that need a database, 230 on each,
+  passed on 18 (228, 2 skipped, live), and on 12 and 14 but for one, which
+  creates an ICU collation; those two builds have no ICU, as T12.4 records.
+- Sabotage, nine, then one for each of the 23 functions on the list and twelve
+  that must not be on it, each in a copy of the tree and each red: see
+  `acceptance/manual.json`.
+- Found on the way, the same without this change, and left for tasks of their
+  own. A foreign key with a `PERIOD` (Postgres 18) is measured by the equality
+  of its ranges: one the server enforces read rejected, 0 of 100 rows. And a
+  domain over a number whose name starts with `timestamp` leaves its table not
+  measured (NOTES).
+- Gates as a non-root user, with PgBouncer installed as CI installs it:
+  `npm run verify` 476 tests, 474 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance`, every task in one run: T12.5 100/100 over 13 checks and the
+  sabotage item, and 94/100 over 55 tasks, as before, with no FAIL line; T6.2,
+  T9.7 and T9.8 have no checks. After that run only `NOTES.md`,
+  `docs/privacy.md` (rewrapped) and this file changed; `npm run verify` and
+  every check that reads a document ran again on the tree as committed, with
+  the same result.
+- Commit: T12.5: A declared key whose type can hold text is not shown (score 100)
+
+## The scale test's budget race, second time (no task of its own, so no score)
+### Iteration 1: `npm run verify` green
+- Failing output: CI on T12.5's commit, Postgres 12 on Node 22, one of eight
+  jobs: `not ok 328 - 300 tables: the budget is respected and output still
+  renders`. The machine sampled all 300 tables within the test's 0.3 s.
+- Cause: the test's own number. The fix after T1.4 took "no machine samples
+  300 tables in 0.3 s" for granted, and one does.
+- Fixed: `budgetSeconds` 0.03 in that test, every assertion as it was. Section
+  4.4 leaves an existing test to the owner, who was asked and chose this.
+- Measured on Postgres 16 with a script that repeats the test's run (not in
+  the repository): 0.3 s sampled 154 to 300 tables, and 2 of 20 runs would
+  fail; 0.03 s sampled 16 to 34, and none of 70 would, 45 of them three at
+  once.
+- Sabotage, in a copy of the tree: the budget checks taken out of `query` in
+  `src/safety.ts` and of the sampling loop in `src/extract.ts`. The test failed
+  with "some measurements ran out of budget".
+- Read for the same assumption, that a small budget or timeout is too little
+  for a fast machine: every test that sets one. No other has it. They use a
+  budget of 0, or a `pg_sleep` longer than the limit.
+- Gates as a non-root user, with PgBouncer: `npm run verify` 476 tests, 474
+  pass, 0 fail, 2 skipped (live).

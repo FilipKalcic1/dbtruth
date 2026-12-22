@@ -15,12 +15,12 @@ measurements read them. You still know its name, type, null rate, distinct
 count and longest value, and for a hidden date or timestamp column
 "years": the years of its oldest and newest value. Never call a column or
 its values hidden, and never write that a column cannot be inspected,
-tested or verified. When values are sent, declared primary and foreign key
-columns are always shown. A "rowEstimate" of -1 means the
-size is unknown but at least the sample size; it is not an empty relation.
-A relation with "unmeasured" could not be sampled, for the reason it gives,
-such as a role that may not read it: its null rates and distinct counts are
-0 because nothing was measured.
+tested or verified. When values are sent, a declared primary or foreign key
+column is shown too, unless its type can hold text. A "rowEstimate" of -1
+means the size is unknown but at least the sample size; it is not an empty
+relation. A relation with "unmeasured" could not be sampled, for the reason
+it gives, such as a role that may not read it: its null rates and distinct
+counts are 0 because nothing was measured.
 
 A view carries its SQL in "definition": it has no rows of its own, so never
 call a view dead or a duplicate of the tables it reads. A materialized view
