@@ -4876,6 +4876,14 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     key never leaves the machine, since the request drops it; one around the
     model's name shows, because that line prints the name in quotes.
 
+- **T13.4: a test for the column of a problem over two tables.** Nothing in
+  `src/` changed. `check` looks for the column in the first of the problem's
+  tables, where the claim puts it, and is right to. But changed on purpose to
+  look in every one of them, or in the last, no test noticed. A problem over
+  `orders` and `customers` with the column `status` would then read `stale`
+  because `customers` never had one, and `stale` fails a build by default. Found
+  while the Action was checked, by changing lines and seeing which test fails.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

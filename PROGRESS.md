@@ -8503,3 +8503,16 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
   522 tests, 511 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
 - Commit: T13.3: Spaces around the database URL are left out (score 100)
+
+## T13.4 The column of a problem over two tables: a test
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `claimNames` in `src/check.ts` and
+  the tests on `stale`.
+- One test, three cases: a second table that never had the column, the first
+  table without it, the second table gone. The code was right, so the test is
+  green on it; what shows that it looks is the sabotage.
+- Sabotage, four, each red: see `acceptance/manual.json`. Two of them, the
+  column looked for in every table and in the last, are red by this test alone.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  523 tests, 512 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.4: The column of a problem over two tables: a test (score 100)

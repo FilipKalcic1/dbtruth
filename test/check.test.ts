@@ -186,6 +186,16 @@ test("a claim is stale when the database lost a name it uses, unless the snapsho
   assert.deepEqual(classes(invented), [["unchanged", undefined]]);
 });
 
+test("a problem over two tables has its column in the first: the second is not asked for it", () => {
+  const twice: Claims["suspicions"][number] = { kind: "duplicate_entity", tables: ["orders", "customers"], column: "status", detail: "the same thing twice" };
+  const id = suspicionId(twice);
+  const before = snapshotOf({ [id]: verdict("confirmed") }, { suspicions: [twice] });
+  const now = (catalog: CatalogRelation[]) => diff(before, { database: "shop", schema: schemaOf(catalog), verdicts: { [id]: verdict("confirmed") } }, config).claims.map((c) => [c.class, c.missing]);
+  assert.deepEqual(now(CATALOG), [["unchanged", undefined]], "customers never had a status, so nothing is lost");
+  assert.deepEqual(now([relation("orders", ["id", "customer_id"]), CATALOG[1]!]), [["stale", "orders.status"]], "the first table lost it");
+  assert.deepEqual(now([CATALOG[0]!]), [["stale", "customers"]], "the second table is gone");
+});
+
 test("a claim whose condition names a column the database lost is stale", () => {
   const shipped = { ...JOIN, when: { column: "status", equals: "shipped" } };
   const id = relationshipId(shipped);
