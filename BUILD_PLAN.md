@@ -388,6 +388,7 @@ Overview:
 | T12.6 | A foreign key with a PERIOD is measured as the server holds it | P0 |
 | T12.7 | A domain is a date by its type, not by its name | P1 |
 | T12.8 | Every relation gets a file and a name of its own | P1 |
+| T12.9 | The dead-table age is read from an index or a sample before every row | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2792,9 +2793,8 @@ defect it reports on Postgres 16 before any code changed. The three with a
 one-line cause came first. The fourth, a server's error message that quotes a
 value and reaches prompt A in the default mode, wanted a decision, which T12.4
 makes. A fifth, a key typed as a domain over text shown in sample rows, is
-T12.5. Two relations that share a per-table file name are T12.8. It found more:
-a dead-table age that reads whole tables. That wants a decision this phase does
-not make and is not planned here.
+T12.5. Two relations that share a per-table file name are T12.8, and a
+dead-table age that reads whole tables is T12.9, once the owner had decided it.
 
 #### T12.1 A foreign key to a partitioned table is one join (P1)
 
@@ -3272,6 +3272,73 @@ name, and none; `--hide` without the name `context/` gives.
 
 **Docs.** `docs/agents.md`, on `context`; `docs/setup.md`, the row on an unknown
 table. NOTES entry; CHANGELOG, under Unreleased.
+
+#### T12.9 The dead-table age is read from an index or a sample before every row (P1)
+
+**Why.** The age of a table suspected dead is `max(c) FILTER (WHERE c <= now())`
+over every date and timestamp column, and Postgres answers no aggregate with a
+`FILTER` from an index. So the statement reads every row, on exactly the tables
+too large to be counted; one that needs more than the statement timeout leaves
+the claim `unverifiable`, its budget spent. Reproduced on 10 million rows,
+2.1 GB, with an index on each of its two timestamp columns: 270,271 blocks
+read for a value each index holds at its end.
+
+**Build.**
+- Of a table larger than `sampleRows`, a column that an index leads with is
+  read by a subquery of its own, `(SELECT max(c) FROM t WHERE c <= now())`,
+  which is one lookup in that index. The other columns keep the `FILTER` form
+  and share one read; with none left, the table is not read.
+- Where some are left, that one read is of a sample first, the sample the
+  statistics are taken over. A value within `staleAfterDays` there proves the
+  table alive: the claim is rejected, and the number kept is `ageDaysAtMost`,
+  since the newest value may be newer still. Otherwise, a sample that failed or
+  held no date included, every row is read, as before. The owner chose this
+  over reading every row always and over leaving such a table unmeasured.
+- Which columns those are is asked of the catalog, when a large table is
+  suspected dead and has a column to date it by: a valid B-tree index over
+  every row, the column first, in the type's default order.
+- `ageDays` means what it did: the newest value up to now over every date and
+  timestamp column. No verdict moves, but for a claim that timed out: only
+  every row, or the indexes, can call a table dead.
+- Prompt B is told what `ageDaysAtMost` is.
+
+**Edge cases.**
+- Nulls, dates to come, `infinity` and a column with no value at all.
+- A partitioned table, by an index on the parent, and a materialized view.
+- An index that cannot answer: partial, on an expression, the column second,
+  hash, BRIN, or invalid. Its column is read like one with none.
+- A sample whose newest value is exactly `staleAfterDays` old settles the claim;
+  one a day older does not. A lone recent row the sample missed is found by the
+  read of every row.
+- A small table is counted, so read whole whatever its indexes: the same
+  statement as before, and nothing asked of the catalog.
+- A catalog that does not answer: every column is read as before.
+- A column typed as a domain over a date (T12.7) is looked up in its index like
+  any other. For `check`, a snapshot whose number is `ageDaysAtMost` dated the
+  table, so the table is dated by its domains again.
+
+**Tests.** `test/deadtable.test.ts`, on copies of the fixture with tables of
+60,000 rows: what the plan of the kept query reads, and its numbers against
+those of the statement that reads every row. `test/verify.test.ts`: when the
+catalog is asked, what follows when it does not answer, and where a sample
+settles the claim. `test/verdict.test.ts` and `test/write.test.ts`: the new
+number. Sabotage: the indexes ignored; a partial or an invalid index taken for
+a whole one; the bound at `now()` dropped from the lookup; the columns with no
+index left out; a sample trusted to call a table dead; no sample read; and a
+snapshot's `ageDaysAtMost` not taken for a date.
+
+**Acceptance.**
+- A1 The age of a large table whose date and timestamp columns each lead an
+  index is read without a scan of it, and dead and live tables get the
+  verdicts they are due.
+- A2 The age read from indexes is the number a read of every row gives.
+- A3 With nothing recent in a sample, the columns no index can answer for are
+  read whole, in one scan, and only that calls a table dead.
+- A4 A recent value in a sample keeps a table alive without a scan of it, and a
+  recent row the sample missed still does, by the scan.
+
+**Docs.** `docs/how-it-works.md`, what the age costs. NOTES entry; CHANGELOG,
+under Unreleased.
 
 ---
 

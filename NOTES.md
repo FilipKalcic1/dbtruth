@@ -4589,6 +4589,57 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     `"a.b".c`.
 
 
+- **T12.9: the dead-table age is read from an index or a sample before every
+  row.** Of a table larger than `sampleRows`, each date or timestamp column that
+  an index leads with is a subquery of its own. For the columns that have none
+  a sample is read, and every row only when nothing in it is recent.
+  - **Why.** `max(c) FILTER (WHERE c <= now())` is an aggregate Postgres does
+    not answer from an index, so the age read every row, and timed out on the
+    largest tables, the ones a run can least count. Found by an analysis of
+    0.6.0.
+  - **What it saves.** Measured through `verify`, on Postgres 16, over tables of
+    10,000,000 rows (2.1 GB, in memory) with two timestamp columns: the median
+    of seven, the catalog read included, and the 8 kB blocks the kept query
+    reads.
+
+    | Table | Before | After |
+    |---|---|---|
+    | alive, an index on both columns | 397 ms, 270,271 blocks | 1.5 ms, 8 blocks |
+    | alive, an index on one | 416 ms, 270,271 blocks | 9.4 ms, 1,392 blocks |
+    | alive, no index | 432 ms, 270,271 blocks | 10 ms, 1,388 blocks |
+    | dead, no index | 387 ms, 270,271 blocks | 442 ms, 270,271 blocks |
+
+  - **A sample proves life, never death.** One value within `staleAfterDays`
+    means the newest is no older, so the verdict is the one every row would
+    give. Nothing recent in a sample means nothing, so every row is read then.
+    The owner chose this over always reading every row, and over reporting such
+    a table as not measured.
+  - **A number of its own.** The sample's age is a bound, so it is kept as
+    `ageDaysAtMost` and never as `ageDays`, which still means the newest value.
+    It appears on rejected claims alone. `verify.ts` compares it with
+    `staleAfterDays` only to know whether to go on; the verdict is still
+    `verdict.ts`'s.
+  - **T12.7's rule for `check` reads both numbers.** A snapshot that found rows
+    and no date has its table dated by no domain. One that kept `ageDaysAtMost`
+    did find a date; taken for undated, a table alive by a domain's column alone
+    would be called dead by the next `check`.
+  - **Per column, not all or nothing.** A subquery over a column with no index
+    is a scan of its own, so several of them would cost several scans. Those
+    columns stay in the one aggregate they shared.
+  - **The catalog is asked in `verify.ts`,** once for each claim that needs it,
+    and nothing about an index is put on a `Table`, which is what the model and
+    the snapshot see. The answer only picks the form of the statement: a wrong
+    one could cost time and never change a verdict.
+  - **What it costs.** One catalog read for a large table with a column to date
+    it by, and a sample more for one that turns out dead with no index, about
+    10 ms above. The query kept with such a verdict has a new text, so a
+    snapshot changes there once; `check` never runs it.
+  - **Deliberately not done.** A large table that looks dead, with a date column
+    no index leads with, is still read whole, up to the statement timeout:
+    nothing less proves it. An index that only some partitions have, with none
+    on the parent, is not used, and neither are the indexes of the tables under
+    a view.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

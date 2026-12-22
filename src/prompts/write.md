@@ -35,7 +35,9 @@ case from spacing.
 A dead_table suspicion's numbers are count (exact 1 when it was counted, 0
 when it is an estimate), ageDays (whole days from the newest date or
 timestamp up to now, over every date and timestamp column) or populated 0
-for a materialized view never refreshed.
+for a materialized view never refreshed. A rejected one can hold
+ageDaysAtMost in place of ageDays: a sample of a large table held a value
+that recent, so the newest is that many days old or less.
 The queries are empty when the analysis was too large to send with them.
 You also receive per-relation facts measured from the database: kind
 (table, view, materialized view), partitions if any, populated for a

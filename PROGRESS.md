@@ -8249,3 +8249,58 @@ of each lost point, in the format of section 4.7 of the plan.
   import line of `src/extract.ts`. `npm run verify` again, the same way: 498
   tests, 487 pass, 0 fail, 11 skipped (2 live, 9 that need Postgres 18).
 - Commit: T12.8: Every relation gets a file and a name of its own (score 100)
+
+## T12.9 The dead-table age is read from an index or a sample before every row
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; finding P1 of the analysis of
+  0.6.0; `deadTableQuery` and `measureDeadTable` in `src/verify.ts`, `decide`
+  in `src/verdict.ts`, `querySampled` and `sampleSource` in `src/safety.ts`.
+  Numbered T12.6 at first; T12.9 since other tasks were merged under the number.
+- Why: reproduced through `verify` before any code changed, on 10,000,000 rows:
+  270,271 blocks read for the age of a table whose two timestamp columns are
+  each indexed.
+- The decision that mattered was the owner's: what to do for a column with no
+  index. Asked, with the trade-off, before anything was built for it; the
+  answer was a sample first, and every row only when it looks old. No verdict
+  changes meaning; the number a sample gives is a bound, and has its own name.
+- Tests first, red for the reason the task gives: the kept query scanned the
+  table, and no index was looked up. A4, the sample's, and the test on
+  `staleAfterDays` came with the owner's answer and were not run before the
+  code; sabotage 7, no sample read, turns both red.
+- One test of this task was wrong at first: a sample of 1,000 rows took no page
+  of a partition of 192, so the table was scanned, as it should be. The test
+  now samples 10,000.
+- No test that existed moved; two gained assertions on the new number.
+- Measured after: NOTES has the table.
+- Sabotage, seven, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer installed as CI installs it:
+  `npm run verify` 476 tests, 474 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance`, every task in one run: T12.9 100/100 over 13 checks and the
+  sabotage item, and 94/100 over 55 tasks, as before, with no FAIL line; T6.2,
+  T9.7 and T9.8 have no checks. Run on Postgres 16 only; CI runs the others.
+- Commit: T12.9: The dead-table age is read from an index or a sample before every row (score 100)
+### Iteration 2: 100/100
+- `main` merged in, with T12.5 to T12.7, which moved the same statement. The
+  conflicts in the documents were two additions side by side. In
+  `src/verify.ts` one was not: T12.7 has `check` date a table by no domain where
+  its snapshot found rows and no `ageDays`, and this task had since given a live
+  table `ageDaysAtMost` instead. Merged as text, a table alive by a domain's
+  column would have been called dead by its next `check`.
+- A test for it, with an indexed column typed as a domain; red without the fix,
+  which is the sabotage recorded for this iteration.
+- Numbered T12.9: T12.8 is another open pull request's.
+- Gates as a non-root user, with PgBouncer, on Postgres 16:
+  `npm run verify` 499 tests, 488 pass, 0 fail, 11 skipped (the two live, and
+  those that need Postgres 18). `npm run acceptance -- --task T12.9`: 100/100
+  over 14 checks and the sabotage item. Every check that reads a document, of
+  every task, passes.
+- Commit: T12.9: Merge main, and date a table by its domains where a sample did (score 100)
+### Iteration 3: 100/100
+- `main` merged in again, with T12.8. Every conflict was two additions side by
+  side in the documents and the acceptance files; none was in code.
+- Gates as a non-root user, with PgBouncer, on Postgres 16:
+  `npm run verify` 505 tests, 494 pass, 0 fail, 11 skipped (the two live, and
+  those that need Postgres 18). The scorer was not run again: each of this
+  task's tests is in that run, and every check that reads a document, of every
+  task, passes.
+- Commit: T12.9: Merge main, with T12.8 (score 100)

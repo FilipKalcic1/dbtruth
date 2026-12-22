@@ -74,6 +74,13 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   could read `rejected`. A database with such a name sees it change once: run
   `dbtruth` again and commit `context/`, since `check` against an older
   snapshot lists the relation under both names.
+- The age of a large table suspected dead is read from its indexes: a date or
+  timestamp column that an index leads with costs one lookup. Where a column
+  has no such index a sample is read first, and every row only when nothing in
+  the sample is recent. Up to 0.6.0 every row was always read, and a table that
+  took longer than the statement timeout came back `unverifiable`. Verdicts
+  mean what they did. A table a sample shows to be alive carries
+  `ageDaysAtMost` in place of `ageDays`: its newest value is no older.
 
 ## 0.6.0 (2026-12-21)
 

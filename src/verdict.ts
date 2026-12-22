@@ -24,6 +24,8 @@ export function decide(m: Measurement, cfg: Config): Verdict {
     case "dead_table": {
       // A materialized view never refreshed cannot be read, so nothing is counted: the schema alone proves it dead.
       if (n.populated === 0) return verdict("confirmed");
+      // A recent value found in a sample: the newest is no older, whatever it is, and so the table is not dead.
+      if (n.ageDaysAtMost !== undefined && n.ageDaysAtMost <= cfg.staleAfterDays) return verdict("rejected");
       // Either number alone can prove death; with neither there is nothing to decide on.
       if (n.count === undefined && n.ageDays === undefined) return verdict("unverifiable");
       const dead = n.count === 0 || (n.ageDays !== undefined && n.ageDays > cfg.staleAfterDays);
