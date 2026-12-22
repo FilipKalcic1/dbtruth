@@ -390,12 +390,18 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
  */
 type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number; localPairs: Table["foreignKeys"] };
 
+/**
+ * Whether the foreign key k ends in a PERIOD. pg_constraint has conperiod since Postgres 18; read from the row as JSON,
+ * a server without the column answers null instead of refusing the statement.
+ */
+const HAS_PERIOD = "contype = 'f' AND coalesce((to_jsonb(k) ->> 'conperiod')::boolean, false)";
+
 async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number, ColumnBase[]>): Promise<Map<number, Keys>> {
   // By name, not in the order the rows lie in, which a key dropped and added again changes: the snapshot's fingerprint reads the keys.
   const r = await db.catalog(
     `SELECT conrelid::bigint AS oid, contype::text AS contype, conkey, confrelid::bigint AS refoid, confkey,
-            (conparentid = 0) AS local
-       FROM pg_constraint
+            (conparentid = 0) AS local, ${HAS_PERIOD} AS period
+       FROM pg_constraint k
       WHERE contype IN ('p', 'f') AND conrelid IN ${DESCRIBED_OIDS}
       ORDER BY conrelid, conname`,
   );
@@ -418,7 +424,7 @@ async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number,
       const confkey = (row.confkey as number[]).map((n) => Number(n));
       // One entry per constraint, its columns together in the catalog's order. Split into one entry per column, as it
       // was up to 0.4.5, a key over two columns reads as two keys over one, and the server enforces neither of those.
-      const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)) } : undefined;
+      const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)), ...(row.period ? { period: true as const } : {}) } : undefined;
       // Only a key declared on this relation. A row with conparentid set is one Postgres adds: one for every partition
       // under a partitioned target, and on a partition the key it inherits. The extract folds partitions into their
       // parent, so claimed, the first kind is a join to a relation no claim can name (T12.1).

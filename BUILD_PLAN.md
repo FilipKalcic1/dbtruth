@@ -385,6 +385,7 @@ Overview:
 | T12.3 | A member of the owning role bypasses row level security as the owner does | P1 |
 | T12.4 | A server's message that can quote a value is not passed on | P0 |
 | T12.5 | A declared key whose type can hold text is not shown | P0 |
+| T12.6 | A foreign key with a PERIOD is measured as the server holds it | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3104,6 +3105,55 @@ key hidden; and the mark left in what is sent.
 **Docs.** `docs/privacy.md` and `SECURITY.md`, the rule on declared keys; prompt
 A's sentence on it. NOTES entry, and the part on string matching, which names
 `typeFamily`; CHANGELOG, under Unreleased.
+
+#### T12.6 A foreign key with a PERIOD is measured as the server holds it (P0)
+
+**Why.** Postgres 18 takes a foreign key whose last column is a range:
+`FOREIGN KEY (room, PERIOD during) REFERENCES rooms (id, PERIOD valid)`. The
+server holds a row when the target's rows with the same room cover its range
+together. dbtruth compared the ranges for equality, so a key the server
+enforces read `rejected`, 0 of 100 rows, and a rejected claim is left out of
+`context/`: a valid declared key vanished, or `measure_join` told an agent to
+"find the right key". Found during T12.5.
+
+**Build.**
+- `extract` reads `pg_constraint.conperiod`, in a statement every supported
+  version accepts, and marks the key `period`. The mark is in what the model
+  and `describe_table` are given, and not in the schema's fingerprint.
+- `verify` measures a claim over exactly such a key's columns, in any order, by
+  the server's rule: the target's rows with the same other columns that overlap
+  the range, taken together (`range_agg`), contain it. A key only partitions
+  declare counts too. Any other claim keeps its statement, word for word.
+- The fan-out is measured over the overlap, though the target's key is unique:
+  a range can overlap several of its rows.
+- The verdict's numbers gain `period`, the place of the range among the
+  columns, and the join's line says to join on the overlap (`&&`).
+
+**Edge cases.**
+- A range that two rows of the target cover only together; one covered in part;
+  one of a key the target does not have; a null in either column.
+- A multirange; a domain over a range; a target whose unique key holds nulls; a
+  key declared by a partition alone; a key added `NOT VALID`.
+- Postgres 12 to 17, which have no `conperiod`.
+
+**Tests.** `test/period.test.ts`, on a copy of the fixture, skipped before
+Postgres 18; `test/write.test.ts`, the prompts. Sabotage: equality again;
+overlap alone; containment in a single row; the mark not read; the fan-out left
+to the unique key; the mark in the fingerprint; a partition's key not looked
+at.
+
+**Acceptance.** On Postgres 18; the checks of A1 to A4 fail on an older server,
+where their tests are skipped.
+- A1 A key the server enforces is confirmed at 100%, ranges that take two rows
+  to cover among them.
+- A2 A range covered in part, or for a key the target lacks, is an orphan.
+- A3 The join's line gives the overlap to join on, with its fan-out, and the
+  query kept reruns to its numbers.
+- A4 `measure_join` and `describe_table` know the key, whichever of its columns
+  is named first.
+
+**Docs.** `docs/how-it-works.md`, beside the key over more than one column;
+both prompts. NOTES entry; CHANGELOG, under Unreleased.
 
 ---
 

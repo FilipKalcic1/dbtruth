@@ -57,6 +57,13 @@ every row while the key itself is broken. A row with a null in any of its key
 columns is not an orphan, which is what the server itself does (`MATCH
 SIMPLE`); those rows are counted apart, as a null single column is.
 
+A declared foreign key with a `PERIOD` (Postgres 18) ends in a range, and is
+measured by the server's own rule: a row matches when the rows of the target
+with the same other columns cover its range together, even where no single one
+does. Its line in `context/` says to join on the ranges overlapping (`&&`), not
+on their being equal, and its fan-out is that join's. `period` among its
+numbers is the place of the range among the key's columns, counted from 1.
+
 A join can be right about every row and still be wrong to use. The hit rate
 answers whether every value finds a match; it never answers how many. Where the
 column a join points at is not the target's whole primary key, dbtruth measures

@@ -24,6 +24,12 @@ export type Column = {
 const RelationKindSchema = z.enum(["table", "view", "materialized view"]);
 export type RelationKind = z.infer<typeof RelationKindSchema>;
 
+/**
+ * A declared foreign key. With period (Postgres 18), its last column is a range or a multirange, and the server holds a
+ * row to be matched when the target's rows with the same other columns cover that range together.
+ */
+export type ForeignKey = { columns: string[]; refTable: string; refColumns: string[]; period?: true };
+
 export type Table = {
   name: string; // "table" in schema public, otherwise "schema.table"
   schema: string;
@@ -39,11 +45,11 @@ export type Table = {
   rowSecurity?: true;
   primaryKey: string[] | null;
   /** One entry per declared foreign key, its columns kept together in the catalog's order; one column is a list of one. */
-  foreignKeys: { columns: string[]; refTable: string; refColumns: string[] }[];
+  foreignKeys: ForeignKey[];
   // a partitioned table: the foreign keys its partitions declare and it does not, each with how many partitions declare
   // it. One column per entry: a partition's key is read to be proposed as the parent's, not measured through, so it
   // never reaches the tuple matching that a composite foreignKeys entry does.
-  partitionForeignKeys?: { columns: string[]; refTable: string; refColumns: string[]; partitions: number }[];
+  partitionForeignKeys?: (ForeignKey & { partitions: number })[];
   columns: Column[];
   samples: Record<string, unknown>[]; // cells hidden per column.visible
 };
@@ -77,8 +83,10 @@ export function schemaOnly(relations: CatalogRelation[]) {
     primaryKey: t.primaryKey,
     // A key over one column is spelled as every 0.4.x spelled it, so the fingerprint of a schema that has no
     // composite key does not move and its snapshot still checks unchanged. A composite key's does move, once: up to
-    // 0.4.5 it was serialized as one entry per column, which is the description this task corrects.
-    foreignKeys: t.foreignKeys.map((k) =>
+    // 0.4.5 it was serialized as one entry per column, which is the description this task corrects. The mark on a key
+    // with a PERIOD stays out, so that a snapshot from before it still has the schema's fingerprint: what it says, the
+    // columns' types and the key they point at say too.
+    foreignKeys: t.foreignKeys.map(({ period: _period, ...k }) =>
       k.columns.length === 1 ? { column: k.columns[0]!, refTable: k.refTable, refColumn: k.refColumns[0]! } : k,
     ),
     columns: t.columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable, comment: c.comment })),
@@ -193,6 +201,19 @@ export function findTable<T extends { name: string; schema: string }>(tables: T[
 export function declares(from: Pick<Table, "foreignKeys">, columns: string[], to: Pick<Table, "name">, toColumns: string[]): boolean {
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
   return from.foreignKeys.some((k) => same(k.columns, columns) && k.refTable === to.name && same(k.refColumns, toColumns));
+}
+
+/**
+ * Where among columns the range of a declared key with a PERIOD stands, when from, or a partition of it, declares one
+ * that pairs exactly these columns with toColumns, in any order; otherwise undefined.
+ */
+export function periodIndex(from: Pick<Table, "foreignKeys" | "partitionForeignKeys">, columns: string[], to: Pick<Table, "name">, toColumns: string[]): number | undefined {
+  for (const k of [...from.foreignKeys, ...(from.partitionForeignKeys ?? [])]) {
+    if (!k.period || k.refTable !== to.name || k.columns.length !== columns.length) continue;
+    const at = k.columns.map((c, i) => columns.findIndex((x, j) => x === c && toColumns[j] === k.refColumns[i]));
+    if (at.every((i) => i >= 0)) return at.at(-1);
+  }
+  return undefined;
 }
 
 /**

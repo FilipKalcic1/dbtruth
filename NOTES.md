@@ -4445,6 +4445,35 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     its table's statistics (`date_part(unknown, bigint)`): the table is then
     reported as not measured. Two `citext` columns are still compared by text
     equality where `citext` is outside the search path (T3.1's notes).
+- **T12.6: a foreign key with a PERIOD is measured as the server holds it.**
+  Postgres 18 lets a key end in a range, and holds a row when the target's rows
+  with the same other columns cover that range together.
+  - **Why.** The ranges were compared for equality, so a key the server
+    enforces read rejected, 0 of 100 rows, and a rejected claim is left out of
+    `context/`. Found while checking T12.5 on Postgres 18.
+  - **The server's own rule.** `ri_triggers.c` asks whether the range is
+    contained in `range_agg` of the target's rows that overlap it, and so does
+    the statement kept with the verdict. Overlap alone would pass a row covered
+    in part, which the server refuses; containment in one row would fail a row
+    that runs across two. An empty range is covered by nothing, there and here.
+  - **What it costs.** The aggregate runs once per sampled row, where the plain
+    form is one anti join. The target always has the GiST index of its `WITHOUT
+    OVERLAPS` key, which answers it.
+  - **Reading the mark.** `pg_constraint.conperiod` is new in 18, and naming it
+    fails before. It is read from the row as JSON, which answers null there, so
+    one statement serves every version and needs no version check.
+  - **The join is an overlap,** so its line says `&&` and not `=`, and its
+    fan-out is measured although the target's key is unique: one row can overlap
+    several. `period` in the numbers says which column is the range.
+  - **Not in the fingerprint.** The mark would have moved it for a schema that
+    did not change. A key cannot lose its `PERIOD` and keep the key it points
+    at, so nothing is missed.
+  - **Deliberately not done.** Only a declared key is measured so. A join of
+    ranges nobody declared, as every one is before Postgres 18, is still
+    compared for equality, and so is a claim whose key was dropped after the
+    snapshot: `check` then reads it as a regression to rejected. Asking for
+    coverage there needs a claim that says it means one, which neither the
+    prompt nor `measure_join` has.
 
 - **The scale test's budget is 0.03 s, not 0.3.** "300 tables: the budget is
   respected and output still renders" needs a budget too small for 300 tables.

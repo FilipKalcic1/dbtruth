@@ -43,6 +43,13 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   tells whether a guessed value exists. A key typed as an array, a range, a
   composite type or a type an extension adds is now hidden too, whatever it
   holds; `--reveal table.column` shows one.
+- A foreign key with a `PERIOD` (Postgres 18) is measured as the server holds
+  it: a row matches when rows of the target together cover its range. Up to
+  0.6.0 the ranges were compared for equality, so a key the server enforces
+  could be rejected with no row matching, and left out of `context/`. Its line
+  now says to join on the ranges overlapping, and how far that fans out. The
+  first `check` after the upgrade lists such a key as changed, which fails no
+  build.
 
 ## 0.6.0 (2026-12-21)
 

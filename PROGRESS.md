@@ -8090,3 +8090,40 @@ of each lost point, in the format of section 4.7 of the plan.
   budget of 0, or a `pg_sleep` longer than the limit.
 - Gates as a non-root user, with PgBouncer: `npm run verify` 476 tests, 474
   pass, 0 fail, 2 skipped (live).
+
+## T12.6 A foreign key with a PERIOD is measured as the server holds it
+### Iteration 1: 100/100 (on Postgres 18)
+- Read first: sections 3 and 4 of the plan, again before this task; NOTES on
+  T12.5, which found the bug, on T8.2, which measures a key whole, and on
+  T8.10, which leaves a unique key's fan-out unmeasured; every reader of
+  `foreignKeys`.
+- Why: a key the server enforces read rejected, 0 of 100 rows, and a rejected
+  claim is left out of `context/`.
+- What the server holds, tried on Postgres 18.7 before any code changed: a
+  range that two adjoining rows cover together is accepted, one covered in
+  part refused, an empty range refused whatever the target holds, a null in
+  either column accepted.
+- Tests first: all six red. A1 for the reason the task gives, 0 of 100; A2
+  with 100 orphans where 20 are.
+- Fixing the verdict alone would have misled: the join's line would have named
+  two columns to equate, which finds nothing, and the unique key would have
+  hidden that the overlap fans out. A3 is there for both.
+- `npm run verify` was red once: the troubleshooting test takes a `return` of a
+  template for an error message, and the new sentence was one. It is now
+  written as `fanOut`'s beside it is; the test did not move.
+- 50,000 rows sampled against a target of 100,000: the whole run, over seven
+  tables, took 1.8 s.
+- Sabotage, seven, each in a copy of the tree and each red: see
+  `acceptance/manual.json`.
+- The checks of A1 to A4 and two of the tests need Postgres 18. On an older
+  server their tests are skipped and those checks fail, so the task scores 100
+  only with `DATABASE_URL` on an 18.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on 18, 483 tests,
+  481 pass, 0 fail, 2 skipped (live); on 16, 483 tests, 475 pass, 0 fail, 8
+  skipped (6 for the version, 2 live). Of the 236 tests that need a database,
+  12 and 14 passed all but the same 8 skipped; two, on a file that cannot be
+  read, fail as root and were run again there as another user. After those runs
+  on 12, 14 and 16 only this file changed, but for a rewrapped prompt and one
+  unused piece of a sentence on 16. `npm run acceptance -- --task T12.6` on 18,
+  on the code as committed: 100/100 over 12 checks and the sabotage item.
+- Commit: T12.6: A foreign key with a PERIOD is measured as the server holds it (score 100)

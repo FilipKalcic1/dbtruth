@@ -21,6 +21,7 @@ import {
   columnsOf,
   declares,
   findTable,
+  periodIndex,
   relationshipId,
   sqlString,
   suspicionId,
@@ -123,9 +124,14 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
       ? `, count(*) FILTER (WHERE f.v > (SELECT max(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_above` +
         `, count(*) FILTER (WHERE f.v < (SELECT min(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_below`
       : "";
+  // A declared key with a PERIOD is held as the server holds it: the target's rows with the same other columns that
+  // overlap the range must cover it together. That takes an aggregate per sampled row, which no anti join does, but such
+  // a key's target always has the index of its WITHOUT OVERLAPS key to answer it from.
+  const period = periodIndex(from, fromColumns, to, toColumns);
+  const covered = period === undefined ? "" : ` HAVING o.${vs[period]} <@ range_agg(t.${q(toColumns[period]!)})`;
   const sql = (source: string, cast: string) => `WITH f AS MATERIALIZED (SELECT ${kept} FROM ${rows(source)} s)
 SELECT ${counts},
-       (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${toColumns.map((c, i) => `t.${q(c)}${cast} = o.${vs[i]}${cast}`).join(" AND ")})) AS orphans${ends(cast)}
+       (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${matches(toColumns, cast, period, (i) => `o.${vs[i]}${i === period ? "" : cast}`)}${covered})) AS orphans${ends(cast)}
   FROM f`;
   const { query: statement, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod, leaves(from));
   const query = statement + note;
@@ -147,14 +153,23 @@ SELECT ${counts},
   // many": a target whose key is not unique matches every row and still multiplies them, so an aggregate through the
   // join double-counts with no orphan to show for it. Where the target columns ARE its whole primary key, one row per
   // key is a fact of the schema and no statement is sent (T8.10).
-  const fan = unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, leaves(from));
+  // A key with a PERIOD is joined on the overlap, and a range can overlap several rows of a key that is unique.
+  const fan = period === undefined && unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, period, leaves(from));
   return {
     claimId,
     kind,
     // The note, which gives $1 for every statement, stays last, where the weighing looks for it (T12.2).
     query: statement + (fan?.query ? `;\n${fan.query}` : "") + note,
-    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...split, ...(fan?.numbers ?? {}) },
+    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan?.numbers ?? {}) },
   };
+}
+
+/**
+ * The condition that matches a row t of the target with one key, whose i-th value is value(i), cast already: each column
+ * equal, and the one at period, a key's range, overlapping. A range is never cast: its text says nothing of an overlap.
+ */
+function matches(toColumns: string[], cast: string, period: number | undefined, value: (i: number) => string): string {
+  return toColumns.map((c, i) => (i === period ? `t.${q(c)} && ${value(i)}` : `t.${q(c)}${cast} = ${value(i)}`)).join(" AND ");
 }
 
 /** Whether these columns are the relation's whole primary key, in its order: then each value names at most one row. */
@@ -178,12 +193,13 @@ async function measureFanOut(
   toColumns: string[],
   r: Relationship,
   cast: string,
+  period: number | undefined,
   leaves: Leaf[] | undefined,
 ): Promise<{ query: string; numbers: Record<string, number> } | undefined> {
   const { rows, params } = claimRows(r);
-  const keys = fromColumns.map((c, i) => `${q(c)}${cast} AS k${i}`).join(", ");
+  const keys = fromColumns.map((c, i) => `${q(c)}${i === period ? "" : cast} AS k${i}`).join(", ");
   const notNull = fromColumns.map((c) => `${q(c)} IS NOT NULL`).join(" AND ");
-  const match = toColumns.map((c, i) => `t.${q(c)}${cast} = l.k${i}`).join(" AND ");
+  const match = matches(toColumns, cast, period, (i) => `l.k${i}`);
   const sql = (source: string) =>
     `SELECT sum(l.lc) FILTER (WHERE r.rc > 0) AS matched_left, sum(l.lc * r.rc) AS output_rows, max(r.rc) AS max_rows_per_key
   FROM (SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l

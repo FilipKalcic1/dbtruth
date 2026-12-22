@@ -50,8 +50,10 @@ How to think:
   columns are matched as one value, so a pair of values the target does not
   hold is an orphan even where each value alone appears in it. Never split
   such a key into one relationship per column: each of those can match
-  every row while the key is broken. Give one name, not a list of one, for
-  a key over one column.
+  every row while the key is broken. A foreign key with "period": true
+  ends in a range, and is measured by whether rows of the target cover
+  that range together: propose it whole, like any other. Give one name,
+  not a list of one, for a key over one column.
 - A relationship holds on every row it covers: every non-null value of the
   from-column should be a key of the to-table. A column that points at
   different tables depending on another column of its table (a polymorphic

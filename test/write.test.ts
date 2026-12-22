@@ -126,6 +126,11 @@ test("prompt A does not propose a reference table as dead for its age, and promp
   );
 });
 
+test("prompt A proposes a key with a PERIOD whole, and prompt B joins it on the overlap", () => {
+  assert.ok(prompt("contextualize").includes('A foreign key with "period": true ends in a range, and is measured by whether rows of the target cover that range together: propose it whole, like any other.'));
+  assert.ok(prompt("write").includes("Join it on those columns and on the ranges overlapping (&&), never on the ranges being equal, and say so where you name it."));
+});
+
 test("a duplicate measured both ways says which table the plain numbers are over and which the Reverse ones, in both tables' files", () => {
   const duplicate = { kind: "duplicate_entity" as const, tables: ["products", "products_legacy"], detail: "same columns and values" };
   const id = "suspicion:duplicate_entity:products+products_legacy";
