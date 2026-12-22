@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { config } from "../src/config.js";
 import { createModel } from "../src/model.js";
 import { relationshipId, type Relationship, type TableFacts, type Verdict, type Verified } from "../src/schemas.js";
-import { confine, fitForWriter, joinLine, persist, tableFile, tableFileName, write } from "../src/write.js";
+import { confine, fitForWriter, joinLine, persist, tableFile, tableFileName, tableNameIn, write } from "../src/write.js";
 
 const facts = (name: string, extra: Partial<TableFacts> = {}): TableFacts => ({ name, kind: "table", rowEstimate: 500, primaryKey: ["id"], categorical: {}, ...extra });
 const verdict = (status: Verdict["status"], numbers: Record<string, number> = {}, skipped?: string): Verdict => ({ status, measurement: { query: "SELECT 1", numbers }, ...(skipped ? { skipped } : {}) });
@@ -401,6 +401,27 @@ test("the model writes README and ENTITIES; every table file is rendered and win
   );
   assert.match(files["context/tables/Users.md"]!, /^# Users\n\ntable, /, "not the model's prose, and not the meaning of the table spelled users");
   assert.match(files["context/tables/users~2.md"]!, /^# users\n\nRows of users\./, "a claim belongs to the table it spells exactly");
+});
+
+test("every relation gets a file of its own, and one whose name is a file name as it is keeps it, wherever it comes in the catalog", async () => {
+  const composed = "caf\u00e9";
+  const decomposed = "cafe\u0301";
+  const names = ["a/b", "a:b", "a_b", "a_b~2", "x\\y", "x/y", composed, decomposed];
+  const { files } = await write(undefined, { ...nothing, tables: names.map((name) => facts(name)) }, config);
+  assert.deepEqual(
+    Object.entries(files).map(([path, markdown]) => [path.slice("context/tables/".length), tableNameIn(markdown)]),
+    [
+      ["a_b~3.md", "a/b"],
+      ["a_b~4.md", "a:b"],
+      ["a_b.md", "a_b"],
+      ["a_b~2.md", "a_b~2"],
+      ["x_y.md", "x\\y"],
+      ["x_y~2.md", "x/y"],
+      [`${composed}.md`, composed],
+      [`${decomposed}~2.md`, decomposed],
+    ],
+    "in catalog order, each under its own name; two spellings of one letter are one file where the filesystem normalizes names",
+  );
 });
 
 test("a reply without both files is sent back with what was missing", async () => {

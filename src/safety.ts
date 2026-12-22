@@ -546,12 +546,27 @@ export function q(identifier: string): string {
   return `"${identifier.replace(/"/g, '""')}"`;
 }
 
-/** The relation's own name, without the "schema." prefix a display name carries outside public. */
-export function bareName(t: { schema: string; name: string }): string {
-  return t.name.startsWith(`${t.schema}.`) ? t.name.slice(t.schema.length + 1) : t.name;
+/**
+ * What a relation is called everywhere outside SQL: its table's name in public, schema.table elsewhere, and never what
+ * another relation is called. So a table of public with a dot in its name carries its schema too, or it would read as a
+ * table of another schema; and a schema with a dot or a quote in its name is quoted, so the first dot outside quotes
+ * always ends the schema.
+ */
+export function displayName(schema: string, table: string): string {
+  return schema === "public" && !table.includes(".") ? table : `${schemaPrefix(schema)}${table}`;
 }
 
-/** "schema"."table" for a relation whose display name may be "schema.table". */
+function schemaPrefix(schema: string): string {
+  return `${/[."]/.test(schema) ? q(schema) : schema}.`;
+}
+
+/** The relation's own name, without the schema its display name may carry. */
+export function bareName(t: { schema: string; name: string }): string {
+  const prefix = schemaPrefix(t.schema);
+  return t.name.startsWith(prefix) ? t.name.slice(prefix.length) : t.name;
+}
+
+/** "schema"."table" for a relation, from its display name. */
 export function qualified(t: { schema: string; name: string }): string {
   return `${q(t.schema)}.${q(bareName(t))}`;
 }

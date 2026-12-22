@@ -38,7 +38,9 @@ agent four tools. It calls no model and needs no API key: the agent does the
 thinking, dbtruth does the measuring.
 
 - `context`: `context/README.md`, or with a table's name, that table's file.
-  It reads the files only.
+  It reads the files only. Where two names come to one file name, such as
+  `a/b` beside `a_b`, the second file ends in `~2`; the tool finds it by the
+  table's name, and each file's first line says whose it is.
 - `describe_table`: a table or view as the database holds it now: its keys and
   size, and per column the type, null rate and distinct count on a sample. No
   values, as a full run sends none by default; started with `--with-samples`,

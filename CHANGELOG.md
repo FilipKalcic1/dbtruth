@@ -61,6 +61,19 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   `context/` by the new rules. One case is listed as improved, which fails only
   under `--fail-on change`: a table that 0.6.0 called dead by its date columns,
   and that a column typed as a domain now dates as newer.
+- Every relation gets a file of its own under `context/tables/`. Up to 0.6.0
+  two whose names come to one file name, such as `a/b` beside `a_b`, shared
+  it, and the first was dropped without a word. The second now ends in `~2`,
+  a table whose name is a file name as it is keeps that file, and `context`
+  over MCP finds each by the table's name.
+- No two relations are called the same. A table of `public` with a dot in its
+  name is written with its schema, `public.sales.orders`, and a schema with a
+  dot or a quote in its name in quotes, `"a.b".c`. Up to 0.6.0
+  `public."sales.orders"` and the table `orders` of schema `sales` were both
+  `sales.orders`, and a declared key to one was measured against the other and
+  could read `rejected`. A database with such a name sees it change once: run
+  `dbtruth` again and commit `context/`, since `check` against an older
+  snapshot lists the relation under both names.
 
 ## 0.6.0 (2026-12-21)
 

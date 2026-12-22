@@ -29,7 +29,7 @@
 // claims keeps the rest.
 
 import type { Config } from "./config.js";
-import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
+import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, displayName, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
 import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Table } from "./schemas.js";
 
 
@@ -569,12 +569,12 @@ function shownWhateverTheValues(table: Table, nonText: Set<string>, reveal: Set<
   return (c: Column) => c.hidden !== true && ((keyColumns.has(c.name) && nonText.has(c.name)) || revealed.has(c.name));
 }
 
-/** The relation's columns that entries name, as table.column or schema.table.column, each entry that names one added to matched. */
+/** The relation's columns that entries name, as table.column, schema.table.column or under the display name, each entry that names one added to matched. */
 function named(table: Table, entries: Set<string>, matched: Set<string>): Set<string> {
   const out = new Set<string>();
   if (entries.size === 0) return out;
   for (const c of table.columns) {
-    for (const key of [`${bareName(table)}.${c.name}`, `${table.schema}.${bareName(table)}.${c.name}`]) {
+    for (const key of [`${bareName(table)}.${c.name}`, `${table.schema}.${bareName(table)}.${c.name}`, `${table.name}.${c.name}`]) {
       if (entries.has(key)) {
         matched.add(key);
         out.add(c.name);
@@ -650,10 +650,4 @@ async function valuesAndRows(db: Db, cfg: Config, source: string, columns: Colum
   });
   const rows = Array.isArray(drow.shown) ? (drow.shown as Record<string, unknown>[]) : [];
   return rows.map((r) => Object.fromEntries(columns.map((c) => [c.name, c.visible ? r[c.name] : HIDDEN])));
-}
-
-// ---------- helpers ----------
-
-export function displayName(schema: string, table: string): string {
-  return schema === "public" ? table : `${schema}.${table}`;
 }

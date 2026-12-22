@@ -1,7 +1,7 @@
 // What a full run sends to the Anthropic API, read where it arrives: the CLI run as a user runs it, against a stand-in
 // for the API on a local port that records every request. Needs the fixture database.
 
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { copyOfFixture } from "./copies.js";
 import { command, fakeApi, type ApiRequest } from "./local.js";
+import { tools } from "../src/mcp.js";
 import type { Extract } from "../src/schemas.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
@@ -380,4 +381,91 @@ test("A2 the request for prompt A carries a foreign key to a partitioned table o
   assert.ok(payments, `payments is described: ${sent.tables.map((table) => table.name).join(", ")}`);
   assert.deepEqual(payments.foreignKeys, [{ columns: ["account_id"], refTable: "accounts", refColumns: ["id"] }], "the key as declared, and none to a relation the model is never shown");
   assert.deepEqual(sent.tables.map((table) => table.name).filter((name) => name.startsWith("accounts_")), [], "the partitions are folded into accounts, as before");
+});
+
+// Pairs of relations that one spelling, or one file name, would make one: a separator beside an underscore, a dot in a
+// table's name beside a schema, a dot in a schema's name beside a dot in a table's. Every id of receipts is an order of
+// sales.orders alone, and every id of invoices one of the table in public alone.
+const SHARED_NAMES = `
+  CREATE TABLE "a/b" (id integer PRIMARY KEY);
+  CREATE TABLE a_b (id integer PRIMARY KEY);
+  CREATE SCHEMA sales;
+  CREATE TABLE sales.orders (id integer PRIMARY KEY);
+  INSERT INTO sales.orders SELECT generate_series(1, 50);
+  CREATE TABLE public."sales.orders" (id integer PRIMARY KEY, note text);
+  INSERT INTO public."sales.orders" SELECT g, 'a note' FROM generate_series(101, 107) g;
+  CREATE TABLE receipts (id integer PRIMARY KEY, order_id integer NOT NULL REFERENCES sales.orders (id));
+  INSERT INTO receipts SELECT g, g FROM generate_series(1, 50) g;
+  CREATE TABLE invoices (id integer PRIMARY KEY, order_id integer NOT NULL REFERENCES public."sales.orders" (id));
+  INSERT INTO invoices SELECT g, 100 + g FROM generate_series(1, 7) g;
+  CREATE SCHEMA a;
+  CREATE SCHEMA "a.b";
+  CREATE TABLE a."b.c" (id integer PRIMARY KEY);
+  CREATE TABLE "a.b".c (id integer PRIMARY KEY, x integer);
+  CREATE TABLE public."public.orders" (id integer PRIMARY KEY, only_here integer);`;
+const SHARED = ["a/b", "a_b", "sales.orders", "public.sales.orders", "receipts", "invoices", "a.b.c", '"a.b".c', "public.public.orders"];
+
+/** The files a run on a copy of the fixture with SHARED_NAMES wrote, by name, with the run and the directory it ran in. */
+async function runOnSharedNames(t: TestContext, ...args: string[]) {
+  const copy = await copyOfFixture(t);
+  await copy.sql(SHARED_NAMES);
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-names-"));
+  const run = await command(["--url", copy.url, ...args], {}, cwd);
+  const dir = join(cwd, "context", "tables");
+  const files = new Map((existsSync(dir) ? readdirSync(dir) : []).map((file) => [file, readFileSync(join(dir, file), "utf8")]));
+  return { copy, cwd, run, files };
+}
+
+test("A1 every relation gets a file of its own, under a name no other has", { timeout: 60_000 }, async (t) => {
+  const { cwd, run, files } = await runOnSharedNames(t);
+  assert.equal(run.status, 0, run.stderr);
+  const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { schema: { relations: { name: string }[] } };
+  const names = snapshot.schema.relations.map((r) => r.name).sort();
+  assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), [], "no two relations are called the same");
+  assert.deepEqual(SHARED.filter((name) => !names.includes(name)), [], "each under the name that tells it from the other");
+  const titled = [...files.values()].map((markdown) => markdown.split("\n")[0]!.replace(/^# /, "")).sort();
+  assert.deepEqual(titled, names, "one file for each relation of the snapshot");
+  assert.match(files.get("a_b.md")!, /^# a_b\n/, "the table named a_b keeps a_b.md");
+  assert.match(files.get("a_b~2.md")!, /^# a\/b\n/);
+});
+
+test("A2 a declared key to one of two relations that would share a name is measured against that one, and is in its file alone", { timeout: 60_000 }, async (t) => {
+  const { cwd, run, files } = await runOnSharedNames(t);
+  assert.equal(run.status, 0, run.stderr);
+  const { verdicts } = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
+  assert.equal(verdicts["relationship:receipts.order_id->sales.orders.id"]?.status, "confirmed", Object.keys(verdicts).join("\n"));
+  assert.equal(verdicts["relationship:invoices.order_id->public.sales.orders.id"]?.status, "confirmed", Object.keys(verdicts).join("\n"));
+  assert.match(files.get("sales.orders.md")!, /receipts\.order_id/);
+  assert.doesNotMatch(files.get("sales.orders.md")!, /invoices/);
+  assert.match(files.get("public.sales.orders.md")!, /invoices\.order_id/);
+  assert.doesNotMatch(files.get("public.sales.orders.md")!, /receipts/);
+  // public."public.orders" is read itself, not the fixture's orders, whose qualified name it spells.
+  assert.match(files.get("public.public.orders.md")!, /^# public\.public\.orders\n\ntable, no rows, /);
+});
+
+test("A3 the context tool answers each relation's name with its own file, and never with another's", { timeout: 60_000 }, async (t) => {
+  const { cwd, files } = await runOnSharedNames(t);
+  const { context } = tools(cwd, () => Promise.reject(new Error("context never connects")));
+  for (const name of SHARED) {
+    const reply = await context({ table: name });
+    const [text] = reply.content.map((block) => block.text);
+    assert.ok(text !== undefined);
+    assert.equal(reply.isError, undefined, text);
+    assert.equal(text.split("\n")[0], `# ${name}`);
+    assert.ok([...files.values()].includes(text), "the file as it is on disk");
+  }
+  // a\b would be written to a_b.md too, and there is no such table.
+  const none = await context({ table: "a\\b" });
+  assert.deepEqual([none.isError, none.content[0]!.text], [true, "unknown table a\\b; the closest: a_b, a/b"]);
+});
+
+test("--hide names a column by the name context/ gives its relation, whatever is in that name", { timeout: 60_000 }, async (t) => {
+  const { cwd, run } = await runOnSharedNames(t, "--dry-run", "--hide", '"a.b".c.x', "--hide", "public.sales.orders.note", "--hide", "public.public.orders.only_here");
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stderr, /no such column/);
+  const sent = extractOf({ method: "POST", url: "/v1/messages", body: readFileSync(join(cwd, DRY_RUN_FILE), "utf8") });
+  const hidden = sent.tables.flatMap((table) => table.columns.filter((c) => c.hidden).map((c) => `${table.name}.${c.name}`));
+  assert.deepEqual(hidden.sort(), ['"a.b".c.x', "public.public.orders.only_here", "public.sales.orders.note"]);
+  const unread = sent.tables.filter((table) => SHARED.includes(table.name) && table.unmeasured !== undefined).map((table) => `${table.name}: ${table.unmeasured}`);
+  assert.deepEqual(unread, [], "and each was read under the name the database gives it");
 });
