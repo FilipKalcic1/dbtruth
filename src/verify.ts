@@ -151,7 +151,8 @@ SELECT ${counts},
   return {
     claimId,
     kind,
-    query: query + (fan?.query ? `;\n${fan.query}` : ""),
+    // The note, which gives $1 for every statement, stays last, where the weighing looks for it (T12.2).
+    query: statement + (fan?.query ? `;\n${fan.query}` : "") + note,
     numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...split, ...(fan?.numbers ?? {}) },
   };
 }

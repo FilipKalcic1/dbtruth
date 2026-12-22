@@ -818,5 +818,13 @@
   { "task": "T12.1", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 900 },
   { "task": "T12.1", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T12\\.1: a foreign key to a partitioned table is one join\\.\\*\\*[\\s\\S]*^  - \\*\\*Why\\.\\*\\*[\\s\\S]*^  - \\*\\*What it costs\\.\\*\\*[\\s\\S]*^  - \\*\\*Deliberately not done\\.\\*\\*" },
   { "task": "T12.1", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^## Unreleased$[\\s\\S]*^- A foreign key to a partitioned table is one join\\.[\\s\\S]*^## 0\\.6\\.0 " },
-  { "task": "T12.1", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "timeoutSeconds": 300 }
+  { "task": "T12.1", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "timeoutSeconds": 300 },
+  { "task": "T12.2", "id": "A1", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/fanout.test.ts", "expectStdout": "^ok \\d+ - A1 a weighed branch of a join to a non-unique key keeps three statements, each rerunning to its numbers, and the note once, last$", "timeoutSeconds": 300 },
+  { "task": "T12.2", "id": "A2", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/fanout.test.ts", "expectStdout": "^ok \\d+ - A2 a branch of a join to a non-unique key that is not weighed keeps two statements, and the note once, last$", "timeoutSeconds": 300 },
+  { "task": "T12.2", "id": "unique-target", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/verify.test.ts", "expectStdout": "^ok \\d+ - a branch is weighed on its own rows with its value bound, and its query ends with the one note that gives \\$1 for both statements$", "timeoutSeconds": 300 },
+  { "task": "T12.2", "id": "rerun", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/joins.test.ts", "expectStdout": "^ok \\d+ - a branch is weighed on its own rows, and check measures a weighed join again with the same numbers$", "timeoutSeconds": 300 },
+  { "task": "T12.2", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 900 },
+  { "task": "T12.2", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T12\\.2: a conditional join that fans out keeps a query that reruns\\.\\*\\*[\\s\\S]*^  - \\*\\*Why\\.\\*\\*[\\s\\S]*^  - \\*\\*What it costs\\.\\*\\*[\\s\\S]*^  - \\*\\*Deliberately not done\\.\\*\\*" },
+  { "task": "T12.2", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^## Unreleased$[\\s\\S]*^- The query kept for one branch of a conditional join to a non-unique key\\n  reruns\\.[\\s\\S]*^## 0\\.6\\.0 " },
+  { "task": "T12.2", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "timeoutSeconds": 300 }
 ]

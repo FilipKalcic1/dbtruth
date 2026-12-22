@@ -4280,6 +4280,33 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     above it and nothing else, as T11.4's did for 0.5.2 until 0.6.0 was cut;
     0.6.0's contents are pinned as before.
 
+- **T12.2: a conditional join that fans out keeps a query that reruns.** The
+  query kept for a branch of a join to a non-unique key now holds the join's
+  statement, the fan-out statement and, when the join is weighed, the
+  weighing's, separated by `;`, then the note that gives `$1`, once and last.
+  - **Why.** R7. A branch's note was meant to stay last (T2.3), and the
+    weighing keeps it last by taking `note.length` characters off the end
+    before it appends its statement and the note again (T2.2). T8.10 appended
+    the fan-out statement after the note, so the `;` that ends the join's
+    statement fell inside the comment, and a weighed branch lost the last
+    characters of its fan-out statement instead of the note: on a scratch
+    database, a branch of `notes.subject_id` to `ledger.account_no` kept
+    `-- $1 = 'account';` in the middle of its query, a fan-out statement that
+    stopped at `WHERE t."acc`, and the note twice. The numbers were right, and
+    `check` never runs a stored query, so no verdict was wrong; the query in
+    `--json`, the snapshot, prompt B and `measure_join`'s answer could not be
+    rerun. Found by an analysis of 0.6.0.
+  - **What it costs.** Nothing: the same statements are sent, and only the
+    text kept moves. A snapshot written by 0.6.0 keeps its old text until the
+    next run, and `check` does not compare queries, so the upgrade reports
+    nothing.
+  - **Deliberately not done.** The weighing still finds the note by its
+    length. Passing the note and the statements apart, and joining them only
+    when the measurement is kept, would make the order a fact of the types
+    rather than of two call sites; that is a larger change than this fix, and
+    the tests that split each kept query at its `;` and rerun every statement
+    hold the order in place.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

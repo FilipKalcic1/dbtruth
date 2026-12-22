@@ -11,6 +11,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   and sent to the model as a key to a relation it is never shown. A database
   with such a key sees its schema fingerprint move once, so its first `check`
   after the upgrade notes that the schema changed.
+- The query kept for one branch of a conditional join to a non-unique key
+  reruns. Up to 0.6.0 the fan-out statement was appended after the note that
+  gives `$1`, which put the `;` ending the join's statement inside a comment,
+  and a weighed branch lost the end of its fan-out statement. The numbers
+  were right; the query handed out with them could not be rerun.
 
 ## 0.6.0 (2026-12-21)
 

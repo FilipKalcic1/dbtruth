@@ -381,6 +381,7 @@ Overview:
 | T8.8 | Small partitions sampled, not gambled on | P0 |
 | T8.10 | Fan-out measured on a non-unique key | P0 |
 | T12.1 | A foreign key to a partitioned table is one join | P1 |
+| T12.2 | A conditional join that fans out keeps a query that reruns | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2837,6 +2838,55 @@ kept again.
 That moves 0.6.0's section from the top, which T11.6's `changelog` check
 pins: the check allows one Unreleased section above it, as T11.4's did for
 0.5.2, and NOTES names the change (4.4).
+
+---
+
+#### T12.2 A conditional join that fans out keeps a query that reruns (P0)
+
+**Why.** R7: every verdict carries a query to rerun. A conditional (`when`)
+join's query is its statement, then a note that gives `$1` (T2.3), which the
+weighing (T2.2) keeps last. The fan-out statement (T8.10) is appended after
+the note, so its `;` falls inside the comment and the two statements run
+together; and when the join is weighed too, the weighing takes the last
+`note.length` characters for the note and cuts them off the fan-out
+statement instead. Reproduced on a scratch database: a branch of
+`notes.subject_id` to `ledger.account_no`, a non-unique key, whose stored
+query ends its first statement inside `-- $1 = 'account';`, holds a fan-out
+statement cut 18 characters short (`WHERE t."acc;`), and gives the note
+twice. The numbers are right, and `check` never runs a stored query, so no
+verdict was wrong; the query a person or an agent is handed cannot be rerun,
+in `--json`, the snapshot, prompt B and `measure_join`'s answer.
+
+**Build.**
+- `measureRelationship` keeps the join's statement, then the fan-out
+  statement where one was measured, then the note: the note stays last, as
+  the weighing expects, and is given once.
+- No other query moves: a join with no condition has no note, and one to a
+  unique key sends no fan-out statement.
+
+**Edge cases.**
+- Weighed: three statements, the join's, the fan-out's and the weighing's,
+  then the note.
+- Not weighed (a stated claim): two statements, then the note.
+- A fan-out statement that fails, a join that is skipped and an empty source
+  keep the statement and the note, as before.
+
+**Tests.** `test/fanout.test.ts`, on a copy of `fanout_template` with a
+`contacts` table whose `channel` column says which table `customer_id`
+points at: the `email` branch, to `customer_emails.customer_id`, which holds
+two rows for ten of its keys. For the claim inferred, so weighed, and stated,
+so not: the query ends with the note, gives it once, and splits at `;` into
+the statements sent, in the order sent; each reruns with `$1` bound to the
+numbers kept. Sabotage: the fan-out statement appended after the note again.
+
+**Acceptance.**
+- A1 A weighed branch of a join to a non-unique key keeps the join's, the
+  fan-out's and the weighing's statements, each of which reruns to the
+  numbers kept, and the note once, last.
+- A2 A branch of a join to a non-unique key that is not weighed keeps the
+  join's and the fan-out's statements, and the note once, last.
+
+**Docs.** NOTES entry; CHANGELOG, under Unreleased.
 
 ---
 

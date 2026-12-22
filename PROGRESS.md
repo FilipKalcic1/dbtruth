@@ -7881,3 +7881,41 @@ of each lost point, in the format of section 4.7 of the plan.
 - Postgres 16 only, here; CI runs 12, 14, 16 and 18. Keys that reference a
   partitioned table exist from Postgres 12, so the test's SQL runs on all four.
 - Commit: T12.1: A foreign key to a partitioned table is one join (score 100)
+
+## T12.2 A conditional join that fans out keeps a query that reruns
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, as read for T12.1 in the same
+  session (read again before T12.3: nothing in them changes this task);
+  T2.2's and T2.3's NOTES on the note that gives `$1` and the weighing that
+  keeps it last;
+  T8.10's on the fan-out statement; `src/verify.ts` (`measureRelationship`,
+  `measureFanOut`, `weigh`, `claimRows`, `runWithTextFallback`);
+  `querySampled` in `src/safety.ts`; and the existing rerun tests in
+  `test/joins.test.ts` and `test/verify.test.ts`.
+- Why: found by an analysis of 0.6.0 and reproduced on a scratch database
+  before any code changed (the stored query in the task's Why).
+- The decision that mattered: where to put the order right. The weighing finds
+  the note by its length at the end of the query, so the note has to be last
+  before it runs; putting the fan-out statement before the note where the
+  measurement is built does that with one line, and every other query keeps
+  its text. Passing the statements and the note apart until the measurement is
+  kept would make the order structural; NOTES says why it was not done here.
+- Tests first, red for the reason the task describes: A1 (weighed) failed on
+  "and is given once", the second note the weighing adds after cutting the
+  fan-out statement short; A2 (stated, so not weighed) failed on "the note
+  that gives $1 closes the query". The tests check the kept statements
+  against the statements the measurement sent, in order, and A1 reruns each
+  with `$1` bound and compares the numbers.
+- Both on a copy of `fanout_template` with a `contacts` table of its own, so
+  no shared fixture moves. The helper that reads a branch's kept statements
+  checks the note before it splits, so a statement cut short or two run
+  together cannot pass as kept.
+- No test moved, and no check: the CHANGELOG and NOTES entries go under the
+  Unreleased sections T12.1 opened.
+- Sabotage, two, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 461 tests, 457 pass, 0 fail,
+  4 skipped (the two live tests, and the two PgBouncer tests: `pgbouncer` is
+  not installed in this container). `npm run acceptance -- --task T12.2`:
+  100/100 over 8 checks and the sabotage item; T12.1 still 100/100.
+- Commit: T12.2: A conditional join that fans out keeps a query that reruns (score 100)
