@@ -99,7 +99,7 @@ claude mcp add --transport stdio dbtruth -- npx -y dbtruth mcp
 
 ## Keep it true on every pull request
 
-Data changes. The GitHub Action measures the committed claims again on each pull request, with no model and no key, keeps one comment up to date, and fails the job when a join breaks:
+Data changes. The [GitHub Action](https://github.com/FilipKalcic1/dbtruth-action) measures the committed claims again on each pull request, with no model and no key, keeps one comment up to date, and fails the job when a join breaks:
 
 > dbtruth: 1 regression, 11 unchanged
 >

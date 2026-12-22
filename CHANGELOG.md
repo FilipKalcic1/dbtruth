@@ -3,6 +3,10 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- The README links the GitHub Action where it first names it.
+
 ## 0.7.1 (2026-12-22)
 
 **Upgrading.** There is nothing to measure again: `context/` stays as it is, and

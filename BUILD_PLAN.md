@@ -397,6 +397,7 @@ Overview:
 | T13.3 | Spaces around the database URL are left out | P1 |
 | T13.4 | The column of a problem over two tables: a test | P2 |
 | T13.5 | Release 0.7.1 prepared | P0 |
+| T14.1 | The README links the Action | P2 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3647,6 +3648,21 @@ Publishing, the tag and the release are the maintainer's.
 stands, with no task of this release below 100. A2 The workflow steps name
 0.7.1. A3 `check` reads a snapshot 0.7.0 wrote as unchanged (manual: how many
 claims).
+
+#### T14.1 The README links the Action (P2)
+
+**Why.** The Action's README links dbtruth, and dbtruth's names the Action
+without a link: a reader on GitHub or npm has nothing to click.
+
+**Build.** The first mention of the Action in "Keep it true on every pull
+request" links its repository.
+
+**Tests.** `test/readme.test.ts`: that first mention is the link. Sabotage: no
+link; a link to dbtruth itself; the link on a later mention only.
+
+**Acceptance.** A1 The first mention links the Action's repository.
+
+**Docs.** README, NOTES, CHANGELOG.
 
 ---
 

@@ -1014,5 +1014,11 @@
   { "task": "T13.5", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "(?<![\\s\\S])# [^\\n]*\\n(?:\\n|[^#\\n][^\\n]*\\n)*(?:## Unreleased\\n(?:\\n|[^#\\n][^\\n]*\\n)*)?## 0\\.7\\.1 \\(\\d{4}-\\d{2}-\\d{2}\\)$\\s+^\\*\\*Upgrading\\.\\*\\* [\\s\\S]*^## 0\\.7\\.0 " },
   { "task": "T13.5", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^## 0\\.7\\.1 \\(\\d{4}-\\d{2}-\\d{2}\\)$[\\s\\S]*^- \\*\\*T13\\.5: release 0\\.7\\.1 prepared\\.\\*\\*[\\s\\S]*^  - \\*\\*Checks changed with this release\\.\\*\\*" },
   { "task": "T13.5", "id": "audit", "part": "docs", "file": "SECURITY.md", "expectFile": "^- `npm audit` had nothing to report on them when 0\\.7\\.1 was prepared$" },
-  { "task": "T13.5", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120 }
+  { "task": "T13.5", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120 },
+  { "task": "T14.1", "id": "A1", "part": "acceptance", "file": "README.md", "expectFile": "^Data changes\\. The \\[GitHub Action\\]\\(https://github\\.com/FilipKalcic1/dbtruth-action\\) measures " },
+  { "task": "T14.1", "id": "link", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/readme.test.ts", "expectStdout": "^ok \\d+ - the README links the Action where it first names it, for npm shows the workflow step as code alone$", "timeoutSeconds": 120 },
+  { "task": "T14.1", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 900 },
+  { "task": "T14.1", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T14\\.1: the README links the Action\\.\\*\\*" },
+  { "task": "T14.1", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^- The README links the GitHub Action where it first names it\\.$" },
+  { "task": "T14.1", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120 }
 ]

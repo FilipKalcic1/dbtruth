@@ -8560,3 +8560,14 @@ of each lost point, in the format of section 4.7 of the plan.
   at 100/100 too.
 - Not done here, and not this session's to do: publishing.
 - Commit: T13.5: Release 0.7.1 prepared (score 100)
+
+## T14.1 The README links the Action
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; the README's section on pull
+  requests and the tests on it.
+- The test first, red: `'GitHub Action'` where the link belongs. Then the link.
+- Sabotage, three, each red in that test, then restored: no link; a link to
+  dbtruth itself; the link on a later mention only.
+- Gates as a non-root user: `npm run verify` on Postgres 16, 524 tests, 513
+  pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T14.1: The README links the Action (score 100)

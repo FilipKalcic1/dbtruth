@@ -304,6 +304,12 @@ test("the pull request comment the README quotes is the one docs/check-and-ci.md
   assert.equal(quoted, comment.replace("<!-- dbtruth-check -->\n", ""));
 });
 
+test("the README links the Action where it first names it, for npm shows the workflow step as code alone", () => {
+  const text = section("README.md", "## Keep it true on every pull request").replace(/^```[\s\S]*?^```\r?$/gm, "");
+  const first = /\[?GitHub Action\b(?:\]\([^)]*\))?/.exec(text)?.[0];
+  assert.equal(first, "[GitHub Action](https://github.com/FilipKalcic1/dbtruth-action)");
+});
+
 test("every workflow step that runs the Action names the version of dbtruth this is", () => {
   const { version } = JSON.parse(read("package.json")) as { version: string };
   for (const [page, steps] of [["README.md", 1], ["docs/check-and-ci.md", 2]] as const) {
