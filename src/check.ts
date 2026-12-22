@@ -3,8 +3,9 @@
 // The snapshot comes from a pull request, so nothing in it is run: every statement is built again by extract and
 // verify from the catalog read now, as a full run builds it, and a name a claim holds is only a key to look up there.
 // The queries the snapshot stores are never run and never printed. Claims are measured with the settings the snapshot
-// was measured with, so that a default changed since cannot pass for a change in the data; the budget, the timeout and
-// the tolerance are this run's. Only the relations the claims name are profiled; the whole catalog is read, for the
+// was measured with, and by the rule its numbers show it was measured by, where verify has more than one, so that
+// neither a default nor a rule changed since can pass for a change in the data; the budget, the timeout and the
+// tolerance are this run's. Only the relations the claims name are profiled; the whole catalog is read, for the
 // relations added or dropped since, and for the integer keys a join confirmed on inference is weighed against.
 //
 // The report is rendered here too: the lines check prints on stderr and a pull request comment; --json prints the object
@@ -71,7 +72,7 @@ export async function remeasure(db: Db, cfg: Config, snapshot: Snapshot, hide: s
     measuring.categoricalMaxValueLength > cfg.categoricalMaxValueLength ||
     measuring.categoricalMinRowsPerValue < cfg.categoricalMinRowsPerValue;
   const tables = wider ? extracted.tables.map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, visible: false })) })) : extracted.tables;
-  const measured = verdicts(await verify(db, measuring, { ...extracted, tables }, snapshot.claims, () => integerKeys(db, measuring, catalog), leafIndex(catalog)), measuring);
+  const measured = verdicts(await verify(db, measuring, { ...extracted, tables }, snapshot.claims, () => integerKeys(db, measuring, catalog), leafIndex(catalog), snapshot.verdicts), measuring);
   return diff(snapshot, { database: db.database, schema: schemaOf(catalog), verdicts: measured }, cfg);
 }
 

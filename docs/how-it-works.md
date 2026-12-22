@@ -61,8 +61,9 @@ A declared foreign key with a `PERIOD` (Postgres 18) ends in a range, and is
 measured by the server's own rule: a row matches when the rows of the target
 with the same other columns cover its range together, even where no single one
 does. Its line in `context/` says to join on the ranges overlapping (`&&`), not
-on their being equal, and its fan-out is that join's. `period` among its
-numbers is the place of the range among the key's columns, counted from 1.
+on their being equal, with a name for each side where a table is joined to
+itself, and its fan-out is that join's. `period` among its numbers is the place
+of the range among the key's columns, counted from 1.
 
 A join can be right about every row and still be wrong to use. The hit rate
 answers whether every value finds a match; it never answers how many. Where the

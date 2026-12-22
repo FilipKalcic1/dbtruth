@@ -47,9 +47,7 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   it: a row matches when rows of the target together cover its range. Up to
   0.6.0 the ranges were compared for equality, so a key the server enforces
   could be rejected with no row matching, and left out of `context/`. Its line
-  now says to join on the ranges overlapping, and how far that fans out. The
-  first `check` after the upgrade lists such a key as changed, which fails no
-  build.
+  now says to join on the ranges overlapping, and how far that fans out.
 - A column typed as a domain is taken for a date or a timestamp by the type
   under the domain, not by the domain's name. Up to 0.6.0 one named like
   `timestamp_ms` over a `bigint` was taken for a timestamp, which failed its
@@ -58,6 +56,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   its column now ages a table suspected dead, and the years of its oldest and
   newest value are sent, as a date column's are. `--hide table.column` keeps
   them back.
+- `check` measures a claim by the rule its snapshot was measured by, so neither
+  of the two changes above fails a build before the next `npx dbtruth` writes
+  `context/` by the new rules. One case is listed as improved, which fails only
+  under `--fail-on change`: a table that 0.6.0 called dead by its date columns,
+  and that a column typed as a domain now dates as newer.
 
 ## 0.6.0 (2026-12-21)
 

@@ -33,6 +33,7 @@ import {
   type Relationship,
   type Suspicion,
   type Table,
+  type Verdict,
 } from "./schemas.js";
 
 /** The leaves of a partitioned relation, so a measurement samples a tree the way its statistics were taken (T8.8). */
@@ -45,14 +46,31 @@ function plural(n: number): string {
   return `${n} column${n === 1 ? "" : "s"}`;
 }
 
-export async function verify(db: Db, cfg: Config, extract: Extract, claims: Claims, keys: () => Promise<IntegerKey[]>, leaves: LeafLookup): Promise<Measurement[]> {
+/**
+ * Measures every claim. earlier, which only check gives, is its snapshot's verdicts by claim id. Their numbers show by
+ * which rule that run measured a claim, and the claim is measured by the same rule again: what context/ says is then what
+ * is tested, even where this version has another rule or the key is declared otherwise since.
+ */
+export async function verify(
+  db: Db,
+  cfg: Config,
+  extract: Extract,
+  claims: Claims,
+  keys: () => Promise<IntegerKey[]>,
+  leaves: LeafLookup,
+  earlier: Record<string, Verdict> = {},
+): Promise<Measurement[]> {
   const out: Measurement[] = [];
   const byConfidence = [...claims.relationships].sort((a, b) => b.confidence - a.confidence);
-  for (const r of byConfidence) out.push(await measureRelationship(db, cfg, extract, relationshipId(r), r, leaves));
+  for (const r of byConfidence) {
+    const id = relationshipId(r);
+    out.push(await measureRelationship(db, cfg, extract, id, r, leaves, earlier[id]?.measurement.numbers));
+  }
   // A suspicion is measured over the first table it names. One that names more says which beside its numbers, so that no
   // reader has to tell it from the order of the names.
   for (const s of claims.suspicions) {
-    const m = await measureSuspicion(db, cfg, extract, suspicionId(s), s, leaves);
+    const id = suspicionId(s);
+    const m = await measureSuspicion(db, cfg, extract, id, s, leaves, earlier[id]?.measurement.numbers);
     out.push(s.tables.length > 1 && Object.keys(m.numbers).length > 0 ? { ...m, over: s.tables[0]! } : m);
   }
   // The joins come first, in the order measured, so out[i] is the measurement of byConfidence[i].
@@ -67,7 +85,15 @@ export async function verify(db: Db, cfg: Config, extract: Extract, claims: Clai
 
 // ---------- relationship: hit rate of from.column in to.column on a sample ----------
 
-async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimId: string, r: Relationship, leaves: LeafLookup): Promise<Measurement> {
+async function measureRelationship(
+  db: Db,
+  cfg: Config,
+  extract: Extract,
+  claimId: string,
+  r: Relationship,
+  leaves: LeafLookup,
+  earlier: Record<string, number> | undefined,
+): Promise<Measurement> {
   const kind = "relationship";
   const from = findTable(extract.tables, r.from.table);
   const to = findTable(extract.tables, r.to.table);
@@ -125,11 +151,14 @@ async function measureRelationship(db: Db, cfg: Config, extract: Extract, claimI
         `, count(*) FILTER (WHERE f.v < (SELECT min(t.${q(toColumns[0]!)}) FROM ${qualified(to)} t)) AS orphans_below`
       : "";
   // A declared key with a PERIOD is held as the server holds it: the target's rows with the same other columns that
-  // overlap the range must cover it together. That takes an aggregate per sampled row, which no anti join does, but such
-  // a key's target always has the index of its WITHOUT OVERLAPS key to answer it from.
-  const period = periodIndex(from, fromColumns, to, toColumns);
+  // overlap the range must cover it together. That takes an aggregate per sampled row, which no anti join does, so each
+  // row is looked up in the index of the target's WITHOUT OVERLAPS key (inTargetTypes). But a join that an earlier run
+  // compared for equality, whose numbers give a hit rate and no period, is compared so again: its context/ says to join
+  // on `=`, which a PERIOD given to the key since makes wrong as soon as two ranges differ.
+  const equated = earlier?.hit !== undefined && earlier.period === undefined;
+  const period = equated ? undefined : periodIndex(from, fromColumns, to, toColumns);
   const covered = period === undefined ? "" : ` HAVING o.${vs[period]} <@ range_agg(t.${q(toColumns[period]!)})`;
-  const sql = (source: string, cast: string) => `WITH f AS MATERIALIZED (SELECT ${kept} FROM ${rows(source)} s)
+  const sql = (source: string, cast: string) => `WITH f AS MATERIALIZED (${inTargetTypes(to, toColumns, vs, cast, period)}SELECT ${kept} FROM ${rows(source)} s)
 SELECT ${counts},
        (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${matches(toColumns, cast, period, (i) => `o.${vs[i]}${i === period ? "" : cast}`)}${covered})) AS orphans${ends(cast)}
   FROM f`;
@@ -172,6 +201,18 @@ function matches(toColumns: string[], cast: string, period: number | undefined, 
   return toColumns.map((c, i) => (i === period ? `t.${q(c)} && ${value(i)}` : `t.${q(c)}${cast} = ${value(i)}`)).join(" AND ");
 }
 
+/**
+ * The start of a union that gives the sampled keys the types of the target's columns, by an arm without a row. A key with
+ * a PERIOD is looked up in a GiST index, which compares a column with its own type only: an integer that points at a
+ * bigint would be looked up by its range alone, and compared with every row that overlaps it. The server casts the value
+ * when it checks the key. A cast here would have to name the type, and one to numeric(6,2) would round it. Empty for any
+ * other key, and where both sides are compared as text.
+ */
+function inTargetTypes(to: Table, toColumns: string[], names: string[], cast: string, period: number | undefined, more = ""): string {
+  const columns = toColumns.map((c, i) => `t.${q(c)} AS ${names[i]}`).join(", ");
+  return period === undefined || cast ? "" : `SELECT ${columns}${more} FROM ${qualified(to)} t WHERE false UNION ALL `;
+}
+
 /** Whether these columns are the relation's whole primary key, in its order: then each value names at most one row. */
 function unique(to: Table, columns: string[]): boolean {
   const pk = to.primaryKey;
@@ -197,12 +238,13 @@ async function measureFanOut(
   leaves: Leaf[] | undefined,
 ): Promise<{ query: string; numbers: Record<string, number> } | undefined> {
   const { rows, params } = claimRows(r);
+  const typed = inTargetTypes(to, toColumns, fromColumns.map((_, i) => `k${i}`), cast, period, ", 0::bigint AS lc");
   const keys = fromColumns.map((c, i) => `${q(c)}${i === period ? "" : cast} AS k${i}`).join(", ");
   const notNull = fromColumns.map((c) => `${q(c)} IS NOT NULL`).join(" AND ");
   const match = matches(toColumns, cast, period, (i) => `l.k${i}`);
   const sql = (source: string) =>
     `SELECT sum(l.lc) FILTER (WHERE r.rc > 0) AS matched_left, sum(l.lc * r.rc) AS output_rows, max(r.rc) AS max_rows_per_key
-  FROM (SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
+  FROM (${typed}SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
   CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) r`;
   const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves);
   if (!result.ok) return undefined;
@@ -281,10 +323,18 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
 
 // ---------- suspicions ----------
 
-async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
+async function measureSuspicion(
+  db: Db,
+  cfg: Config,
+  extract: Extract,
+  claimId: string,
+  s: Suspicion,
+  leaves: LeafLookup,
+  earlier: Record<string, number> | undefined,
+): Promise<Measurement> {
   switch (s.kind) {
     case "dead_table":
-      return measureDeadTable(db, cfg, extract, claimId, s);
+      return measureDeadTable(db, cfg, extract, claimId, s, earlier);
     case "inconsistent_values":
       return measureInconsistentValues(db, cfg, extract, claimId, s, leaves);
     case "duplicate_entity":
@@ -331,7 +381,7 @@ export function deadTableQuery(table: Table, cfg: Pick<Config, "sampleRows">): {
  * count (exact when the table is small) and the age in days of the newest timestamp; for a materialized view never
  * refreshed, which raises an error when read, populated 0 from the schema and nothing counted.
  */
-async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, earlier: Record<string, number> | undefined): Promise<Measurement> {
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
@@ -348,7 +398,11 @@ async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: 
       numbers: { populated: 0 },
     };
   }
-  const { query, exact, fromSchema } = deadTableQuery(table, cfg);
+  // Up to 0.6.0 a domain over a date was taken for one only when its name began like a timestamp. A table that an earlier
+  // run found rows in and could not date is not dated by a domain now either: the suspicion that run rejected would
+  // come true with no row changed.
+  const undated = earlier?.count !== undefined && earlier.count > 0 && earlier.ageDays === undefined;
+  const { query, exact, fromSchema } = deadTableQuery(undated ? { ...table, columns: table.columns.filter((c) => c.dated !== true) } : table, cfg);
   if (fromSchema) return { claimId, kind, query, numbers: fromSchema };
   const result = await db.query(query);
   if (!result.ok) return skip(claimId, kind, result.message, query);

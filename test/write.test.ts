@@ -239,6 +239,21 @@ test("joinLine words a rejected join, which the per-table file leaves out", () =
   for (const r of shop.claims.relationships.slice(0, 2)) assert.ok(orders.includes(`- ${joinLine(r, shop.verdicts[relationshipId(r)]!)}`), relationshipId(r));
 });
 
+test("the join a PERIOD key makes of a table to itself names its two rows apart, and not the table twice", () => {
+  const key = (from: string, to: string, during: string): Relationship => ({ from: { table: from, column: ["manager_id", during] }, to: { table: to, column: ["id", "valid_at"] }, basis: "stated", confidence: 1, reason: "fk" });
+  const numbers = { total: 90, hits: 90, orphans: 0, hit: 1, nulls: 0, exact: 1, period: 2 };
+  const said = (r: Relationship, v = verdict("confirmed", numbers)) => joinLine(r, v).replace(/^.*? A PERIOD key: /, "");
+  assert.equal(
+    said(key("employees", "employees", "employed")),
+    "rows of employees together cover the whole employed of a row that matches, so join employees to itself, as `referencing` and `referenced`, on the other columns and `referencing.employed && referenced.valid_at`, not `=`.",
+  );
+  assert.equal(
+    said(key("contracts", "employees", "employed")),
+    "rows of employees together cover the whole employed of a row that matches, so join on the other columns and `contracts.employed && employees.valid_at`, not `=`.",
+  );
+  assert.match(said(key("employees", "employees", "valid_at"), verdict("broken", { ...numbers, hits: 81, orphans: 9, hit: 0.9 })), /`referencing\.valid_at && referenced\.valid_at`, not `=`\.$/);
+});
+
 test("a table's file is named by the table, flat under tables/", () => {
   assert.equal(tableFileName("orders"), "context/tables/orders.md");
   assert.equal(tableFileName("app.orders"), "context/tables/app.orders.md");

@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Extract, Verdict } from "../src/schemas.js";
+import type { CheckReport, Extract, Snapshot, Verdict } from "../src/schemas.js";
+import { serialize } from "../src/snapshot.js";
 import { copyOfFixture } from "./copies.js";
 import { command } from "./local.js";
 
@@ -43,14 +44,19 @@ async function sentOf(url: string, table: string, args: string[] = []) {
   return (JSON.parse(messages[0]!.content) as Extract).tables.find((t) => t.name === table) ?? assert.fail(`${table} was not sent`);
 }
 
-/** The verdict on the suspicion that a table is dead. */
-async function deadVerdict(url: string, table: string, args: string[] = []): Promise<Verdict> {
+/** The snapshot of a run that suspects a table is dead, and the directory it is in. */
+async function suspected(url: string, table: string, args: string[] = []): Promise<{ cwd: string; snapshot: Snapshot }> {
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-times-"));
   writeFileSync(join(cwd, "claims.json"), JSON.stringify({ suspicions: [dead(table)] }));
   const run = await command(["--url", url, "--claims", "claims.json", ...args], {}, cwd);
   assert.notEqual(run.status, 1, run.stderr);
-  const { verdicts } = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, Verdict> };
-  return verdicts[`suspicion:dead_table:${table}`] ?? assert.fail("no verdict");
+  return { cwd, snapshot: JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as Snapshot };
+}
+
+/** The verdict on the suspicion that a table is dead. */
+async function deadVerdict(url: string, table: string, args: string[] = []): Promise<Verdict> {
+  const { snapshot } = await suspected(url, table, args);
+  return snapshot.verdicts[`suspicion:dead_table:${table}`] ?? assert.fail("no verdict");
 }
 
 test("A1 a domain named like a timestamp over another type is measured as that type, and its table with it", LIMIT, async (t) => {
@@ -97,4 +103,38 @@ test("a column --hide names has no year range and dates no table, though its typ
   assert.deepEqual(visits.columns.map((c) => c.years), [undefined, undefined, undefined, undefined]);
   const { measurement } = await deadVerdict(copy.url, "visits", hide);
   assert.deepEqual(measurement.numbers, { exact: 1, count: ROWS });
+});
+
+test("A3 check dates a table by a domain only where its snapshot could: the first check after the upgrade finds no table dead that no row changed in", LIMIT, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql(`CREATE DOMAIN day AS date; CREATE TABLE holidays (held day); INSERT INTO holidays SELECT date '2019-01-01' + g FROM generate_series(1, ${ROWS}) g`);
+  const id = "suspicion:dead_table:holidays";
+  const { cwd, snapshot } = await suspected(copy.url, "holidays");
+  /** check on the snapshot with this verdict in it: its exit code, the claim's class, and the numbers measured now. */
+  const check = async (verdict: Verdict, failOn = "regression") => {
+    writeFileSync(join(cwd, "context", "snapshot.json"), serialize({ ...snapshot, verdicts: { ...snapshot.verdicts, [id]: verdict } }));
+    const run = await command(["check", "--url", copy.url, "--json", "--fail-on", failOn], {}, cwd);
+    assert.notEqual(run.status, 1, run.stderr);
+    const claim = (JSON.parse(run.stdout) as CheckReport).claims.find((c) => c.id === id)!;
+    return { exit: run.status, class: claim.class, numbers: claim.after.measurement.numbers };
+  };
+  const verdict = (status: Verdict["status"], numbers: Record<string, number>): Verdict => ({ status, measurement: { query: "", numbers: { exact: 1, count: ROWS, ...numbers } } });
+
+  // 0.6.0 took no domain for a date, so it counted the rows, dated them by nothing and rejected the suspicion.
+  const older = verdict("rejected", {});
+  assert.deepEqual(await check(older, "change"), { exit: 0, class: "unchanged", numbers: { exact: 1, count: ROWS } });
+
+  // A snapshot that dates the table is measured so again: dead as it was, or grown old since.
+  const own = snapshot.verdicts[id]!;
+  assert.deepEqual([own.status, own.measurement.numbers.ageDays! > 365], ["confirmed", true]);
+  assert.deepEqual(await check(own, "change"), { exit: 0, class: "unchanged", numbers: own.measurement.numbers });
+  assert.deepEqual(await check(verdict("rejected", { ageDays: 3 })), { exit: 2, class: "regression", numbers: own.measurement.numbers });
+  // Nor was a table without a row left undated for want of a date column.
+  assert.deepEqual(await check(verdict("confirmed", { count: 0 }), "change"), { exit: 0, class: "unchanged", numbers: own.measurement.numbers });
+
+  // What 0.6.0 would have seen is still seen: a date column that is no domain, and a table that lost its rows.
+  await copy.sql("ALTER TABLE holidays ADD COLUMN noted date DEFAULT '2019-06-01'");
+  assert.deepEqual((await check(older)).class, "regression");
+  await copy.sql("ALTER TABLE holidays DROP COLUMN noted; DELETE FROM holidays");
+  assert.deepEqual(await check(older), { exit: 2, class: "regression", numbers: { exact: 1, count: 0 } });
 });

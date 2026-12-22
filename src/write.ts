@@ -181,13 +181,18 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
 /**
  * How to join on a declared key with a PERIOD, whose place among the columns verify gives: a row is matched by the rows
  * that cover its range together, so an equality of the two ranges, how any other key reads, would find next to nothing.
+ * A table joined to itself gets a name for each side: with its own on both, the condition would ask whether a row
+ * overlaps itself, which every row does.
  */
 function overlapHint(r: Relationship, n: Record<string, number>): string {
   const [from, to] = [columnsOf(r.from)[(n.period ?? 0) - 1], columnsOf(r.to)[(n.period ?? 0) - 1]];
   if (from === undefined || to === undefined) return "";
+  const itself = r.from.table === r.to.table;
+  const [left, right] = itself ? ["referencing", "referenced"] : [r.from.table, r.to.table];
+  const named = itself ? ` ${r.to.table} to itself, as \`${left}\` and \`${right}\`,` : "";
   return (
-    ` A PERIOD key: rows of ${r.to.table} together cover the whole ${from} of a row that matches, so join on the other columns` +
-    ` and \`${r.from.table}.${from} && ${r.to.table}.${to}\`, not \`=\`.`
+    ` A PERIOD key: rows of ${r.to.table} together cover the whole ${from} of a row that matches, so join${named} on the other columns` +
+    ` and \`${left}.${from} && ${right}.${to}\`, not \`=\`.`
   );
 }
 

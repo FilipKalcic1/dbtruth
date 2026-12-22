@@ -3128,22 +3128,36 @@ enforces read `rejected`, 0 of 100 rows, and a rejected claim is left out of
 - The fan-out is measured over the overlap, though the target's key is unique:
   a range can overlap several of its rows.
 - The verdict's numbers gain `period`, the place of the range among the
-  columns, and the join's line says to join on the overlap (`&&`).
+  columns, and the join's line says to join on the overlap (`&&`). Of a table
+  joined to itself, it gives each side a name.
+- The sampled keys take the types of the target's columns before they are
+  looked up, as the server casts them: the target's index is GiST, which
+  compares a column with its own type only.
+- `check` measures a join by the rule its snapshot's run measured it by: one
+  whose numbers have a hit rate and no `period` was compared for equality, and
+  is compared so again, whatever its key is now.
 
 **Edge cases.**
 - A range that two rows of the target cover only together; one covered in part;
   one of a key the target does not have; a null in either column.
 - A multirange; a domain over a range; a target whose unique key holds nulls; a
   key declared by a partition alone; a key added `NOT VALID`.
+- A key from a table to itself; one whose two sides differ in type; a value
+  finer than the target's precision.
+- For `check`: a plain key replaced by one with a `PERIOD` on the same columns,
+  and the other way round; a snapshot 0.6.0 wrote; one whose run could not
+  measure the key.
 - Postgres 12 to 17, which have no `conperiod`.
 
 **Tests.** `test/period.test.ts`, on a copy of the fixture, skipped before
 Postgres 18; `test/write.test.ts`, the prompts. Sabotage: equality again;
 overlap alone; containment in a single row; the mark not read; the fan-out left
 to the unique key; the mark in the fingerprint; a partition's key not looked
-at.
+at; the snapshot's numbers not read by `check`, or read where they give no hit
+rate; the table's own name on both sides; the types left as they are, in either
+statement, or cast by name.
 
-**Acceptance.** On Postgres 18; the checks of A1 to A4 fail on an older server,
+**Acceptance.** On Postgres 18; the checks of A1 to A7 fail on an older server,
 where their tests are skipped.
 - A1 A key the server enforces is confirmed at 100%, ranges that take two rows
   to cover among them.
@@ -3152,9 +3166,17 @@ where their tests are skipped.
   query kept reruns to its numbers.
 - A4 `measure_join` and `describe_table` know the key, whichever of its columns
   is named first.
+- A5 `check` finds a plain key replaced by one with a `PERIOD` on the same
+  columns a regression once the ranges differ, since `context/` joins them on
+  equality, and a key 0.6.0 rejected unchanged.
+- A6 The join's line for a key from a table to itself names its two rows apart,
+  and the join it gives finds each row's match and no other.
+- A7 A key whose two sides differ in type is looked up in the target's index by
+  all its columns, and no value is rounded to the target's precision.
 
 **Docs.** `docs/how-it-works.md`, beside the key over more than one column;
-both prompts. NOTES entry; CHANGELOG, under Unreleased.
+`docs/check-and-ci.md`, how a claim is measured again; both prompts. NOTES
+entry; CHANGELOG, under Unreleased.
 
 #### T12.7 A domain is a date by its type, not by its name (P1)
 
@@ -3173,6 +3195,8 @@ year range and ages no table. Found during T12.5.
   column `dated`. The mark is only on such a domain's column, and not in the
   schema's fingerprint.
 - The year range and the dead-table age read both.
+- `check` does not date a table by a domain where its snapshot's run found rows
+  and no date.
 
 **Edge cases.**
 - A domain over a domain; a domain over an array of dates; an array of a domain
@@ -3181,21 +3205,27 @@ year range and ages no table. Found during T12.5.
 - A domain over a timestamp whose name starts with `timestamp`: dated before,
   and still.
 - `--hide` on a column so typed: no year range, and it ages no table.
+- For `check`: a snapshot 0.6.0 wrote; one that dates the table; a table that
+  had no rows, that lost them since, or that has a date column of its own.
 
 **Tests.** `test/times.test.ts`, on a copy of the fixture, through the command
 line; `test/write.test.ts`, prompt A. Sabotage: the start of the name again; the
 whole name alone, no catalog; a domain over anything marked; the mark not read
-by `extract`, or by `verify`; `--hide` passed over.
+by `extract`, or by `verify`; `--hide` passed over; the snapshot's numbers not
+read by `check`; every date column passed over with the domains; a table that
+had no rows taken for one that could not be dated.
 
 **Acceptance.**
 - A1 A table with a domain named like a timestamp over another type is measured,
   that column as its own type, and so is a suspicion that the table is dead.
 - A2 A column typed as a domain over a date or a timestamp, whatever its name,
   has a year range when hidden and ages its table.
+- A3 The first `check` after the upgrade finds no table dead that no row
+  changed in.
 
 **Docs.** `SECURITY.md`, `docs/privacy.md` and `docs/how-it-works.md`, where
-they name dates; prompt A. NOTES entry, and the part on string matching;
-CHANGELOG, under Unreleased.
+they name dates; `docs/check-and-ci.md`, how a claim is measured again; prompt
+A. NOTES entry, and the part on string matching; CHANGELOG, under Unreleased.
 
 ---
 

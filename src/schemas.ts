@@ -85,8 +85,9 @@ export function schemaOnly(relations: CatalogRelation[]) {
     // A key over one column is spelled as every 0.4.x spelled it, so the fingerprint of a schema that has no
     // composite key does not move and its snapshot still checks unchanged. A composite key's does move, once: up to
     // 0.4.5 it was serialized as one entry per column, which is the description this task corrects. The mark on a key
-    // with a PERIOD stays out, so that a snapshot from before it still has the schema's fingerprint: what it says, the
-    // columns' types and the key they point at say too.
+    // with a PERIOD stays out, so that a snapshot from before it still has the schema's fingerprint. A plain key replaced
+    // by one with a PERIOD on the same columns therefore moves nothing here: check sees it in the join, which it measures
+    // as the snapshot's run did.
     foreignKeys: t.foreignKeys.map(({ period: _period, ...k }) =>
       k.columns.length === 1 ? { column: k.columns[0]!, refTable: k.refTable, refColumn: k.refColumns[0]! } : k,
     ),

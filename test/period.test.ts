@@ -7,13 +7,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { remeasure } from "../src/check.js";
+import pg from "pg";
+import { fails, remeasure, reportLines } from "../src/check.js";
 import { config } from "../src/config.js";
 import { readCatalog } from "../src/extract.js";
 import { tools } from "../src/mcp.js";
 import { connect } from "../src/safety.js";
 import { parseSnapshot, schemaOf } from "../src/snapshot.js";
-import type { Extract, Verdict } from "../src/schemas.js";
+import type { CheckReport, Extract, Snapshot, Verdict } from "../src/schemas.js";
 import { copyOfFixture } from "./copies.js";
 import { command } from "./local.js";
 
@@ -76,6 +77,16 @@ async function declared(url: string) {
 
 const result = ({ status, skipped, measurement: { numbers: n } }: Verdict) => ({ status, skipped, total: n.total, hits: n.hits, orphans: n.orphans, nulls: n.nulls });
 
+/** The report of check on a snapshot, against the database as it is now. */
+async function checked(url: string, snapshot: Snapshot): Promise<CheckReport> {
+  const db = await connect(url, config);
+  try {
+    return await remeasure(db, config, snapshot);
+  } finally {
+    await db.close();
+  }
+}
+
 test("A1 a foreign key with a PERIOD that the server enforces is confirmed: a range two rows cover together is held", LIMIT, async (t) => {
   const copy = await copyWithPeriods(t);
   if (!copy) return;
@@ -133,6 +144,121 @@ test("A4 measure_join and describe_table know a PERIOD key, whichever of its col
   }
 });
 
+test("A5 a plain key replaced by one with a PERIOD on the same columns is a regression of check once its ranges differ, as its context/ joins them on equality", LIMIT, async (t) => {
+  const copy = await copyWithPeriods(t);
+  if (!copy) return;
+  // The target holds a key of either kind, so either can point at the same two columns.
+  await copy.sql(`
+    CREATE EXTENSION btree_gist;
+    CREATE TABLE halls (id integer, valid daterange, PRIMARY KEY (id, valid), UNIQUE (id, valid WITHOUT OVERLAPS));
+    INSERT INTO halls SELECT g, '[2024-01-01,2025-01-01)' FROM generate_series(1, 100) g;
+    CREATE TABLE shows (hall integer, during daterange, CONSTRAINT plain FOREIGN KEY (hall, during) REFERENCES halls (id, valid));
+    INSERT INTO shows SELECT g, '[2024-01-01,2025-01-01)' FROM generate_series(1, 100) g`);
+  const shows = "relationship:shows.(hall,during)->halls.(id,valid)";
+  const plain = await declared(copy.url);
+  assert.equal(plain.verdict(shows).measurement.numbers.period, undefined);
+  const unchanged = [`check ${copy.name}: ${plain.snapshot.claims.relationships.length} unchanged`];
+
+  await copy.sql("ALTER TABLE shows DROP CONSTRAINT plain, ADD CONSTRAINT periods FOREIGN KEY (hall, PERIOD during) REFERENCES halls (id, PERIOD valid)");
+  assert.deepEqual(reportLines(await checked(copy.url, plain.snapshot)), unchanged, "every range still equals its hall's");
+  await copy.sql("UPDATE shows SET during = '[2024-03-01,2024-04-01)' WHERE hall > 10");
+  const report = await checked(copy.url, plain.snapshot);
+  assert.equal(reportLines(report)[0], `regression ${shows}: confirmed 100.0% -> rejected 10.0%`);
+  assert.equal(fails(report, "regression"), true);
+
+  // The next run joins them on the overlap, and check then measures what that run did.
+  const periods = await declared(copy.url);
+  assert.deepEqual([periods.verdict(shows).status, periods.verdict(shows).measurement.numbers.period], ["confirmed", 2]);
+  assert.deepEqual(reportLines(await checked(copy.url, periods.snapshot)), unchanged);
+
+  // The other way round nothing it says is lost: a range that equals its hall's is covered by it.
+  await copy.sql(`
+    UPDATE shows SET during = '[2024-01-01,2025-01-01)';
+    ALTER TABLE shows DROP CONSTRAINT periods, ADD CONSTRAINT plain FOREIGN KEY (hall, during) REFERENCES halls (id, valid)`);
+  assert.deepEqual(reportLines(await checked(copy.url, periods.snapshot)), unchanged);
+});
+
+test("A6 the join a PERIOD key makes of a table to itself names its two rows apart, and finds each row's match and no other", LIMIT, async (t) => {
+  const copy = await copyWithPeriods(t);
+  if (!copy) return;
+  // 10 managers with 10 periods each, and 90 people, each inside one period of a manager.
+  await copy.sql(`
+    CREATE EXTENSION btree_gist;
+    CREATE TABLE staff (id integer, valid_at daterange, manager_id integer, PRIMARY KEY (id, valid_at WITHOUT OVERLAPS),
+      FOREIGN KEY (manager_id, PERIOD valid_at) REFERENCES staff (id, PERIOD valid_at));
+    INSERT INTO staff SELECT m, daterange(date '2024-01-01' + p * 30, date '2024-01-01' + (p + 1) * 30) FROM generate_series(1, 10) m, generate_series(0, 9) p;
+    INSERT INTO staff SELECT 100 + g, daterange(date '2024-01-01' + g % 10 * 30, date '2024-01-11' + g % 10 * 30), 1 + g % 10 FROM generate_series(1, 90) g`);
+  const run = await declared(copy.url);
+  const file = run.file("staff");
+  const [, from, to, overlap] = /join staff to itself, as `(\w+)` and `(\w+)`, on the other columns and `([^`]+)`, not `=`/.exec(file) ?? assert.fail(file);
+  const statement = `SELECT count(*) AS rows FROM staff ${from} JOIN staff ${to} ON ${from}.manager_id = ${to}.id AND ${overlap}`;
+  const db = await connect(copy.url, config);
+  try {
+    const joined = await db.query(statement);
+    assert.ok(joined.ok, statement);
+    assert.equal(Number(joined.rows[0]!.rows), 90, statement);
+  } finally {
+    await db.close();
+  }
+});
+
+test("A7 a PERIOD key whose sides differ in type is looked up in the target's index by all its columns, and no value is rounded to the target's precision", LIMIT, async (t) => {
+  const copy = await copyWithPeriods(t);
+  if (!copy) return;
+  // The target's type, the type that points at it, and the value of row g.
+  const pairs = [
+    ["integer", "smallint", "g"],
+    ["bigint", "integer", "g"],
+    ["big", "integer", "g"],
+    ["bigint", "small", "g"],
+    ["double precision", "real", "g"],
+    ["timestamp", "date", "date '2024-01-01' + g"],
+    ["timestamptz", "timestamp", "timestamp '2024-01-01' + g * interval '1 hour'"],
+    ["text", "varchar(10)", "'n' || g"],
+  ] as const;
+  await copy.sql(`
+    CREATE EXTENSION btree_gist;
+    CREATE DOMAIN big AS bigint;
+    CREATE DOMAIN small AS integer;
+    ${pairs
+      .map(
+        ([to, from, value], i) => `
+    CREATE TABLE to_${i} (id ${to}, valid daterange, PRIMARY KEY (id, valid WITHOUT OVERLAPS));
+    INSERT INTO to_${i} SELECT ${value}, '[2024-01-01,2025-01-01)' FROM generate_series(1, 20) g;
+    CREATE TABLE from_${i} (id ${from}, during daterange, FOREIGN KEY (id, PERIOD during) REFERENCES to_${i} (id, PERIOD valid));
+    INSERT INTO from_${i} SELECT ${value}, '[2024-02-01,2024-02-05)' FROM generate_series(1, 20) g;`,
+      )
+      .join("")}
+    CREATE TABLE rates (id numeric(6, 2), valid daterange, PRIMARY KEY (id, valid WITHOUT OVERLAPS));
+    INSERT INTO rates VALUES (1.00, '[2024-01-01,2025-01-01)'), (1.01, '[2024-01-01,2025-01-01)');
+    CREATE TABLE uses (id numeric, during daterange);
+    INSERT INTO uses VALUES (1, '[2024-02-01,2024-02-05)'), (1.01, '[2024-02-01,2024-02-05)'), (1.005, '[2024-02-01,2024-02-05)'), (1.014, '[2024-02-01,2024-02-05)');
+    ALTER TABLE uses ADD FOREIGN KEY (id, PERIOD during) REFERENCES rates (id, PERIOD valid) NOT VALID`);
+  const run = await declared(copy.url);
+  // A client of the test's own, as dbtruth's connection takes no EXPLAIN. Without sequential scans, a table this small is
+  // read through its index too, and the plan shows by which columns.
+  const client = new pg.Client({ connectionString: copy.url });
+  await client.connect();
+  try {
+    await client.query("SET enable_seqscan = off");
+    for (const [i, [to, from]] of pairs.entries()) {
+      const verdict = run.verdict(`relationship:from_${i}.(id,during)->to_${i}.(id,valid)`);
+      const pair = `${from} to ${to}`;
+      assert.deepEqual(result(verdict), { status: "confirmed", skipped: undefined, total: 20, hits: 20, orphans: 0, nulls: 0 }, pair);
+      const statements = verdict.measurement.query.split(";\n");
+      assert.equal(statements.length, 2, "the join and its fan-out");
+      for (const statement of statements) {
+        const { rows } = await client.query<{ "QUERY PLAN": string }>(`EXPLAIN (COSTS off) ${statement}`);
+        const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+        assert.match(plan, /Index Cond: \(\(id = .*\) AND \(valid && .*\)\)/, `${pair}\n${statement}\n${plan}`);
+      }
+    }
+  } finally {
+    await client.end();
+  }
+  assert.deepEqual(result(run.verdict("relationship:uses.(id,during)->rates.(id,valid)")), { status: "broken", skipped: undefined, total: 4, hits: 2, orphans: 2, nulls: 0 }, "1.005 and 1.014 are no rate");
+});
+
 test("a PERIOD key over a multirange, over a domain, to a unique key with nulls and declared by a partition alone is measured the same way", LIMIT, async (t) => {
   const copy = await copyWithPeriods(t);
   if (!copy) return;
@@ -162,7 +288,7 @@ test("a PERIOD key over a multirange, over a domain, to a unique key with nulls 
   }
 });
 
-test("the mark on a PERIOD key is sent to the model and moves no fingerprint, and check calls a key 0.6.0 rejected changed, not a regression", LIMIT, async (t) => {
+test("the mark on a PERIOD key is sent to the model and moves no fingerprint, and check leaves a key 0.6.0 rejected as it was", LIMIT, async (t) => {
   const copy = await copyWithPeriods(t);
   if (!copy) return;
   await copy.sql(TABLES);
@@ -173,17 +299,23 @@ test("the mark on a PERIOD key is sent to the model and moves no fingerprint, an
   const sent = JSON.parse(messages[0]!.content) as Extract;
   assert.deepEqual(sent.tables.find((s) => s.name === "bookings")?.foreignKeys, [{ columns: ["room", "during"], refTable: "rooms", refColumns: ["id", "valid"], period: true }]);
 
-  const { snapshot, verdict } = await declared(copy.url);
-  const before = { ...snapshot, verdicts: { ...snapshot.verdicts, [BOOKINGS]: { ...verdict(BOOKINGS), status: "rejected" as const } } };
+  const { snapshot } = await declared(copy.url);
   const db = await connect(copy.url, config);
   try {
     const catalog = await readCatalog(db);
     const unmarked = catalog.map((r) => ({ ...r, foreignKeys: r.foreignKeys.map(({ columns, refTable, refColumns }) => ({ columns, refTable, refColumns })) }));
     assert.equal(schemaOf(catalog).fingerprint, schemaOf(unmarked).fingerprint, "a snapshot from before the mark still has this schema's fingerprint");
-    const report = await remeasure(db, config, before);
-    assert.equal(report.schemaChanged, false);
-    assert.equal(report.claims.find((c) => c.id === BOOKINGS)?.class, "changed");
   } finally {
     await db.close();
   }
+  // As 0.6.0 wrote them: no range equals its room's, and nothing says which column is one.
+  const equated = (nulls: number): Verdict => ({ status: "rejected", measurement: { query: "", numbers: { total: 100, hits: 0, orphans: 100, hit: 0, nulls, exact: 1 } } });
+  const report = await checked(copy.url, { ...snapshot, verdicts: { ...snapshot.verdicts, [BOOKINGS]: equated(5), [DRAFTS]: equated(0) } });
+  assert.deepEqual(reportLines(report), [`check ${copy.name}: ${snapshot.claims.relationships.length} unchanged`], "no note, and nothing that fails a build, under --fail-on change too");
+  assert.deepEqual(report.claims.find((c) => c.id === BOOKINGS)?.after.measurement.numbers, equated(5).measurement.numbers);
+
+  // One that run could not measure says nothing of how, so the key's own rule holds.
+  const unmeasured: Verdict = { status: "unverifiable", skipped: "time budget exhausted", measurement: { query: "", numbers: {} } };
+  const again = await checked(copy.url, { ...snapshot, verdicts: { ...snapshot.verdicts, [BOOKINGS]: unmeasured } });
+  assert.equal(reportLines(again)[0], `not measured ${BOOKINGS}: unverifiable -> confirmed 100.0%`);
 });
