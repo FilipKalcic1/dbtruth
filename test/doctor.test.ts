@@ -103,6 +103,18 @@ test("on the fixture every check is ok, as the owner and as a role that may only
   }
 });
 
+test("a database URL pasted with white space around it connects, from --url, the environment or a .env, and white space alone is no URL", { timeout: 20_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-doctor-"));
+  writeFileSync(join(cwd, ".env"), `DATABASE_URL=" ${FIXTURE_URL} "\n`);
+  for (const pasted of [{ url: ` ${FIXTURE_URL}` }, { env: { DATABASE_URL: `${FIXTURE_URL} ` } }, { cwd }]) {
+    const { ready, lines } = await diagnose(pasted);
+    assert.ok(ready, `${Object.keys(pasted)[0]}: ${lines.join("\n")}`);
+  }
+  const blank = await diagnose({ url: " ", env: { DATABASE_URL: " " } });
+  assert.equal(blank.ready, false);
+  assert.ok(blank.lines.some((line) => line.startsWith("FAIL no database URL: ")), blank.lines.join("\n"));
+});
+
 test("a plain connection to a server that is not on this machine is a FAIL line after connected, and the setup is not ready", { timeout: 20_000 }, async (t) => {
   const through = await countingProxy(t, FIXTURE_URL, outwardAddress());
   const { ready, lines } = await diagnose({ url: through.url, env: { ANTHROPIC_API_KEY: "sk-test" } }, { preflight: async () => {} });

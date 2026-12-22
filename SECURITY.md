@@ -88,12 +88,26 @@ to keep one comment on the pull request.
   none among them).
 - Five runtime dependencies: `@anthropic-ai/sdk`,
   `@modelcontextprotocol/server`, `commander`, `pg` and `zod`; 23 packages
-  with theirs.
+  with theirs. The other 18 are `@babel/runtime`, `@modelcontextprotocol/core`,
+  `json-schema-to-ts`, `pg-cloudflare`, `pg-connection-string`, `pg-int8`,
+  `pg-pool`, `pg-protocol`, `pg-types`, `pgpass`, `postgres-array`,
+  `postgres-bytea`, `postgres-date`, `postgres-interval`, `split2`,
+  `standardwebhooks`, `ts-algebra` and `xtend`.
+- Each of the 23 is fixed at one version in `package.json`, the version the
+  release was tested with. `npx dbtruth` and the GitHub Action install those
+  and no newer ones, so a bad update of one does not reach you on the day it
+  comes out. The other side of it: neither does a fix, until dbtruth has a
+  release with it. To have one sooner, install dbtruth in your project and name
+  the package under `overrides` in its `package.json`. In a project that has
+  another version of one of them already, dbtruth may share that one: there your
+  own lock file decides.
 - Releases are published from this repository's release workflow with npm
   trusted publishing, so no npm token exists to leak, and carry npm
   provenance tying the package to the commit and the workflow that built it.
-  `npm audit signatures` in a project that installed it checks that.
-- `npm audit` had nothing to report on them when 0.7.0 was prepared
+  `npm audit signatures` in a project that installed it checks that. The job
+  that may publish installs nothing but npm: another one, which may only read,
+  installs, tests and packs, and hands it the packed file.
+- `npm audit` had nothing to report on them when 0.7.1 was prepared
   (2026-12-22). Up to 0.6.0 it named three advisories in the HTTP transport
   of `@modelcontextprotocol/server` and its authentication, which dbtruth
   never used: it serves MCP on stdio only.

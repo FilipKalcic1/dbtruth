@@ -4745,7 +4745,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     npm. No speed or accuracy is compared with the other tools: there is no
     measurement of all three.
 
-## Unreleased
+## 0.7.1 (2026-12-22)
 
 - **T12.12: the README compares what you get without dbtruth and with it.**
   A table before the quick start, linked from the opening. Three questions
@@ -4782,6 +4782,128 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     `lower(btrim(status))` to make it fit would alter the file's words. No
     version either: npm shows the page of a release, so the comparison reaches
     npm with the next one.
+
+- **T13.1: an install brings the versions that were tested, and no others.**
+  `package.json` names all 23 packages under `dependencies`, the five `src/`
+  imports and the 18 these bring, each at one exact version, the lock's.
+  `commander`, `pg` and three packages of `pg` move to the versions users
+  already got.
+  - **Why.** 20 of the 25 entries that ask for a package name a range, and npm
+    answers a range with the newest version of the day. Installed on
+    2026-12-22, 0.7.0 brought six packages in a version nothing here had run.
+    One is the driver: `pg` 8.23.1 changes how it checks the certificate of a
+    server named by its address, and when it takes a connection as ending.
+    Nothing was wrong with it. A bad version of any of the 23 would have
+    reached every `npx dbtruth`, and every pull request the Action checks, in
+    the same way.
+  - **Measured**, with a small registry on this machine and the lock of 0.7.0:
+    by `npx` from an empty cache, six of the 23 differ from the lock with
+    ranges and none with exact versions, on npm 10.8.2, 11.21.3 and 12.2.3
+    alike. In a new project it holds with pnpm 10 and bun 1 too. yarn 1 looks
+    up the ranges inside each package apart, and brought four of the 18 in a
+    second, newer version; there the project's own lock file decides.
+  - **Not a lock file inside the package**, `npm-shrinkwrap.json`, which is what
+    the check of the Action had proposed. npm 12, of July 2026, does not read
+    one any more: the same six differ. npm 10 and 11 read it and install the
+    development packages it lists as well, 42 and 87 packages in place of 23.
+  - **Not the packages inside the package** (`bundleDependencies`), which is
+    what npm 12's changelog names instead. The versions hold, but 21 files
+    become 3,534 and 95 KB become 5 MB, and whoever wants to read what they run
+    has to find dbtruth's part in it first.
+  - **What it costs.** A fix in one of the 23 reaches users with a release of
+    dbtruth and not before. `SECURITY.md` says so, and how to take one sooner:
+    `overrides`, tried on npm 10, 11 and 12. A project that has other versions
+    keeps them. With older `zod`, `pg` and `commander`, with `zod` 3 and with a
+    newer `pg-protocol`, `doctor` and `mcp` worked beside them.
+  - **Tests changed.** T9.7's asked for a range for `zod`, "so that an install
+    shares the zod it already has". It asks for an exact version now, above the
+    same floor; an install still has one `zod`, since the ranges of the two SDKs
+    take it. T12.10's counted five names under `dependencies`, and counts the
+    packages `src/` imports instead.
+  - **Deliberately not done.** Nothing moves past the ranges of 0.7.0, so the
+    two SDKs stay where T9.7 put them. `@babel/runtime` stays at 7.29.7: the
+    version a range finds is a week old, and dbtruth never loads the package. No
+    bot opens pull requests for new versions: `CONTRIBUTING.md` says how to
+    move one.
+
+- **T13.2: a release is built in one job and published in another.** `build`
+  may only read: it installs, tests and packs. `publish` holds the rights, and
+  runs npm and `gh`. `try` has no rights, and runs the published package.
+  - **Why.** One job did all of it, so whatever ran in it could publish to npm
+    and write to this repository: the 64 development packages, and at the end
+    the published package with its 23. None was seen doing so. That the version
+    of each is fixed says which code runs, not that the code is good.
+  - **What is handed over** is the packed file and the release's text, in one
+    folder. npm runs no script of a file that is packed already, and takes it
+    down the same path as a folder, trusted publishing and provenance included
+    (npm 11.21.2, `lib/commands/publish.js`). What it sends is the same for
+    both, the README of npm's page among it, compared on a registry here. npm
+    knows this workflow by its file name, so nothing changes on npmjs.com.
+  - **No cache in any of the three jobs**, and setup-node is told so. It keeps
+    one unasked as soon as `package.json` names a package manager, and what
+    another run left in a cache would then go into a release.
+  - **Rehearsed twice.** On GitHub, the same jobs in `ci.yml`'s place for one
+    run on a branch, with the right to read alone and `npm publish --dry-run`:
+    the file that arrived had the checksum of the one that left. On this
+    machine, each step's own script with a registry in npm's place. Neither
+    shows npm's trusted publishing of a packed file; the first release made this
+    way does. Should npm refuse it, nothing is published and nothing tagged, and
+    the run prints npm's reason.
+  - **Tests changed.** The one on this workflow asked for `npm publish` alone,
+    and that it use the same actions as `ci.yml`. It asks for the packed file,
+    and that an action either workflow uses is GitHub's own, pinned, and at the
+    same commit in both.
+  - **Deliberately not done.** No environment with a second person's approval:
+    the workflow is started by hand, on `main`, by whoever may write there. npm
+    itself is still installed in the job with rights, at one exact version,
+    since the npm that comes with Node 22 knows no trusted publishing.
+
+- **T13.3: white space around the database URL is left out.** From `--url` and
+  from `DATABASE_URL`, in the environment or a `.env`, where every command
+  reads it.
+  - **Why.** The check of the Action found it. A secret pasted with a space
+    before it failed every pull request with `the host in the URL was not found;
+    check its spelling`, and one with a space after it with `the database named
+    in the URL does not exist on that server`. Both sentences are true, and
+    neither helps, because dbtruth never prints the URL and GitHub hides the
+    value. A tab or a line break at either end already connected: a URL parser
+    drops those.
+  - **White space alone is no URL**, and counts as an empty value does: a blank
+    `--url` leaves it to the environment, and a blank `DATABASE_URL` there still
+    hides the one in a `.env`.
+  - **White space inside stays.** A database whose name ends with a space is
+    still reached, written `%20`, which is how a URL spells it.
+  - **Deliberately not done.** No other setting is cut. A space around the API
+    key never leaves the machine, since the request drops it; one around the
+    model's name shows, because that line prints the name in quotes.
+
+- **T13.4: a test for the column of a problem over two tables.** Nothing in
+  `src/` changed. `check` looks for the column in the first of the problem's
+  tables, where the claim puts it, and is right to. But changed on purpose to
+  look in every one of them, or in the last, no test noticed. A problem over
+  `orders` and `customers` with the column `status` would then read `stale`
+  because `customers` never had one, and `stale` fails a build by default. Found
+  while the Action was checked, by changing lines and seeing which test fails.
+
+- **T13.5: release 0.7.1 prepared.** Version 0.7.1 in `package.json`, the lock
+  and the workflow steps the README and `docs/check-and-ci.md` give, no tag; the
+  "Unreleased" sections of CHANGELOG and NOTES become 0.7.1, the CHANGELOG's
+  with what to do when upgrading at its head.
+  - **Why a patch.** Nothing that is measured, written or sent changes. A
+    snapshot 0.7.0 wrote reads as unchanged, claim for claim, and a run of each
+    with the same claims, on Postgres 16 and on 18, wrote the same 12 files but
+    for the version in `snapshot.json`.
+  - **Checks changed with this release.** T12.11's `version` check pinned 0.7.0
+    and now takes any 0.x; its `changelog` check allowed one "Unreleased"
+    section above 0.7.0 and now allows any sections, as T11.6's did after 0.7.0
+    was cut. The `changelog` checks of T12.12 and T13.1 to T13.3 looked under
+    "Unreleased" and now look under 0.7.1.
+  - **After it is on npm.** The Action's default dbtruth, 0.7.0, is raised in
+    its own repository, which can name 0.7.1 only then.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.7.1 once this is merged.
+    Between the merge and that run the workflow step above names a version npm
+    does not have yet, so the two belong close together.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

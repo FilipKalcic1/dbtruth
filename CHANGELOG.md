@@ -3,8 +3,24 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.7.1 (2026-12-22)
 
+**Upgrading.** There is nothing to measure again: `context/` stays as it is, and
+`check` reads what 0.7.0 wrote. In a workflow, set `dbtruth-version` to 0.7.1.
+Coming from 0.6.0 or older, do what 0.7.0 asks for below.
+
+- An install brings the versions dbtruth was tested with, and no others: all 23
+  packages are fixed at one version each. Up to 0.7.0 most were asked for by a
+  range, so a new version of any of them reached `npx dbtruth` and the Action on
+  the day it came out. A fix in one of them now comes with a release of dbtruth;
+  `SECURITY.md` says how to take one sooner.
+- A database URL pasted with a space before or after it connects. One before it
+  gave `the host in the URL was not found; check its spelling`, one after it a
+  database that does not exist, and nothing showed why: dbtruth never prints the
+  URL, and GitHub hides a secret.
+- A release is built and tested in one job and published by another, which holds
+  the right to publish and installs nothing but npm. Until now the development
+  packages ran in the job that held it.
 - The README compares what you get without dbtruth and with it: three
   questions about the test database, each asked by the names alone and then
   with what `context/` says, and the two numbers. A test runs every query of

@@ -392,6 +392,11 @@ Overview:
 | T12.10 | The README: what it shows is real, what it promises can be checked | P0 |
 | T12.11 | Release 0.7.0 prepared | P0 |
 | T12.12 | The README: what you get without dbtruth, and with it | P1 |
+| T13.1 | An install brings the versions that were tested, and no others | P0 |
+| T13.2 | A release is built in one job and published in another | P0 |
+| T13.3 | Spaces around the database URL are left out | P1 |
+| T13.4 | The column of a problem over two tables: a test | P2 |
+| T13.5 | Release 0.7.1 prepared | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3484,6 +3489,165 @@ hold; the fix of the join in `src/` worded another way.
 
 **Docs.** `README.md`, `docs/README.md`, NOTES, CHANGELOG.
 
+### Phase 13: what a check of 0.7.0 with its Action found
+
+The Action was checked on 2026-12-22 with the method of phase 12: what a user's
+workflow does, run for real. Most of what it found is the Action's, and is
+fixed there. What follows is dbtruth's own. It ships in 0.7.1.
+
+#### T13.1 An install brings the versions that were tested, and no others (P0)
+
+**Why.** An install of dbtruth brings 23 packages. 20 of the 25 entries that ask
+for them name a range, and npm answers a range with the newest version there is
+that day. So a user of `npx dbtruth`, and every workflow that runs the Action,
+gets a package's new version the day it comes out, whatever is in it. Seen with
+0.7.0 on the day of its release: six of the 23 arrived in a version no test here
+had run, `pg` 8.23.1 among them, where the lock had 8.23.0.
+
+**Build.**
+- `package.json` names all 23 under `dependencies`, each at one exact version,
+  the lock's. A range inside one of them then finds the version already there.
+- First the lock moves to what users get today, so that 0.7.1 takes nobody back
+  a version: `commander` 15.1.0, and `pg` 8.23.1 with the three packages of its
+  own that moved. None is younger than two weeks: `@babel/runtime` 7.29.20 came
+  out a week ago and stays out.
+- `scripts/pack-smoke.mjs` compares what the installed package brought with
+  that list.
+- Not a lock file inside the package, `npm-shrinkwrap.json`: npm 12 no longer
+  reads one, and npm 10 and 11 install the development packages it lists as
+  well. Not the packages themselves inside the package: 3,534 files in place of
+  21, for anyone who wants to read what they run.
+
+**Edge cases.**
+- npm 10, 11 and 12, which place packages each in their own way.
+- A project that has some of the 23 in another version.
+- An update that brings a package of its own, or a second version of one.
+
+**Tests.** `test/structure.test.ts`: `dependencies` is exactly the lock's list
+of packages an install brings, name and version. The package smoke test: the
+installed package brought exactly those. Sabotage: a range in place of a
+version; a package of a package left out; the lock moved without
+`package.json`; a range for a package that has a newer version out.
+
+**Acceptance.**
+- A1 `package.json` names every package an install brings, each at one exact
+  version, the one the lock holds and the tests ran with.
+- A2 The packed package, installed into an empty project, brings exactly those.
+- A3 So it does with npm 10, 11 and 12 by `npx`, while newer versions are out
+  (manual: what each brought).
+- A4 It works in a project that has other versions of the same packages
+  (manual: which, and what ran).
+- A5 T9.7's test asks for a range for `zod`, and T12.10's counts five
+  `dependencies`. The first asks for an exact version instead, above the same
+  floor; the second counts the packages `src/` imports.
+
+**Docs.** The README's promise, with a way to check it; `SECURITY.md`, with what
+it costs; `CONTRIBUTING.md`: how to move a version; NOTES, CHANGELOG.
+
+#### T13.2 A release is built in one job and published in another (P0)
+
+**Why.** The job that may publish to npm and write to this repository also
+installs and runs the 64 development packages, and at its end the published
+package with its 23. Any of them could use those rights while the job runs. None
+was seen doing so.
+
+**Build.** `.github/workflows/release.yml`, in three jobs:
+- `build` may only read. It checks the version, installs, runs the typecheck and
+  the tests that need no database, builds, packs, and hands over the package and
+  the release's text. It keeps no token in its checkout and takes no cache from
+  another run.
+- `publish` holds the rights, and runs nothing but npm and `gh`: it publishes
+  the package it was handed, then tags and makes the release.
+- `try` has no rights at all, and runs the published package.
+- Nothing changes on npmjs.com: npm knows the workflow by its file name.
+
+**Edge cases.**
+- Started on another branch, or a build that fails: nothing is published.
+- The two files handed over lie in one folder of their own. From two places they
+  would arrive in the folders they came from.
+- `gh` outside a checkout has to be told the repository.
+- A package already packed: `npm publish` runs no script of it, and records its
+  provenance as before.
+
+**Tests.** `test/ci.test.ts`: which job has which rights, and what the one that
+can write runs; that what is published is what was packed. Sabotage: a right
+given to `build`; one given to `try`; `npm ci` in `publish`; the token kept; the
+cache back; another file published; `needs` dropped.
+
+**Acceptance.**
+- A1 One job has rights to write, and it installs nothing but npm, at one exact
+  version.
+- A2 What it publishes is the package the tested job packed.
+- A3 The job that runs the published package has no rights.
+- A4 The jobs' steps work as written (manual: run on GitHub without the right to
+  publish, and against a registry on this machine).
+- A5 The test on this workflow asks for `npm publish` alone and for the same
+  actions as `ci.yml`. It asks for the packed file instead, and that an action
+  both use is at the same commit; every action of either is pinned.
+
+**Docs.** The workflow's own comments, `SECURITY.md`, NOTES, CHANGELOG.
+
+#### T13.3 Spaces around the database URL are left out (P1)
+
+**Why.** A secret pasted with a space before it fails every pull request with
+`the host in the URL was not found; check its spelling`. The host is spelled
+right, and GitHub hides the value, so nothing shows what is wrong. A space after
+it is `the database named in the URL does not exist on that server`. A line
+break or a tab at either end was never a problem.
+
+**Build.** White space at either end of `--url` or `DATABASE_URL` is cut off
+where every command reads it. A URL of nothing else counts as not set.
+
+**Edge cases.**
+- `--url` of spaces alone, with `DATABASE_URL` set: that one is used, as with an
+  empty `--url`.
+- A space inside the URL stays: it is part of it.
+- A quoted value in a `.env`, which keeps its spaces.
+
+**Tests.** `test/safety.test.ts`: each of these. `test/doctor.test.ts`, on the
+fixture: a URL with spaces around it connects. Sabotage: only one end cut; only
+the environment's value cut; spaces alone kept as a URL.
+
+**Acceptance.**
+- A1 With white space around the URL, from `--url`, the environment and a
+  `.env`, a command connects.
+- A2 White space alone reads as no database URL.
+
+**Docs.** `docs/setup.md`, NOTES, CHANGELOG.
+
+#### T13.4 The column of a problem over two tables: a test (P2)
+
+**Why.** `check` looks for a problem's column in the first of its tables, where
+the claim puts it. Changed on purpose to look in every one, no test noticed. A
+claim over two tables would then read `stale`, which fails a build by default,
+with nothing lost.
+
+**Build.** Nothing in `src/`.
+
+**Tests.** `test/check.test.ts`: a problem over two tables with a column only
+the first has is unchanged; it is stale once the first loses the column, and
+once the second is gone. Sabotage: the column looked for in every table; in the
+last; in none.
+
+**Acceptance.** A1 Those three.
+
+**Docs.** NOTES.
+
+#### T13.5 Release 0.7.1 prepared (P0)
+
+**Why.** 0.7.0 is on npm; T12.12 and T13.1 to T13.4 ship in 0.7.1. A patch:
+nothing that is measured, written or sent changes, and `context/` stays valid.
+
+**Build.** Version 0.7.1, in the workflow steps the pages give too; the
+"Unreleased" sections of CHANGELOG and NOTES become 0.7.1, the CHANGELOG's with
+what to do when upgrading at its head. The version check of 0.7.0 takes any 0.x.
+Publishing, the tag and the release are the maintainer's.
+
+**Acceptance.** A1 `npm run verify`, and the acceptance run no lower than it
+stands, with no task of this release below 100. A2 The workflow steps name
+0.7.1. A3 `check` reads a snapshot 0.7.0 wrote as unchanged (manual: how many
+claims).
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -3520,6 +3684,9 @@ hold; the fix of the join in `src/` worded another way.
 | `package.json`, `package-lock.json` (MCP SDK 2.4.0, `zod` ^4.6.6) | T9.7 |
 | `src/cli.ts` (`--with-samples`, `--dry-run`, a run without a key), `src/model.ts` (`requestBody`), `src/contextualize.ts` (`declaredClaims`), `src/write.ts` (no model), `src/doctor.ts`, `src/safety.ts` (the warning's link), `test/sent.test.ts`, `test/local.ts` | T10.1 to T10.4 |
 | `SECURITY.md`, `README.md`, `docs/*.md`, `docs/release-0.5.0.md` | T10.1 to T10.6 |
+| `package.json`, `package-lock.json` (every package at one version), `scripts/pack-smoke.mjs` | T13.1 |
+| `.github/workflows/release.yml` (three jobs), `test/ci.test.ts` | T13.2 |
+| `src/safety.ts` (`resolveDatabaseUrl`) | T13.3 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 

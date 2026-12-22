@@ -533,6 +533,23 @@ test("DATABASE_URL resolves from flag, then env; .env is read as key=value pairs
   assert.equal(resolveDatabaseUrl(undefined, { ...readDotEnv(dir), DATABASE_URL: "" }), undefined, "an empty environment value wins over .env, meaning unset");
 });
 
+test("white space around a database URL is no part of it, and a URL of nothing else is not set", () => {
+  const url = "postgres://reader:pa%20ss@db.example.com:5432/shop";
+  for (const pasted of [` ${url}`, `${url} `, `\t${url}\r\n`, `\u00a0${url}\u00a0`]) {
+    assert.equal(resolveDatabaseUrl(pasted, {}), url, `--url ${JSON.stringify(pasted)}`);
+    assert.equal(resolveDatabaseUrl(undefined, { DATABASE_URL: pasted }), url, `DATABASE_URL ${JSON.stringify(pasted)}`);
+  }
+  for (const blank of [" ", " \t\n"]) {
+    assert.equal(resolveDatabaseUrl(blank, { DATABASE_URL: url }), url, "a blank --url leaves it to the environment, as an empty one does");
+    assert.equal(resolveDatabaseUrl(undefined, { DATABASE_URL: blank }), undefined);
+  }
+  assert.equal(resolveDatabaseUrl(" postgres://reader@db.example.com/my shop ", {}), "postgres://reader@db.example.com/my shop", "white space inside is part of it");
+  // Quotes keep the spaces between them, so a .env can hold them too.
+  const quoted = findDotEnv(tree({ ".git": null, ".env": `DATABASE_URL=" ${url} "\n` })).values;
+  assert.equal(quoted.DATABASE_URL, ` ${url} `);
+  assert.equal(resolveDatabaseUrl(undefined, quoted), url);
+});
+
 test("from a nested package, the .env at the repository root is found", () => {
   const root = tree({ ".git": null, ".env": "DATABASE_URL=postgres://root\n", "packages/api": null });
   const api = join(root, "packages", "api");

@@ -204,9 +204,12 @@ export function readSettings(cwd: string, dotenv: string | undefined, environmen
   };
 }
 
-/** DATABASE_URL from --url, then the environment (merged with .env by the caller). Never printed. */
+/**
+ * DATABASE_URL from --url, then the environment (merged with .env by the caller). Never printed, so white space pasted
+ * with it, which is a wrong host or database to the server, would be a mistake nobody can see: it is left out.
+ */
 export function resolveDatabaseUrl(flagUrl: string | undefined, env: Record<string, string | undefined>): string | undefined {
-  return flagUrl || env.DATABASE_URL || undefined;
+  return flagUrl?.trim() || env.DATABASE_URL?.trim() || undefined;
 }
 
 export async function connect(url: string, opts: SafetyOptions): Promise<Connection> {

@@ -31,6 +31,15 @@ the package, installs the tarball into an empty project and runs the installed
 agent would, lists its tools and measures a join, and last runs the installed
 `dbtruth init --skill` and compares the skill it writes with
 `skills/dbtruth/SKILL.md`, so it tests what a user installs.
+It also compares the packages the install brought with `package.json`, which
+names all of them at one exact version each: the five `src/` imports and the
+ones these bring. That is what users get, so moving one is a change like any
+other. `npm outdated` lists what is newer; take a version that has been out for
+two weeks, unless it fixes an advisory. Change it in `package.json`, also when
+`src/` does not import it, then run `npm install` and `npm run verify`. When an
+update brings a package `package.json` does not name yet,
+`test/structure.test.ts` fails and prints it.
+
 `npm run acceptance` runs the checks in `acceptance/checks.json`, counts the
 manual items in `acceptance/manual.json`, and prints every check, each task's
 score and, without `--task`, the overall score, weighted as section 4 of

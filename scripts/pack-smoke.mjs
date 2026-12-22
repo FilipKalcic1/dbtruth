@@ -36,6 +36,15 @@ try {
 
   sh("npm init -y", dir);
   sh(`npm install --no-audit --no-fund "${join(dir, filename)}"`, dir);
+  // What npm wrote down of the tree it built, against the package.json it built it from: the versions the tests ran with.
+  const { packages } = JSON.parse(readFileSync(join(dir, "node_modules", ".package-lock.json"), "utf8"));
+  const { dependencies } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  const brought = Object.entries(packages).filter(([path]) => path !== "node_modules/dbtruth").map(([path, p]) => `${path.slice("node_modules/".length)}@${p.version}`);
+  const named = Object.entries(dependencies).map(([name, wanted]) => `${name}@${wanted}`);
+  const other = brought.filter((p) => !named.includes(p));
+  const absent = named.filter((p) => !brought.includes(p));
+  if (other.length + absent.length > 0) throw new Error(`the install brought ${other.join(", ") || "nothing else"}, where package.json names ${absent.join(", ") || "nothing like it"}`);
+  console.log(`pack-smoke: the installed dbtruth brought ${brought.length} packages, each at the one version package.json names`);
   const dbtruth = `"${join("node_modules", ".bin", "dbtruth")}"`;
   const help = sh(`${dbtruth} --help`, dir);
   if (!help.startsWith("Usage: dbtruth")) throw new Error(`the installed dbtruth --help printed no usage:\n${help}`);

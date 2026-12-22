@@ -8425,3 +8425,138 @@ of each lost point, in the format of section 4.7 of the plan.
   anchor starts a line again, and the task's check `old-anchor` now asks for
   that: red against the page as committed, green after.
 - The step of the Action's test, run by hand on this page: every link found.
+
+## T13.1 An install brings the versions that were tested, and no others
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T9.7's decision on `zod` in NOTES;
+  npm's changelog and its pages on `npm-shrinkwrap.json` for 10, 11 and 12.
+- The way the check of the Action had proposed does not work. It had been tried
+  with npm 10 alone. npm 12 reads no lock file inside a package, and npm 10 and
+  11 install the development packages it lists.
+- Tests first, and red: `package.json names every package an install brings`
+  printing five names of 23; the README's row missing; the package smoke test
+  naming the 22 packages that came by a range or by no name at all.
+- Measured by `npx` from an empty cache, against a registry on this machine
+  that holds four forms of the package and passes every other request on to
+  npm's, with the lock of 0.7.0, on npm 10.8.2, 11.21.3 and 12.2.3. Packages in
+  a version other than the lock's: with ranges six, six and six; with the lock
+  file inside six on npm 12, and on 10 and 11 none of the 23 but 19 and 64
+  development packages beside them; with the packages inside none; with exact
+  versions none.
+- In a new project, exact versions: pnpm 10.34.10 none, bun 1.5.0 none, yarn
+  1.22.22 four, each a second copy under the package that asks for it.
+- The versions moved to were read before they were taken: `pg` 8.23.1 is 8
+  files, `commander` 15.1.0 is 7.
+- Two tests changed: NOTES names them.
+- Sabotage, eight, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  519 tests, 508 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.1: An install brings the versions that were tested, and no others (score 100)
+
+## T13.2 A release is built in one job and published in another
+### Iteration 1: 80/100
+- Read first: sections 3 and 4 of the plan; the workflow and T8.4's notes on
+  it; npm's `publish` command at 11.21.2, for what it does with a packed file;
+  the pages of upload-artifact, download-artifact and setup-node at the commits
+  pinned.
+- Tests first, and red: `the publish step is named`, asking for the packed file;
+  one job, `publish`, where three were expected.
+- On GitHub, run 51174987943 and again run 51175365544 on the workflow as
+  committed: the jobs in `ci.yml`'s place on this branch, with the right to read
+  alone, `npm publish --dry-run`, and no tag or release. Three jobs passed. The
+  package arrived with the checksum it left with, in the workspace itself and
+  not in a folder; `gh` found the repository by its name. Rights by the logs:
+  contents read, contents read, none. The commit that did this is off the
+  branch again.
+- The first of the two logs showed setup-node's own cache standing at `true`. It
+  was not used, since `package.json` names no package manager. Test first and
+  red (`build takes nothing from a cache`), then every job says no to it.
+- On this machine, every step's own script in order, as a user who is not root,
+  against a registry that takes a publish: published, tagged with its text, and
+  run by `npx` in the third job. A second try with the same version stopped in
+  the first job: `is on npm already`. Run as root, two unit tests fail, as they
+  are meant to.
+- Two linters on the workflow: actionlint nothing; zizmor one note, on
+  `npm install -g npm@11.21.2`, which NOTES explains.
+- Sabotage, eighteen, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  520 tests, 509 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.2: A release is built in one job and published in another (score 100)
+### Iteration 2: 100/100
+- Iteration 1 was written down, and committed, as 100 before the script had
+  scored it. The script gives it 80: its tests part held the record of the
+  sabotage and no check, and a part with no check earns nothing. Now the test on the three jobs is
+  that check. The code is as it was.
+- Commit: with T13.5.
+
+## T13.3 Spaces around the database URL are left out
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; where `--url` and `DATABASE_URL` are
+  read, which is one function for every command.
+- Measured on 0.7.0 before: a space before the URL, `the host in the URL was not
+  found; check its spelling`; one after it, `the database named in the URL does
+  not exist on that server`; spaces alone, the first of the two; a tab or a line
+  break at either end connects.
+- Tests first, and red: the unit test on `--url " postgres://..."`, and doctor's
+  on the fixture with `FAIL could not connect to the database: the host in the
+  URL was not found; check its spelling`.
+- Tried by hand, for the sentences in NOTES: a database named `trail ` is
+  reached as `/trail%20`; a key with spaces around it arrives at the API
+  without them; a model with spaces is `FAIL model " claude-x " does not exist
+  for this key`; a blank `DATABASE_URL` in the environment hides the one in
+  `.env`, as an empty one does.
+- Sabotage, eight, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  522 tests, 511 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.3: Spaces around the database URL are left out (score 100)
+
+## T13.4 The column of a problem over two tables: a test
+### Iteration 1: 80/100
+- Read first: sections 3 and 4 of the plan; `claimNames` in `src/check.ts` and
+  the tests on `stale`.
+- One test, three cases: a second table that never had the column, the first
+  table without it, the second table gone. The code was right, so the test is
+  green on it; what shows that it looks is the sabotage.
+- Sabotage, four, each red: see `acceptance/manual.json`. Two of them, the
+  column looked for in every table and in the last, are red by this test alone.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  523 tests, 512 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.4: The column of a problem over two tables: a test (score 100)
+### Iteration 2: 100/100
+- Iteration 1 was written down, and committed, as 100 before the script had
+  scored it. The script gives it 80: its tests part held the record of the
+  sabotage and no check, and a part with no check earns nothing. Now the test it is about is
+  that check. The code is as it was.
+- Commit: with T13.5.
+
+## T13.5 Release 0.7.1 prepared
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T12.11's entry here and in NOTES,
+  the record of how 0.7.0 was prepared; `scripts/acceptance.mjs`, for what it
+  counts.
+- Version 0.7.1 by `npm version --no-git-tag-version`, and in the three workflow
+  steps the pages give. The CHANGELOG's section begins with what a user gets,
+  and with what to do when upgrading, which is nothing but the version.
+- `npm audit --omit=dev` on the 23 packages now pinned: 0 vulnerabilities.
+- Reading how the script scores before running it showed that T13.2 and T13.4
+  had no check in the tests part, and this task none among the invariants: 80,
+  80 and 95. All three have them now; the first two entries above say so.
+- The packed 0.7.1, by `npx` from an empty cache against a registry on this
+  machine: npm 10.8.2, 11.21.3 and 12.2.3 each brought the 23 packages named,
+  none in another version.
+- With 0.7.1, `check` on the `context/` 0.7.0 wrote of the fixture: `12
+  unchanged`, exit 0, on Postgres 16 and on 18, once with a space before the
+  URL and once with one after it.
+- 0.7.0 from npm and the packed 0.7.1, the same claims, on Postgres 16 and on
+  18: the same 12 files, one line of `snapshot.json` apart, `toolVersion`.
+- What npm sends for the packed file and for its folder is the same, the README
+  included (npm 11.21.2, a registry each).
+- Sabotage, four, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  523 tests, 512 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18);
+  on 18, 523 tests, 521 pass, 0 fail, 2 skipped (live).
+- `npm run acceptance` on 16: 64 of the 67 tasks at 100/100. T6.2 and T9.8 have
+  no checks, and T12.6's need Postgres 18. There T12.6 and T13.1 to T13.5 are
+  at 100/100 too.
+- Not done here, and not this session's to do: publishing.
+- Commit: T13.5: Release 0.7.1 prepared (score 100)
