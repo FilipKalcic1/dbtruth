@@ -36,3 +36,9 @@ test("the skill mentions --reveal only to forbid it", () => {
   assert.ok(count(never) > 0, "the Never section does not forbid --reveal");
   assert.equal(count(text), count(never), "--reveal is mentioned outside the Never section");
 });
+
+test("the skill tells the agent what a run sends as it is: since 0.5.0 the schema and statistics, and no row", () => {
+  const never = (/^## Never$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text)?.[1] ?? "").replace(/\s+/g, " ");
+  assert.ok(never.includes("`npx dbtruth` sends the schema and statistics to a model, on the user's key"), never);
+  assert.doesNotMatch(text, /sample\s+rows/);
+});

@@ -103,6 +103,23 @@ test("the MCP SDK and zod are outside the advisories known of them, in package.j
   assert.deepEqual(Object.keys(packages).filter((path) => path.includes("telemetry")), []);
 });
 
+test("no module of src/ opens a connection of its own, and git is the only program one starts", () => {
+  // What SECURITY.md and the README promise: the database through safety.ts, the API through model.ts, and nothing else.
+  // So no other package that could reach a network, and nothing of Node's or the language's that can.
+  const packages = new Set(["@anthropic-ai/sdk", "@modelcontextprotocol/server", "@modelcontextprotocol/server/stdio", "commander", "pg", "zod"]);
+  const builtins = new Set(["node:child_process", "node:crypto", "node:fs", "node:os", "node:path", "node:perf_hooks", "node:url"]);
+  for (const file of modules) {
+    const source = readFileSync(join(srcDir, file), "utf8");
+    for (const m of source.matchAll(/(?:\bfrom|^import)\s+["']([^."'][^"']*)["']/gm)) assert.ok(packages.has(m[1]!) || builtins.has(m[1]!), `${file} imports ${m[1]}`);
+    // The words alone, called or not: under another name a function of these would not be seen where it is called.
+    assert.doesNotMatch(source, /\b(?:fetch|WebSocket|EventSource|XMLHttpRequest|require|eval|globalThis|getBuiltinModule)\b|\b(?:import|Function)\s*\(|\bprocess\.binding\b/, file);
+    // git says whether .gitignore covers the .env that init writes.
+    const started = [...source.matchAll(/(?<![.\w])(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\(([^,)]*)/g)].map((m) => m[1]);
+    assert.deepEqual(started, file === "cli.ts" ? ['"git"'] : [], file);
+    assert.equal(source.includes("node:child_process"), file === "cli.ts", file);
+  }
+});
+
 test("mcp.ts never loads model.ts at run time", () => {
   // Through the modules it imports for more than types, which TypeScript erases: write.ts imports model's types only.
   const loads = (file: string) => [...readFileSync(join(srcDir, file), "utf8").matchAll(/^import (?!type )[^;]*?from\s+["']\.\/([a-z]+)\.js["']/gm)].map((m) => `${m[1]}.ts`);

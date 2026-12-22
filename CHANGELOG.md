@@ -84,6 +84,16 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 - The MCP SDK is 2.4.0 and `zod` at least 4.6.6, both outside the advisories
   `npm audit` reported when 0.6.0 was installed. None of them could be reached
   in dbtruth, which serves MCP on stdio only.
+- The README is new: a quick start for each kind of reader, what a run writes,
+  and beside each promise a way to check it. What it shows is real output, and
+  a test compares it with a run.
+- The workflow steps, there and in `docs/check-and-ci.md`, name the version of
+  dbtruth to run. Without `dbtruth-version` the Action runs a default of its
+  own, 0.4.1 at the time of writing, which cannot read a snapshot that holds a
+  foreign key of more than one column. Add the line to a workflow you have.
+- The skill says what a run sends as it has been since 0.5.0: the schema and
+  statistics, and no sample rows. `npx dbtruth init --skill --force` replaces
+  the one a project has.
 
 ## 0.6.0 (2026-12-21)
 

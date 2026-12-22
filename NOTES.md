@@ -4663,6 +4663,62 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** The upgrade changes nothing in what the server
     answers, so no option the newer SDK adds is used.
 
+- **T12.10: the README shows what dbtruth writes, and how to check what it
+  promises.** A new README; two pictures drawn from its own text; the claims
+  behind its example, kept in the repository; the promise that nothing else is
+  contacted, held by a test.
+  - **Why.** The owner asked for a page a user can trust fully. The one of
+    0.6.0 had come apart from the program: its GIF showed 15 sample rows per
+    table being sent, which stopped being the default in 0.5.0, a picture
+    showed values a default run no longer writes, and the workflow step it gave
+    ran the Action's own default, 0.4.1, which cannot read a snapshot that
+    holds a foreign key of two columns: with the Action's script, on
+    `composite`, `Invalid input: expected string, received array`, exit 1. Nor
+    did it say how to check a single promise.
+  - **What it shows is a run anyone can repeat.** Asked the README's own
+    sentence on the test database on 2026-12-22, Claude Code wrote
+    `test/fixtures/agent-claims.json`. The README tells the reader to measure
+    those claims, and `test/shown.test.ts` does the same: the file it shows is
+    the one written, whole, with the headings in bold so that they are not
+    sections of the page, and the query it gives answers what it says. The
+    comment is `docs/check-and-ci.md`'s, which a test already compared with a
+    real one.
+  - **The pictures are drawn, not captured.** `scripts/readme-images.mjs` reads
+    the broken join's line out of the README and draws eight SVG files: two
+    pictures, light and dark, wide and narrow. A test compares each with what
+    the script draws, which no capture allows, so a number cannot change in one
+    place alone. Each has a background of its own, because npm's page is light
+    whatever the reader's system is, and a text that says what it shows.
+  - **Beside each promise, a way to check it.** A command, a role, a view of the
+    server's, or the file and the test that hold it. `test/structure.test.ts`
+    now fails if a module of `src/` could open a connection of its own, through
+    a package, a module of Node's or a global, or starts a program but `git`.
+  - **What an install brings is 23 packages, not 25.** The lock had
+    `standardwebhooks` 1.1.1, and an install takes 1.4.2, which needs none of
+    its two. The lock has 1.4.2 now, so `SECURITY.md`'s number, read from it by
+    a test, is what a user gets.
+  - **Not checked here.** `npm audit signatures` needs a host this machine could
+    not reach. What it verifies was read from the registry instead: 0.6.0's
+    attestation names `release.yml` on `main` and the commit of the tag
+    `v0.6.0`. There was no Docker either; the third command of "Try it" ran
+    against the same database, and CI loads the same files.
+  - **Not claimed.** That an agent writes better SQL with dbtruth. A pilot on
+    the test database, on the branch `claude/agent-benchmark`, found no
+    difference where the agent could query the database itself, so the README
+    says when a reader may need no tool at all.
+  - **Checks changed with this task.** T10.5's `A2` pinned the GIF, the box
+    under it and "In three steps"; it pins the picture, the promises and their
+    link, and the same three sentences on what is sent. T10.5's `try` pinned the
+    test database before the quick start; it pins it after, and the third
+    command with the claims. No existing test changed what it asserts: the one
+    on the `.env` takes the first block with no language, now that a command
+    stands before it, and the one on links reads those in HTML too.
+  - **Deliberately not done.** The GIF and the steps are not deleted: npm's pages
+    of earlier versions would lose them. The Action's own default is not raised
+    here: it is in another repository, and can name 0.7.0 only once that is on
+    npm. No speed or accuracy is compared with the other tools: there is no
+    measurement of all three.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print
@@ -4761,7 +4817,8 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   build instructions ("build first", "put this in the README"). Every rule in
   it is present, in the same order, above the fold.
 - The fixture output is pasted from a live run.
-- `docs/demo.gif` is rendered by `scripts/render-demo.py` from the real
-  terminal output of a fixture run and the real query results on the fixture
-  (440 orders with an inner join, 500 with a left join, 60 in `unknown`). It
-  is not a screen capture; every line in it is genuine.
+- The README's two pictures are drawn by `scripts/readme-images.mjs` from the
+  README's own text, and the file and the numbers it shows are compared with a
+  run by `test/shown.test.ts` (T12.10). `docs/demo.gif` and `docs/steps/` stay
+  in the repository, linked from nowhere in it: npm's pages of 0.6.0 and
+  earlier load them from `main`.

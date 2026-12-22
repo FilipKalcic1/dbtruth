@@ -86,7 +86,7 @@ own, also calls GitHub's API to keep one comment on the pull request.
   `preinstall`, `install` or `postinstall` script (`package-lock.json` marks
   none among them).
 - Five runtime dependencies: `@anthropic-ai/sdk`,
-  `@modelcontextprotocol/server`, `commander`, `pg` and `zod`; 25 packages
+  `@modelcontextprotocol/server`, `commander`, `pg` and `zod`; 23 packages
   with theirs.
 - Releases are published from this repository's release workflow with npm
   trusted publishing, so no npm token exists to leak, and carry npm
@@ -119,6 +119,5 @@ own, also calls GitHub's API to keep one comment on the pull request.
 
 ## Reporting a vulnerability
 
-Write to `filipkalcic45@gmail.com` (to be replaced by the maintainer)
-with what you found and how to reproduce it. Please do not open a public
-issue for it.
+Write to `filipkalcic45@gmail.com` with what you found and how to reproduce
+it. Please do not open a public issue for it.

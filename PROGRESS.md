@@ -8326,3 +8326,34 @@ of each lost point, in the format of section 4.7 of the plan.
   Postgres 18). The first run of it failed 211 tests, every one of them a
   database test: it was started with `DATABASE_URL` set and empty.
 - Commit: T9.7: The MCP SDK and zod at versions without known advisories (score 100)
+
+## T12.10 The README: what it shows is real, what it promises can be checked
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; the README of 0.6.0 and its
+  pictures against the code, `SECURITY.md` and the pages under `docs/`; the
+  Action's own script; the READMEs of Schemap and semlayer.
+- Tests first, ten of them red against the README as it was: no picture in
+  variants, no file or query shown, the step without a version, no promise with
+  a check, the contact "to be replaced", the skill on sample rows. The test on
+  the network was green from the start, as it should be: the promise was true
+  and nothing held it.
+- The example is real. Claude Code, asked the README's sentence on the test
+  database, wrote 12 claims in 44 s; they are `test/fixtures/agent-claims.json`,
+  and the README shows the `orders.md` a run writes from them.
+- Wrong at first: "25 packages in all", copied from `SECURITY.md`. An install
+  brings 23 and dbtruth itself; the lock was behind on one of them. And `psql
+  "$DATABASE_URL"` with nothing saying that the variable has to be set, which
+  the `.env` does not do.
+- Looked at, light and dark, at 1,012 and 390 pixels, and four things changed
+  for it: see `acceptance/manual.json`, A6.
+- Every command run as printed: see `acceptance/manual.json`, A4. Seen in
+  `pg_stat_activity` during a run on `scale`: one connection named `dbtruth`.
+- Found and not this repository's to fix: the Action's default dbtruth is
+  0.4.1, and with it a snapshot that holds a two-column key ends in exit 1.
+- Two tests changed: NOTES names them. T10.5's `A2` and `try` re-pinned.
+- Sabotage, eighteen, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer, on Postgres 16: `npm run verify`
+  517 tests, 506 pass, 0 fail, 11 skipped (the two live, and those that need
+  Postgres 18). `npm run acceptance -- --task T12.10`: 100/100 over 21 checks,
+  the two manual items and the sabotage record.
+- Commit: T12.10: The README: what it shows is real, what it promises can be checked (score 100)

@@ -389,6 +389,7 @@ Overview:
 | T12.7 | A domain is a date by its type, not by its name | P1 |
 | T12.8 | Every relation gets a file and a name of its own | P1 |
 | T12.9 | The dead-table age is read from an index or a sample before every row | P1 |
+| T12.10 | The README: what it shows is real, what it promises can be checked | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3341,6 +3342,83 @@ snapshot's `ageDaysAtMost` not taken for a date.
 
 **Docs.** `docs/how-it-works.md`, what the age costs. NOTES entry; CHANGELOG,
 under Unreleased.
+
+#### T12.10 The README: what it shows is real, what it promises can be checked (P0)
+
+**Why.** The owner asked for a README a user can trust fully, that is easy to
+use and good to look at. Read against the code, the one of 0.6.0 did not
+deserve that trust in places:
+- `docs/demo.gif` shows 15 sample rows per table being sent, which stopped
+  being the default in 0.5.0, and a first attempt by an agent that was written
+  by hand. `docs/steps/1-measure.png` shows values a default run no longer
+  writes.
+- The workflow step it tells people to copy runs the Action's own default,
+  0.4.1. On a database with a foreign key of two columns that version cannot
+  read the snapshot today's dbtruth writes, so every pull request fails:
+  `claims.relationships.0.from.column: Invalid input: expected string,
+  received array`, reproduced with the Action's own script.
+- It says that nothing but the database and the Anthropic API is ever talked
+  to, and no test held `src/` to it.
+- `SECURITY.md` gives an address "to be replaced by the maintainer", and the
+  skill tells the agent that a run sends sample rows.
+
+It was also hard to start from: requirements, costs, three steps and a quick
+start said the same things twice before the first command that measures.
+
+**Build.**
+- `README.md`, in this order: one sentence, the picture, the promises in one
+  line; Quick start (`init --skill`, the `.env`, `doctor`, then one row for
+  each kind of reader: with a key, with Claude Code and no key, with neither);
+  what you get; giving it to an agent; keeping it true on every pull request;
+  "Don't trust it, check it", with a way to check each promise beside it; the
+  test database; the comparison; the documentation; the license. Still under
+  200 lines.
+- Two pictures, drawn by `scripts/readme-images.mjs` from the README's own
+  text, each in light and dark and for a wide and a narrow screen, each on a
+  background of its own: npm's page is light whatever the reader's system is.
+- What the README shows comes from a run anyone can repeat: the claims Claude
+  Code wrote when asked the README's own sentence, kept as
+  `test/fixtures/agent-claims.json`.
+- The workflow snippets, there and in `docs/check-and-ci.md`, name the version
+  of dbtruth to run.
+- No module of `src/` opens a connection but through the Postgres driver and
+  the two SDKs, and `git` is the only program one starts: a structure test.
+- The old pictures stay in the repository, unlinked: npm's pages of 0.6.0 and
+  earlier load them from `main`. The script that drew the GIF goes.
+
+**Edge cases.**
+- A reader whose system is dark, on npm's light page.
+- A phone, where a wide picture's text would be a few pixels high.
+- The Action's README, which links this one's `#in-three-steps`.
+- A picture that does not load: its text says what it shows.
+
+**Tests.** `test/shown.test.ts`, on the fixture: the file, the query's result
+and the numbers the README shows. `test/readme.test.ts`: the pictures are what
+the script draws, in every variant, each with a text; links in HTML resolve as
+those in Markdown do; the comment is the one `docs/check-and-ci.md` shows,
+which a test already compares with a real one; the snippets' version.
+`test/structure.test.ts`: the network. Sabotage: a number changed in the
+README; a picture edited by hand; a variant missing; another version in a
+snippet; a `fetch` in `src/`.
+
+**Acceptance.**
+- A1 Before its first section the README says what dbtruth does, shows it in a
+  picture, and gives its promises with a link to where each can be checked.
+- A2 The file, the query's result, the comment and the pictures the README
+  shows are what dbtruth writes on the test database.
+- A3 Beside every promise is a way to check it, and the one that nothing else
+  is talked to is held by a test.
+- A4 Every command in the README works as written (manual: what each printed).
+- A5 A workflow copied from the README or the documentation runs the version
+  of dbtruth it ships with.
+- A6 It reads well as GitHub shows it, light and dark, wide and on a phone
+  (manual: the pictures looked at, and by whom).
+- A7 T10.5's checks `A2` and `try` pinned the GIF, the box under it and the
+  test database before the quick start. They pin the picture, the promises and
+  the new order instead, every fact they held kept.
+
+**Docs.** `README.md`, `docs/README.md`, `docs/check-and-ci.md`,
+`SECURITY.md`, `CONTRIBUTING.md`, the skill, NOTES, CHANGELOG.
 
 ---
 

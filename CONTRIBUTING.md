@@ -13,7 +13,7 @@ ANTHROPIC_API_KEY=... npm test      # also the two live tests
 npm run verify                      # typecheck, every test, build, package smoke test
 npm run acceptance -- --task T1.1   # score one task of BUILD_PLAN.md
 npm run acceptance                  # score every task, then their mean
-python scripts/render-demo.py       # regenerates docs/demo.gif from real output (needs Pillow)
+node scripts/readme-images.mjs      # draws docs/images/ from the numbers the README shows
 node --import tsx scripts/make-fixture-snapshot.mjs <dir>   # context/ for the fixture without a model, for the Action's tests
 npm run eval -- --key eval/fixture.json context/snapshot.json   # score a run against its answer key
 node scripts/load-pagila.mjs --url postgres://USER:PASSWORD@HOST:PORT/postgres   # Pagila at the pinned commit
