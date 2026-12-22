@@ -21,6 +21,18 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   the table does not force its policies, the member's measurements over it are
   taken. Up to 0.6.0 such a member was told the table was filtered, and every
   claim over it came back `unverifiable`.
+- A statement that fails is told in the server's words only where they cannot
+  quote a value from a row: a column, table or operator that dbtruth's own
+  statement names, a refused privilege, a timeout or a cancel, a write refused
+  in the read-only transaction. Any other is told by its code: `the statement
+  failed (SQLSTATE <code>)`. Up to 0.6.0 a view that casts text to `regclass`
+  or `regtype`, or calls a function that raises an error under a code of its
+  own, could put a row's value into `context/`, an answer of `dbtruth mcp` and
+  the request a run sends, without `--with-samples` too. Files written before
+  hold what they held until the next run.
+- A view that fails with the code of a lost connection, because a function
+  raises it or a foreign table's server is down, is reported as not measured.
+  Up to 0.6.0 it stopped the whole run with `database connection lost`.
 
 ## 0.6.0 (2026-12-21)
 

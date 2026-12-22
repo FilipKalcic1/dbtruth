@@ -7,6 +7,7 @@ import { performance } from "node:perf_hooks";
 import pg from "pg";
 import {
   connect,
+  type Db,
   findDotEnv,
   isIntegerType,
   PLAIN_TEXT_ACROSS_NETWORK,
@@ -314,7 +315,7 @@ test("a relation whose name holds a semicolon is described from the catalog and 
   }
 });
 
-test("a statement that fails on a value in the data is told by its code alone, and any other error in the server's words", { timeout: 60_000 }, async (t) => {
+test("a statement that fails on a value in the data is told by its code alone, and one whose own text is wrong in the server's words", { timeout: 60_000 }, async (t) => {
   const copy = await copyOfFixture(t);
   // As a function a view calls may: it raises an error that quotes the value it was given.
   await copy.sql("CREATE FUNCTION shout(v text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cannot take %', v; END $$");
@@ -329,6 +330,106 @@ test("a statement that fails on a value in the data is told by its code alone, a
     assert.deepEqual(await failed("SELECT email::int FROM customers"), ["error", "22P02", "a value could not be read (SQLSTATE 22P02)"]);
     assert.deepEqual(await failed("SELECT shout(email) FROM customers"), ["error", "P0001", "a value could not be read (SQLSTATE P0001)"]);
     assert.deepEqual(await failed("SELECT no_such_column FROM customers"), ["error", "42703", 'column "no_such_column" does not exist'], "a name, not a value");
+  } finally {
+    await db.close();
+  }
+});
+
+/** Text that holds the canary and reads as the name of a role, a schema, a function or a relation: an address up to its first dot. */
+const NAMES = "CREATE VIEW names AS SELECT id, split_part(email, '.', 1) AS n FROM customers";
+/** Raises an error that quotes the value it is given, under the code it is given: any message can come with any code. */
+const REFUSE = "CREATE FUNCTION refuse(v text, code text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cannot take %', v USING ERRCODE = code; END $$";
+
+/** The code of a statement that fails, and all that is told of it. */
+async function toldOf(db: Db, sql: string, params: unknown[] = []): Promise<[string | undefined, string]> {
+  const r = await db.query(sql, params);
+  if (r.ok) return assert.fail(`${sql} ran`);
+  return [r.sqlState, r.message];
+}
+
+test("A1 a statement a row fails is told by its code, whatever the code: a cast to a name, a function's own error, a statement a function builds", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql(NAMES);
+  await copy.sql(REFUSE);
+  await copy.sql("CREATE FUNCTION column_named(v text) RETURNS text LANGUAGE plpgsql AS $$ DECLARE found text; BEGIN EXECUTE 'SELECT ' || quote_ident(v) INTO found; RETURN found; END $$");
+  const failing: [expression: string, code: string][] = [
+    ["n::regclass", "42P01"],
+    ["n::regrole", "42704"],
+    ["n::regproc", "42883"],
+    ["n::regnamespace", "3F000"],
+    // Read by the server's own parser, whose syntax error since Postgres 14 has a position: in the row's text.
+    ["('type ' || quote_ident(n))::regtype", "42601"],
+    ["refuse(n, '23514')", "23514"],
+    // The code of a refused privilege, and of a cancelled statement, whose own words are kept.
+    ["refuse(n, '42501')", "42501"],
+    ["refuse(n, '57014')", "57014"],
+    ["column_named(n)", "42703"],
+  ];
+  const db = await connect(copy.url, config);
+  // Outside dbtruth: the premise is what the server itself says.
+  const server = new pg.Client({ connectionString: copy.url });
+  await server.connect();
+  try {
+    for (const [expression, code] of failing) {
+      const sql = `SELECT ${expression} FROM names`;
+      await assert.rejects(server.query(sql), { code, message: /canary-pii/ }, `the server's own words for ${expression} quote the value`);
+      assert.deepEqual(await toldOf(db, sql), [code, `the statement failed (SQLSTATE ${code})`], expression);
+      assert.doesNotMatch(JSON.stringify(await db.query(sql)), /canary-pii/, `nothing else in the result of ${expression} does`);
+    }
+  } finally {
+    await server.end();
+    await db.close();
+  }
+});
+
+test("A2 the server's words are passed on where they cannot quote a value: a name in dbtruth's own text, a refused privilege, a write in a read-only transaction, a timeout", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql("CREATE TABLE seen (at timestamptz)");
+  await copy.sql("CREATE FUNCTION note() RETURNS int LANGUAGE plpgsql AS $$ BEGIN INSERT INTO seen VALUES (now()); RETURN 1; END $$");
+  // test/fixtures/roles.sql: partial may read customers and orders only.
+  const partial = new URL(copy.url);
+  partial.username = "partial";
+  partial.password = encodeURIComponent("canary-pii :/?#[]@%&=+'");
+  const db = await connect(copy.url, { ...config, statementTimeoutSeconds: 1 });
+  const restricted = await connect(partial.href, config);
+  try {
+    assert.deepEqual(await toldOf(db, "SELECT no_such_column FROM customers"), ["42703", 'column "no_such_column" does not exist']);
+    assert.deepEqual(await toldOf(db, "SELECT no_such_column FROM customers WHERE id = $1", [1]), ["42703", 'column "no_such_column" does not exist'], "with a bind parameter too");
+    assert.deepEqual(await toldOf(db, "SELECT 1 FROM no_such_table"), ["42P01", 'relation "no_such_table" does not exist'], "under the code of a cast to regclass");
+    assert.deepEqual(await toldOf(db, "SELECT count(*) FROM customers WHERE id = email"), ["42883", "operator does not exist: integer = text"]);
+    assert.deepEqual(await toldOf(restricted, "SELECT count(*) FROM vehicles"), ["42501", "permission denied for table vehicles"]);
+    assert.deepEqual(await toldOf(db, "SELECT note()"), ["25006", "cannot execute INSERT in a read-only transaction"], "run by hand, in a session that may write, the statement would write");
+    assert.deepEqual(await toldOf(db, "SELECT pg_sleep(30)"), ["57014", "canceling statement due to statement timeout"]);
+  } finally {
+    await db.close();
+    await restricted.close();
+  }
+});
+
+test("A3 a statement that fails with the code of a lost connection, on a session that goes on, fails alone: the next one runs, read-only and under its timeout", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql(NAMES);
+  await copy.sql(REFUSE);
+  // A foreign table whose server is down: nothing listens on port 1.
+  await copy.sql("CREATE EXTENSION postgres_fdw");
+  await copy.sql("CREATE SERVER away FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'away')");
+  await copy.sql("CREATE USER MAPPING FOR PUBLIC SERVER away OPTIONS (user 'away', password 'away')");
+  await copy.sql("CREATE FOREIGN TABLE far (id int) SERVER away");
+  const db = await connect(copy.url, { ...config, statementTimeoutSeconds: 7 });
+  try {
+    const failing: [sql: string, params: unknown[], code: string][] = [
+      ["SELECT refuse(n, '08006') FROM names", [], "08006"],
+      ["SELECT refuse(n, '57P01') FROM names", [], "57P01"],
+      // With a bind parameter the statement goes in a transaction of round trips, not in one message with it.
+      ["SELECT refuse(n, $1) FROM names", ["57P01"], "57P01"],
+      ["SELECT count(*) FROM far", [], "08001"],
+    ];
+    for (const [sql, params, code] of failing) {
+      assert.deepEqual(await toldOf(db, sql, params), [code, `the statement failed (SQLSTATE ${code})`], sql);
+      assert.equal(db.lost(), undefined, `no connection was lost over ${sql}`);
+      const next = await db.query(PROBE);
+      assert.deepEqual(next.ok ? { ...next.rows[0] } : next, { read_only: "on", timeout: "7s" }, `the statement after ${sql} runs in a transaction of its own`);
+    }
   } finally {
     await db.close();
   }

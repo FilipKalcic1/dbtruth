@@ -20,7 +20,8 @@ statistics, with no sample rows and no lists of values:
 - for each relation: its name, schema and kind, its comment, the SQL of a
   view or materialized view, whether a materialized view was ever refreshed,
   its partition count, its primary and foreign keys, its estimated row count,
-  and why it could not be sampled, if it could not;
+  and why it could not be sampled, if it could not: by the error's code alone
+  where the server's message could quote a value;
 - for each column: its name, type, whether it may be null, its comment, and
   statistics measured on a sample: the share of nulls, the number of
   distinct values, the length of the longest value, and, for a date or

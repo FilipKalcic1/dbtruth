@@ -7964,3 +7964,58 @@ of each lost point, in the format of section 4.7 of the plan.
   without the binary. With it, T8.1 scores 100. T6.2, T9.7 and T9.8 have no
   checks, as before.
 - Commit: T12.3: A member of the owning role bypasses row level security as the owner does (score 100)
+
+## T12.4 A server's message that can quote a value is not passed on
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, again before this task; NOTES on
+  T5.1, which told class `22` and `P0` by their code and left a function's
+  own code as not done, and on T9.5, which took every class `08` and `57`
+  error for the end of the session; `run` and `endedSession` in
+  `src/safety.ts`, and every reader of a failed statement's words.
+- Why: found by an analysis of 0.6.0 (F5) and left out of T12.1 to T12.3,
+  since it wanted a decision: the owner chose to keep back every server
+  message except those known to be safe. Reproduced through the command line
+  before any code changed, one database per kind of failure: the request
+  `--dry-run` writes held the row's value for a cast to `regclass`, a
+  function's error under `42501` or `57014` and a statement a function
+  builds; under `08006` the run stopped with the value in its last line; and
+  a view over a foreign table whose server is down stopped it too. The same
+  runs after the fix: exit 0, the code alone, and the value nowhere.
+- The decision that mattered: how to know that a message is safe. Not by its
+  code, which a function chooses freely, so the analysis's own suggestion, to
+  trust `42501`, would have left a way out. By who worded it: a wrong name in
+  dbtruth's own text, told by its code and its position together, or one of
+  four server functions read in Postgres's source.
+- Tests first: A1, A3 and A4 red for the reason the task gives, each with the
+  canary in what it got. A2 passed before the fix, by design: it pins the
+  words the fix must keep.
+- The first version of the fix was wrong, and its tests passed. It trusted any
+  error with a position. Reading the parser's source to back that up showed
+  that from Postgres 14 a cast to `regtype` gives a position in the row's own
+  text; tried on the four servers, the message came through with the value on
+  14, 16 and 18. A1 and A4 gained that cast, red on those three, and the rule
+  its list of codes.
+- Then a sweep, so as not to rest on chosen cases again: the functions and
+  types that take text on Postgres 12.3, 14.25, 16.15 and 18.7, each given a
+  marked value from a row in 26 shapes. NOTES has the counts; dbtruth passed
+  on the mark in none.
+- A gap in the tests, found while listing the checks: nothing failed when a
+  pooler's error was no longer taken for the end of the session. The PgBouncer
+  test was added for it, and fails without that half of the rule.
+- One test renamed, its body unchanged, and its T5.1 check with it (NOTES).
+  T9.5's tests ran unchanged.
+- On the other versions CI runs: the tests that need a database, 224 on each,
+  passed on 18 (222, 2 skipped, live), and on 12 and 14 but for one, which
+  creates an ICU collation; those two builds have no ICU, and it fails there
+  in the same way without this change. The PgBouncer test, added after, passed
+  on all three.
+- Sabotage, seven, each in a copy of the tree and each red: see
+  `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer installed as CI installs it:
+  `npm run verify` 470 tests, 468 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance`, every task in one run: T12.4 100/100 over 13 checks and the
+  sabotage item, and 94/100 over 54 tasks, as before, with no FAIL line; T6.2,
+  T9.7 and T9.8 have no checks. After that run one comment in `src/safety.ts`
+  was reworded, and `npm run verify` ran again on the tree as committed, with
+  the same counts.
+- Commit: T12.4: A server's message that can quote a value is not passed on (score 100)

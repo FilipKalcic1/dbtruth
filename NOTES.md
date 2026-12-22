@@ -4338,6 +4338,64 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     advice `doctor` prints, a role that bypasses the policies such as the
     relations' owner, holds as it is; `docs/setup.md` names the member.
 
+- **T12.4: a server's message that can quote a value is not passed on.** A
+  statement that fails is told in the server's words only where they cannot
+  quote a value from a row, and otherwise by its code alone: `the statement
+  failed (SQLSTATE <code>)`.
+  - **Why.** T5.1 kept back the server's words for classes `22` and `P0`,
+    which quote the value a statement failed on, and passed on every other
+    error's, "which name objects". Not all do. Text cast to `regclass` fails
+    with the code of a missing table, naming the text; a function raises any
+    message under any code; one that builds a statement from a value fails
+    with a parse error that quotes it. On copies of the fixture, a view of
+    each kind over a row holding `canary_secret` put it into the request
+    `--dry-run` writes, which holds no value from any row (R3). T5.1 listed
+    the function that raises under its own code as not done; this does it.
+    Found by an analysis of 0.6.0, whose suggestion, to keep the words of
+    `42501`, would have left that function a way out.
+  - **The code does not say, so the rule asks who worded the message.** Two
+    kinds are kept. A wrong name in the text dbtruth sent, which holds names
+    and no value (R8): `42703`, `42P01`, `42883`, `42804` or `42846` with a
+    position. In a statement a function built the same error has an internal
+    position, and in a row's text none. And the words of four server
+    functions, which take them from the catalog, a command or a setting:
+    `aclcheck_error`, `PreventCommandIfReadOnly`, `ProcessInterrupts` and,
+    from Postgres 17, `ProcessRecoveryConflictInterrupt`. What each is given
+    to name was read in the source of 12 and 18.
+  - **A position alone leaked.** It was the first version of the rule. Text
+    cast to `regtype` is read by the server's own parser, and from Postgres
+    14 the syntax error it raises has a position in that text and quotes it;
+    12 and 13 clear it. The first tests did not cast to a type, and passed.
+    The parser raises none of the five codes in any version from 12 to 18.
+  - **Checked beyond the tests.** The functions and types of Postgres 12, 14,
+    16 and 18 that take text, their contrib extensions' too, but not the ones
+    that act on the server itself (backup, replication, writing a file), were
+    each given a marked value from a row in 26 shapes: 181,746 statements, of
+    which 89,386 failed in words that quoted the mark. The rule by code would
+    have passed on 18,406 of them, the first version of this one 102, this
+    one none. The script was run once and is not in the repository.
+  - **The end of a session.** T9.5 took every error of class `08` or `57` for
+    one, since "Postgres ends the session with every one of those". It does
+    not after one a function raises, or for a foreign table whose server is
+    down (`08001`): one such view stopped the whole run, in the function's
+    words where it had any. Only the server's interrupts end a session, and a
+    pooler, whose own errors name no server function: T9.5's tests stand
+    unchanged, and PgBouncer's `query_timeout` has one of its own. Tried on a
+    standby of Postgres 18: a statement cancelled by a conflict with
+    recovery, and a session ended by one, are told in the server's words.
+  - **What it costs.** Errors that quote nothing are told by their code too
+    when they are neither kind: out of memory (`53200`), columns whose
+    collations differ (`42P22`), a policy that recurses (`42P17`).
+    `docs/setup.md` says how to read the server's message.
+  - **One test renamed.** T5.1's, in `test/safety.test.ts`, ended "and any
+    other error in the server's words", which is what changed; its body
+    stands as it was, and its check in `acceptance/checks.json` has the name.
+  - **Deliberately not done.** The code is passed on as it comes, and a
+    function that put a value of five capitals or digits there would pass it.
+    `permission denied for schema <name>` can answer a row's text that names a
+    schema; the name is one the catalog holds. Nothing is read from the
+    severity, which the driver gives only in the server's language.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

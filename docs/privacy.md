@@ -15,9 +15,13 @@ and continues. Every query goes through one module, `safety.ts`, which only
 issues `SELECT`, one statement at a time (a text with a semicolon in it is
 never sent, so no statement can end the transaction it runs in), enforces a
 time budget and a per-query timeout, and turns a timeout into a skipped
-measurement rather than a crash. A statement that fails on a value in the data, such as a view's cast,
-is reported by its SQLSTATE alone, since the server's message would quote the
-value. Nothing else in the code can reach the database.
+measurement rather than a crash. A statement that fails is reported by its
+SQLSTATE alone, since the server's message can quote a value from a row, as
+one does that a view's cast could not read. The server's words are kept only
+where they cannot: a column, a table or an operator that dbtruth's own
+statement names and the server does not have, a privilege the role lacks, a
+timeout or a cancel, and a write refused in the read-only transaction. Nothing
+else in the code can reach the database.
 
 **What a run sends by default.** Since 0.5.0, a full run sends the schema and
 per-column statistics, and no value from any row: no sample rows and no lists

@@ -383,6 +383,7 @@ Overview:
 | T12.1 | A foreign key to a partitioned table is one join | P1 |
 | T12.2 | A conditional join that fans out keeps a query that reruns | P0 |
 | T12.3 | A member of the owning role bypasses row level security as the owner does | P1 |
+| T12.4 | A server's message that can quote a value is not passed on | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2784,11 +2785,12 @@ still be wrong. NOTES entry; CHANGELOG.
 
 A codebase analysis of 0.6.0 (commit `c447934`, 2026-12-21) reproduced each
 defect it reports on Postgres 16 before any code changed. The three with a
-one-line cause are this phase. It found more: a server's error message that
-quotes a value and reaches prompt A in the default mode, a key typed as a
-domain over text shown in sample rows, a dead-table age that reads whole
-tables, and two relations that share a per-table file name. Those want
-decisions this phase does not make and are not planned here.
+one-line cause came first. The fourth, a server's error message that quotes a
+value and reaches prompt A in the default mode, wanted a decision, which T12.4
+makes. It found more: a key typed as a domain over text shown in sample rows,
+a dead-table age that reads whole tables, and two relations that share a
+per-table file name. Those want decisions this phase does not make and are not
+planned here.
 
 #### T12.1 A foreign key to a partitioned table is one join (P1)
 
@@ -2939,6 +2941,100 @@ and membership taken without inheritance (`pg_has_role(..., 'MEMBER')`).
 
 **Docs.** NOTES entry; CHANGELOG, under Unreleased; `docs/setup.md`'s
 paragraph on row level security names the member of the owning role.
+
+---
+
+#### T12.4 A server's message that can quote a value is not passed on (P0)
+
+**Why.** A statement over a relation that fails is told in the server's words,
+unless its SQLSTATE is of class `22` or `P0`, whose words quote the value it
+failed on (T5.1). The code does not tell the two apart. Text cast to
+`regclass`, `regrole`, `regproc` or `regnamespace` fails with the code of a
+missing table, role, function or schema, in words that quote the text, and
+cast to `regtype` with a syntax error that does. A function raises any message
+under any code (`USING ERRCODE`), `42501`, the code of a refused privilege,
+among them. A function that builds a statement from a value fails with a parse
+error that quotes it. Reproduced on copies of
+the fixture, each with one view over one row that holds `canary_secret`: `npx
+dbtruth --dry-run` wrote `"unmeasured": "relation \"canary_secret\" does not
+exist"`, or the function's sentence, into the request a run sends by default,
+which holds no value from any row (R3). The same words reach a verdict's
+`skipped`, and with it the table files, the snapshot, prompt B, `check` and
+the MCP answers.
+
+Two more ways were found reproducing it. A function that raises `57014` is
+told as a timeout, in its own words. And one that raises `08006` or `57P01`
+stops the run with `database connection lost:` and the value, because T9.5
+takes every error of class `08` or `57` for the end of the session. It is not:
+the session goes on after a function's, and after that of a view over a
+foreign table whose server is down, which stops the whole run too.
+
+**Build.**
+- The server's words are passed on only where they cannot quote a value:
+  - a wrong name in the text dbtruth sent, which holds names and no value
+    (values are bind parameters, R8): the code of a column, a table, a
+    function or an operator the server could not find, or of types that do not
+    fit, with a position. In a statement a function built such an error has an
+    internal position instead, and in a row's text none. The position alone is
+    not enough: text cast to `regtype` is read by the server's own parser, and
+    from Postgres 14 the syntax error it raises has a position in the row's
+    text, which it quotes;
+  - an error raised by one of the server functions that word theirs from the
+    catalog, a command or a setting: `aclcheck_error` (a refused privilege),
+    `ProcessInterrupts` and, from Postgres 17,
+    `ProcessRecoveryConflictInterrupt` (a timeout, a cancel, a shutdown, a
+    replica's conflict with recovery), and `PreventCommandIfReadOnly` (a view
+    that writes, in dbtruth's read-only transaction).
+- Any other is told by its code: `the statement failed (SQLSTATE <code>)`.
+  Classes `22` and `P0` keep their sentence.
+- An error of class `08` or `57` ends the session only when it comes from
+  those that end one: the server's interrupts, or a pooler, whose errors name
+  no server function. Any other is a failed statement like the rest: its
+  transaction is rolled back, and the run goes on.
+- All of it in `safety.ts`, where the error is caught, so that no caller can
+  pass on what it should not.
+
+**Edge cases.**
+- One code, both ways: `42P01` for a table that is gone keeps the server's
+  words and for a cast to `regclass` does not; `42501` the same, refused by
+  the server or raised by a function.
+- Text cast to `regtype` that the server's parser cannot read: an error with a
+  position that is not in dbtruth's text.
+- With a bind parameter and without: two protocols, two paths to the rollback.
+- A view over a foreign table whose server is down (`08001`): that view is not
+  measured, and everything else is.
+- A session the server does end while a statement runs keeps T9.5's tests,
+  unchanged.
+- A session a pooler ends, by PgBouncer's `query_timeout`: its error names no
+  server function, and is told in its words.
+
+**Tests.** `test/safety.test.ts`, on a copy of the fixture: each way a row can
+fail a statement, after checking that the server's own message quotes the
+value; each kind of words that is kept; and the session that goes on.
+`test/mcp.test.ts`: a full run and every tool over views that fail in each of
+these ways. `test/pooler.test.ts`: PgBouncer's own error. Sabotage: the rule by
+SQLSTATE alone again; `42501` trusted by its code; a position trusted whatever
+the code; every error of class `08` or `57` taken for the end of the session; a
+pooler's error not taken for one; and no words kept at all.
+
+**Acceptance.**
+- A1 A statement that a row fails is told by its code, whatever the code: a
+  cast to a name, a function's own error, a statement a function builds. The
+  result holds no part of the value.
+- A2 The server's words are kept where they cannot quote a value: a name in
+  dbtruth's own text that does not exist, a refused privilege, a timeout, and
+  a write in a read-only transaction.
+- A3 A statement that fails with the code of a lost connection while the
+  session goes on fails alone: the next one runs, read-only and under its
+  timeout, and `lost()` says nothing.
+- A4 Over views that fail in each of these ways a full run finishes, and
+  neither prompt, nor `--json`, the snapshot, a table file or an MCP answer
+  holds a value from them.
+
+**Docs.** `docs/setup.md`: a troubleshooting row for the new sentence, and the
+rows it touches; `docs/privacy.md`, what is told of a statement that fails;
+guarantee 7 in `safety.ts`. NOTES entry, which names what it reverses in T5.1
+and T9.5; CHANGELOG, under Unreleased.
 
 ---
 
