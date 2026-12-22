@@ -15,7 +15,7 @@ export type Column = {
   nullRate: number; // on sample, 0..1
   distinct: number; // on sample
   maxLength: number; // characters in the longest value on the sample
-  visible: boolean; // categorical, a declared non-text key, or revealed: values shown to the model
+  visible: boolean; // categorical, a declared key whose type can hold no text, or revealed: values shown to the model
   values?: unknown[]; // every distinct value on the sample, only when visible and categorical
   years?: [number, number]; // hidden date or timestamp columns: the years of the oldest and newest value
   hidden?: true; // named by --hide: never visible, no year range, and no value of it leaves the database
