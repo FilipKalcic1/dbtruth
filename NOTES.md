@@ -4857,6 +4857,25 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     itself is still installed in the job with rights, at one exact version,
     since the npm that comes with Node 22 knows no trusted publishing.
 
+- **T13.3: white space around the database URL is left out.** From `--url` and
+  from `DATABASE_URL`, in the environment or a `.env`, where every command
+  reads it.
+  - **Why.** The check of the Action found it. A secret pasted with a space
+    before it failed every pull request with `the host in the URL was not found;
+    check its spelling`, and one with a space after it with `the database named
+    in the URL does not exist on that server`. Both sentences are true, and
+    neither helps, because dbtruth never prints the URL and GitHub hides the
+    value. A tab or a line break at either end already connected: a URL parser
+    drops those.
+  - **White space alone is no URL**, and counts as an empty value does: a blank
+    `--url` leaves it to the environment, and a blank `DATABASE_URL` there still
+    hides the one in a `.env`.
+  - **White space inside stays.** A database whose name ends with a space is
+    still reached, written `%20`, which is how a URL spells it.
+  - **Deliberately not done.** No other setting is cut. A space around the API
+    key never leaves the machine, since the request drops it; one around the
+    model's name shows, because that line prints the name in quotes.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

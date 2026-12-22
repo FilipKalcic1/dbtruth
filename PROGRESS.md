@@ -8482,3 +8482,24 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
   520 tests, 509 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
 - Commit: T13.2: A release is built in one job and published in another (score 100)
+
+## T13.3 Spaces around the database URL are left out
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; where `--url` and `DATABASE_URL` are
+  read, which is one function for every command.
+- Measured on 0.7.0 before: a space before the URL, `the host in the URL was not
+  found; check its spelling`; one after it, `the database named in the URL does
+  not exist on that server`; spaces alone, the first of the two; a tab or a line
+  break at either end connects.
+- Tests first, and red: the unit test on `--url " postgres://..."`, and doctor's
+  on the fixture with `FAIL could not connect to the database: the host in the
+  URL was not found; check its spelling`.
+- Tried by hand, for the sentences in NOTES: a database named `trail ` is
+  reached as `/trail%20`; a key with spaces around it arrives at the API
+  without them; a model with spaces is `FAIL model " claude-x " does not exist
+  for this key`; a blank `DATABASE_URL` in the environment hides the one in
+  `.env`, as an empty one does.
+- Sabotage, eight, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  522 tests, 511 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.3: Spaces around the database URL are left out (score 100)

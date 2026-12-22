@@ -17,6 +17,10 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 - A release is built and tested in one job and published by another, which holds
   the right to publish and installs nothing but npm. Until now the development
   packages ran in the job that held it.
+- A database URL pasted with a space or a line break around it connects. A space
+  before it was `the host in the URL was not found; check its spelling`, and one
+  after it a database that does not exist, with nothing to show why: dbtruth
+  never prints the URL, and GitHub hides a secret.
 
 ## 0.7.0 (2026-12-22)
 
