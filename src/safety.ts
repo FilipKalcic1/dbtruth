@@ -18,8 +18,8 @@
 //      reported by the next statement, not by a crash.
 //   6. The connection URL is never logged, stored or returned. A failed connection is told in a sentence of our own,
 //      never the driver's message, which can hold the user, the host and the database.
-//   7. A statement that failed on a value in the data is told by its code alone, never the server's message, which can
-//      quote the value.
+//   7. A statement that failed is told in the server's words only where they cannot quote a value from a row, and
+//      otherwise by its code alone.
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -75,10 +75,22 @@ const OPERATOR_INTERVENTION_CLASS = "57";
 const PLPGSQL_ERROR_CLASS = "P0";
 /** The server function that refuses a connection pg_hba.conf does not admit: an unencrypted one where SSL is required. */
 const PG_HBA_REFUSAL = "ClientAuthentication";
+/**
+ * The server functions that end a statement or a session: at a timeout, a cancel or a shutdown, and on a replica at a
+ * conflict with recovery, which has a function of its own since Postgres 17.
+ */
+const INTERRUPTS: readonly string[] = ["ProcessInterrupts", "ProcessRecoveryConflictInterrupt"];
+/**
+ * The server functions whose words name an object, a command or a setting, and never a value: the two above, the one
+ * that refuses a privilege, and the one that refuses a write in a read-only transaction.
+ */
+const QUOTE_NO_VALUE: readonly string[] = [...INTERRUPTS, "aclcheck_error", "PreventCommandIfReadOnly"];
 /** What pg's own connect timeout fails with: this message, and no code. */
 const PG_CONNECT_TIMEOUT = "timeout expired";
 /** Datatype problems that a comparison as text can get around. */
 export const DATATYPE_MISMATCH_STATES: readonly string[] = ["42804", "42883", "42846"];
+/** What the server finds wrong with a name it looked up: no such column, no such table, or no operator or function for these types. */
+const WRONG_NAME_STATES: readonly string[] = ["42703", "42P01", ...DATATYPE_MISMATCH_STATES];
 
 const MS_PER_SECOND = 1000;
 
@@ -298,17 +310,14 @@ export async function connect(url: string, opts: SafetyOptions): Promise<Connect
       result = await inTurn(() => inOwnTransaction(sql, params, budgeted));
     } catch (e) {
       const state = sqlState(e);
-      if (isConnectionLoss(state)) {
+      // A driver error has no SQLSTATE, and leaves nothing to say that the connection still holds.
+      if (state === undefined || endedSession(e)) {
         // The server's reason, when it gave one, is truer than the driver's words for the socket it closed after it,
         // which the listener may have heard first.
         if (state !== undefined) lost = errorMessage(e);
         throw new Error(`database connection lost: ${errorMessage(e)}`);
       }
-      if (state === QUERY_CANCELED) return { ok: false, reason: "timeout", message: errorMessage(e), sqlState: state };
-      // The server's words for a value that does not fit its type, or that a function raised an error on, quote it.
-      const quotesData = state?.startsWith(DATA_EXCEPTION_CLASS) || state?.startsWith(PLPGSQL_ERROR_CLASS);
-      const message = quotesData ? `a value could not be read (SQLSTATE ${state})` : errorMessage(e);
-      return { ok: false, reason: "error", message, ...(state ? { sqlState: state } : {}) };
+      return { ok: false, reason: state === QUERY_CANCELED ? "timeout" : "error", message: statementFailure(e, state), sqlState: state };
     }
     // One statement was sent, so one result comes back; anything else is the driver's doing, and stops the run.
     if (!isOneResult(result)) throw new Error("the driver answered one statement with something other than one result");
@@ -410,14 +419,38 @@ function connectFailure(e: unknown, timeoutSeconds: number): string {
 }
 
 /**
- * The server answered the statement by ending the session: a class 08 connection exception or a class 57 shutdown,
- * not a cancelled statement. No transaction is left to roll back, and a rollback sent anyway fails on the closed
+ * The statement was answered by ending the session: a class 08 connection exception or a class 57 shutdown, not a
+ * cancelled statement, from the server's interrupts or from a pooler, whose errors name no server function. The code
+ * alone does not say so: a function can raise any, and a foreign table whose server is down fails with class 08, and the
+ * session goes on after either. No transaction is left to roll back, and a rollback sent anyway fails on the closed
  * connection in the driver's words, which would be thrown in place of the server's. A driver error, with no SQLSTATE,
  * is not taken for one: the connection may still be open, its transaction with it.
  */
 function endedSession(e: unknown): boolean {
   const state = sqlState(e);
-  return state !== undefined && isConnectionLoss(state);
+  if (state === undefined || state === QUERY_CANCELED) return false;
+  if (!state.startsWith(CONNECTION_EXCEPTION_CLASS) && !state.startsWith(OPERATOR_INTERVENTION_CLASS)) return false;
+  const routine = e instanceof pg.DatabaseError ? e.routine : undefined;
+  return routine === undefined || INTERRUPTS.includes(routine);
+}
+
+/**
+ * What is told of a statement that failed. The server's words can quote a value from a row, and the code does not say
+ * when they do: text cast to regclass fails with the code of a missing table, and a function raises any message under any
+ * code. So they are passed on only where they cannot:
+ *   - A wrong name with a position is in the text dbtruth sent, which holds names and never a value. In a statement a
+ *     function built it has an internal position instead, and in a row's text it has none. A position alone does not say
+ *     as much: text cast to a type's name is read by the server's own parser, and since Postgres 14 the syntax error it
+ *     raises has a position in the row's text, and quotes it.
+ *   - A few server functions word theirs from the catalog, a command or a setting.
+ * Anything else is told by its code. An error of the driver's own is not in the server's words, and says nothing of a row.
+ */
+function statementFailure(e: unknown, state: string): string {
+  if (state.startsWith(DATA_EXCEPTION_CLASS) || state.startsWith(PLPGSQL_ERROR_CLASS)) return `a value could not be read (SQLSTATE ${state})`;
+  if (!(e instanceof pg.DatabaseError)) return errorMessage(e);
+  const wrongNameSent = e.position !== undefined && WRONG_NAME_STATES.includes(state);
+  if (wrongNameSent || QUOTE_NO_VALUE.includes(e.routine ?? "")) return errorMessage(e);
+  return `the statement failed (SQLSTATE ${state})`;
 }
 
 /** What connect warns of a connection that crosses a network in plain text. It names no host, user or database. */
@@ -446,13 +479,6 @@ function onThisMachine(host: string): boolean {
   if (host.startsWith("/")) return true;
   const bare = host.replace(/^\[(.*)\]$/, "$1");
   return bare === "localhost" || bare === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bare);
-}
-
-/** A client-side failure (no SQLSTATE), a class 08 connection exception, or a class 57 shutdown. */
-function isConnectionLoss(state: string | undefined): boolean {
-  if (state === undefined) return true;
-  if (state === QUERY_CANCELED) return false;
-  return state.startsWith(CONNECTION_EXCEPTION_CLASS) || state.startsWith(OPERATOR_INTERVENTION_CLASS);
 }
 
 function isReadStatement(sql: string): boolean {
@@ -517,16 +543,14 @@ export function qualified(t: { schema: string; name: string }): string {
  */
 /**
  * Whether row level security filters the relation `c` for the connected role: the role sees only the rows its policies
- * allow, so what a measurement reads is a slice of the table. A role bypasses the policies three ways, and all three
- * have to be here or a bypassing role is told its relations are filtered: a superuser, a role with BYPASSRLS, and the
- * owner of a relation that does not FORCE ROW LEVEL SECURITY. Read by `extract` for the relations and by `doctor` for
- * its count; one definition, so neither can drift from the other (T8.3).
+ * allow, so what a measurement reads is a slice of the table. The server's own answer, which reads flags and
+ * memberships and never a policy: a superuser and a role with BYPASSRLS pass over every policy, and so does the owner
+ * of a relation that does not FORCE ROW LEVEL SECURITY, where the owner is any role with the owner's privileges. That
+ * includes a member of the owning role that inherits them, which a comparison with current_user alone, up to 0.6.0,
+ * told its relations were filtered (T12.3). Read by `extract` for the relations and by `doctor` for its count; one
+ * definition, so neither can drift from the other (T8.3).
  */
-export const FILTERED_BY_ROW_SECURITY =
-  `(c.relrowsecurity
-     AND NOT (SELECT r.rolsuper OR r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user)
-     AND NOT (c.relowner = (SELECT r.oid FROM pg_roles r WHERE r.rolname = current_user)
-              AND NOT c.relforcerowsecurity))`;
+export const FILTERED_BY_ROW_SECURITY = "row_security_active(c.oid)";
 
 export const DESCRIBED_RELATIONS =
   "c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' " +

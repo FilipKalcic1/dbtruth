@@ -3,6 +3,37 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- A foreign key to a partitioned table is one join. Up to 0.6.0 it also read
+  as one join to each partition under the target, each reported not measured
+  (`unknown table accounts_1`), counted among the joins the schema declares
+  and sent to the model as a key to a relation it is never shown. A database
+  with such a key sees its schema fingerprint move once, so its first `check`
+  after the upgrade notes that the schema changed.
+- The query kept for one branch of a conditional join to a non-unique key
+  reruns. Up to 0.6.0 the fan-out statement was appended after the note that
+  gives `$1`, which put the `;` ending the join's statement inside a comment,
+  and a weighed branch lost the end of its fan-out statement. The numbers
+  were right; the query handed out with them could not be rerun.
+- A member of the role that owns a table, inheriting its privileges, now
+  counts as the owner under row level security, as Postgres counts it: where
+  the table does not force its policies, the member's measurements over it are
+  taken. Up to 0.6.0 such a member was told the table was filtered, and every
+  claim over it came back `unverifiable`.
+- A statement that fails is told in the server's words only where they cannot
+  quote a value from a row: a column, table or operator that dbtruth's own
+  statement names, a refused privilege, a timeout or a cancel, a write refused
+  in the read-only transaction. Any other is told by its code: `the statement
+  failed (SQLSTATE <code>)`. Up to 0.6.0 a view that casts text to `regclass`
+  or `regtype`, or calls a function that raises an error under a code of its
+  own, could put a row's value into `context/`, an answer of `dbtruth mcp` and
+  the request a run sends, without `--with-samples` too. Files written before
+  hold what they held until the next run.
+- A view that fails with the code of a lost connection, because a function
+  raises it or a foreign table's server is down, is reported as not measured.
+  Up to 0.6.0 it stopped the whole run with `database connection lost`.
+
 ## 0.6.0 (2026-12-21)
 
 - **`dbtruth mcp` sends no values by default.** `describe_table` listed the

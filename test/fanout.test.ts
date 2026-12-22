@@ -148,3 +148,70 @@ test("A1 measure_join answers with the fan-out too", LIMIT, async () => {
     await handlers.close();
   }
 });
+
+// One branch of a column that points at different tables, to a key that is not unique (T12.2). Of contacts' 300 rows,
+// the 100 whose channel is 'email' hold each customer id once, and customer_emails holds two rows for the first ten.
+const CONTACTS = `CREATE TABLE contacts (id integer PRIMARY KEY, channel text NOT NULL, customer_id integer NOT NULL);
+  INSERT INTO contacts SELECT i, (ARRAY['email', 'phone', 'post'])[1 + i % 3], 1 + i % 100 FROM generate_series(1, 300) AS i;
+  ANALYZE contacts;`;
+
+const branch = (basis: Relationship["basis"]): Relationship => ({
+  from: { table: "contacts", column: "customer_id" },
+  to: { table: "customer_emails", column: "customer_id" },
+  when: { column: "channel", equals: "email" },
+  basis,
+  confidence: 0.9,
+  reason: "the email branch",
+});
+
+/**
+ * The statements of a branch's query kept, after checking that the note which gives $1 closes it and is given once;
+ * and that each of them is a statement the measurement sent, in the order sent.
+ */
+function keptStatements(query: string, sent: string[]): string[] {
+  const lines = query.split("\n");
+  assert.equal(lines.pop(), "-- $1 = 'email'", `the note that gives $1 closes the query:\n${query}`);
+  assert.equal(query.split("-- $1 = ").length, 2, `and is given once:\n${query}`);
+  const kept = lines.join("\n").split(";\n");
+  assert.deepEqual(sent.filter((s) => kept.includes(s)), kept, `each statement kept was sent, as it was, in that order:\n${query}`);
+  return kept;
+}
+
+test("A1 a weighed branch of a join to a non-unique key keeps three statements, each rerunning to its numbers, and the note once, last", LIMIT, async (t) => {
+  const copy = await copyOfFixture(t, "fanout_template");
+  await copy.sql(CONTACTS);
+  const { verdict, statements } = await measure(copy.url, branch("inferred"));
+  const { query, numbers: n } = verdict.measurement;
+  assert.deepEqual([n.total, n.orphans, n.maxRowsPerKey, n.fanOut], [100, 0, 2, 1.1], JSON.stringify(n));
+  assert.ok(n.candidates! > 0, `inferred over an integer column, so weighed: ${JSON.stringify(n)}`);
+  const kept = keptStatements(query, statements);
+  assert.equal(kept.length, 3, `the join's statement, the fan-out's and the weighing's:\n${query}`);
+  const [joining, fanning, weighing] = kept;
+
+  // Each reruns by hand as it is, with the value the note gives bound as $1, to the numbers the verdict holds.
+  const db = await connect(copy.url, config);
+  try {
+    const rerun = async (sql: string) => {
+      const result = await db.query(sql, ["email"]);
+      assert.ok(result.ok, `${sql}\n${result.ok ? "" : result.message}`);
+      return result.rows[0]!;
+    };
+    const joined = await rerun(joining!);
+    assert.deepEqual([Number(joined.total), Number(joined.orphans)], [n.total, n.orphans]);
+    const fanned = await rerun(fanning!);
+    assert.deepEqual([Number(fanned.max_rows_per_key), Number((Number(fanned.output_rows) / Number(fanned.matched_left)).toPrecision(4))], [n.maxRowsPerKey, n.fanOut]);
+    const weighed = await rerun(weighing!);
+    assert.deepEqual([Number(weighed.candidates), Number(weighed.also_fits)], [n.candidates, n.alsoFits]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("A2 a branch of a join to a non-unique key that is not weighed keeps two statements, and the note once, last", LIMIT, async (t) => {
+  const copy = await copyOfFixture(t, "fanout_template");
+  await copy.sql(CONTACTS);
+  const { verdict, statements } = await measure(copy.url, branch("stated"));
+  const { query, numbers: n } = verdict.measurement;
+  assert.deepEqual([n.total, n.maxRowsPerKey, n.fanOut, n.candidates], [100, 2, 1.1, undefined], `a stated claim is not weighed: ${JSON.stringify(n)}`);
+  assert.equal(keptStatements(query, statements).length, 2, `the join's statement and the fan-out's:\n${query}`);
+});

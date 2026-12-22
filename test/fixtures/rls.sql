@@ -16,6 +16,14 @@
 --      measuring exactly as it did.
 --   6. tickets.subject holds canary-pii, and the column is high cardinality, so it is hidden by
 --      the ordinary rule. Nothing here depends on a value being shown.
+--   7. tickets_team is a member of tickets_owner that inherits its privileges, and Postgres counts
+--      such a member as the owner: it bypasses the policy on tickets and is filtered by forced's,
+--      as tickets_owner is. Up to 0.6.0 dbtruth compared the owner with the connected role alone
+--      and told tickets_team that both relations were filtered.
+--   8. tickets_auditor is a member of tickets_owner too, but NOINHERIT: without SET ROLE it has none
+--      of the owner's privileges, so both policies filter it, as they filter tenant_blind.
+--   9. rls_bypasser has BYPASSRLS, the bypass that does not depend on the relation at all: it reads
+--      every row of both, forced included.
 --
 -- Autovacuum is off on every table here, so nothing changes the catalog's row estimates behind a
 -- test's back.
@@ -63,6 +71,19 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO tenant_blind;
 CREATE ROLE tickets_owner LOGIN PASSWORD 'tickets_owner';
 GRANT USAGE ON SCHEMA public TO tickets_owner;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO tickets_owner;
+
+-- A member of the owning role that inherits its privileges, which include SELECT: no grant of its own.
+CREATE ROLE tickets_team LOGIN PASSWORD 'tickets_team' IN ROLE tickets_owner;
+
+-- A member that does not inherit them, so it reads by grants of its own, as any other role.
+CREATE ROLE tickets_auditor LOGIN NOINHERIT PASSWORD 'tickets_auditor' IN ROLE tickets_owner;
+GRANT USAGE ON SCHEMA public TO tickets_auditor;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO tickets_auditor;
+
+-- A role every policy passes over, whoever owns the relation and whatever it forces.
+CREATE ROLE rls_bypasser LOGIN BYPASSRLS PASSWORD 'rls_bypasser';
+GRANT USAGE ON SCHEMA public TO rls_bypasser;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO rls_bypasser;
 
 ALTER TABLE tickets OWNER TO tickets_owner;
 ALTER TABLE forced OWNER TO tickets_owner;

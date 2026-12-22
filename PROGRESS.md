@@ -7841,3 +7841,181 @@ of each lost point, in the format of section 4.7 of the plan.
   sabotage records.
 - Not done here, and not this session's to do: publishing. The maintainer runs
   the release workflow with 0.6.0 once this is on main.
+
+## T12.1 A foreign key to a partitioned table is one join
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, the partition task's
+  body (keys declared on partitions), and T8.10's records here and in NOTES as
+  the shape to follow; `src/extract.ts` (`listKeys`, `summarizePartitions`,
+  `keysOfPartitions`, `readCatalog`), `test/copies.ts`, and
+  `test/sent.test.ts`, where the partition-key test already runs without a key
+  on a copy of the fixture.
+- Why: found by an analysis of 0.6.0 and reproduced on a scratch database
+  before any code changed: a key to a table partitioned in two read as three
+  joins, two of them `not measured: unknown table`.
+- The decision that mattered: whether anything still reads the rows the fix
+  leaves out. The partition bookkeeping counts declared rows through `local`
+  and `localPairs`; `keysOfPartitions` compares a partition's declared keys
+  with its top parent's `foreignKeys`, and drops any key to a partition anyway.
+  For a relation that is not a partition, a row with `conparentid` set can only
+  be one Postgres added for a referenced partition, which no claim can name. So
+  the fix is one condition where the key is pushed, and the query is unchanged.
+- Tests first, red for the reason the task describes: A1 listed joins of
+  `payments` to `accounts_1`, `accounts_2`, `accounts_2a` and `accounts_2b`
+  beside the declared one; A2 found the same four keys in the request. The
+  target is partitioned two levels deep, which showed that Postgres adds a row
+  for the intermediate partition too, not only for the leaves.
+- One check moved, named in NOTES and in the task body as 4.4 requires: T11.6's
+  `changelog` check pinned 0.6.0's section first, and the new Unreleased
+  section sits above it. Found by evaluating all 210 file checks before
+  committing, not by T12.1's own run, which passed. The check now allows one
+  Unreleased section above 0.6.0 and nothing else (a second section above
+  still fails it), as T11.4's did for 0.5.2; T11.6 still scores 100.
+- No test moved.
+- Sabotage, two, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 459 tests, 455 pass, 0 fail,
+  4 skipped (the two live tests, and the two PgBouncer tests: `pgbouncer` is
+  not installed in this container). `npm run acceptance -- --task T12.1`:
+  100/100 over 7 checks and the sabotage item.
+- Postgres 16 only, here; CI runs 12, 14, 16 and 18. Keys that reference a
+  partitioned table exist from Postgres 12, so the test's SQL runs on all four.
+- Commit: T12.1: A foreign key to a partitioned table is one join (score 100)
+
+## T12.2 A conditional join that fans out keeps a query that reruns
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, as read for T12.1 in the same
+  session (read again before T12.3: nothing in them changes this task);
+  T2.2's and T2.3's NOTES on the note that gives `$1` and the weighing that
+  keeps it last;
+  T8.10's on the fan-out statement; `src/verify.ts` (`measureRelationship`,
+  `measureFanOut`, `weigh`, `claimRows`, `runWithTextFallback`);
+  `querySampled` in `src/safety.ts`; and the existing rerun tests in
+  `test/joins.test.ts` and `test/verify.test.ts`.
+- Why: found by an analysis of 0.6.0 and reproduced on a scratch database
+  before any code changed (the stored query in the task's Why).
+- The decision that mattered: where to put the order right. The weighing finds
+  the note by its length at the end of the query, so the note has to be last
+  before it runs; putting the fan-out statement before the note where the
+  measurement is built does that with one line, and every other query keeps
+  its text. Passing the statements and the note apart until the measurement is
+  kept would make the order structural; NOTES says why it was not done here.
+- Tests first, red for the reason the task describes: A1 (weighed) failed on
+  "and is given once", the second note the weighing adds after cutting the
+  fan-out statement short; A2 (stated, so not weighed) failed on "the note
+  that gives $1 closes the query". The tests check the kept statements
+  against the statements the measurement sent, in order, and A1 reruns each
+  with `$1` bound and compares the numbers.
+- Both on a copy of `fanout_template` with a `contacts` table of its own, so
+  no shared fixture moves. The helper that reads a branch's kept statements
+  checks the note before it splits, so a statement cut short or two run
+  together cannot pass as kept.
+- No test moved, and no check: the CHANGELOG and NOTES entries go under the
+  Unreleased sections T12.1 opened.
+- Sabotage, two, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 461 tests, 457 pass, 0 fail,
+  4 skipped (the two live tests, and the two PgBouncer tests: `pgbouncer` is
+  not installed in this container). `npm run acceptance -- --task T12.2`:
+  100/100 over 8 checks and the sabotage item; T12.1 still 100/100.
+- Commit: T12.2: A conditional join that fans out keeps a query that reruns (score 100)
+
+## T12.3 A member of the owning role bypasses row level security as the owner does
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, again before this task; T8.3's
+  task body and NOTES (the three bypasses, and why the owner case is the one
+  easy to get wrong); `FILTERED_BY_ROW_SECURITY` in `src/safety.ts` and its
+  two readers, the extract's relation listing and `doctor`'s count;
+  `test/fixtures/rls.sql` and `test/rls.test.ts`.
+- Why: found by an analysis of 0.6.0 and reproduced on a scratch database
+  before any code changed: a login role in the group role that owns a table
+  read every row of it, while `doctor` said row level security filtered it.
+- The decision that mattered: patch the comparison or ask the server. Postgres
+  decides every bypass itself (`check_enable_rls`), and `row_security_active`
+  is that decision for the current role, in every supported version, with no
+  error path and no read of a policy. A hand-written membership test is easy
+  to get subtly wrong: `pg_has_role(owner, 'MEMBER')` counts a NOINHERIT
+  member as the owner, which the server does not, and that wrong fix is the
+  second sabotage below.
+- The fixture first: three roles (a member that inherits, one that does not,
+  and one with `BYPASSRLS`, which T8.3 named and the fixture lacked), loaded
+  into the local cluster as CI loads it, and each role's reads checked on the
+  server: `tickets_team` 300 and 0, `tickets_auditor` 0 and 0,
+  `rls_bypasser` 300 and 50, with `row_security_active` agreeing for all five
+  roles.
+- Tests first: A1 and A2 red for the reason the task describes (`doctor`
+  said "filters 2 of 3 relations for tickets_team"; the join over tickets came
+  back unverifiable). The two edge-case tests, the NOINHERIT member and the
+  `BYPASSRLS` role, passed before the fix, by design: they pin answers the fix
+  must keep, and the second sabotage shows the first of them is not idle.
+- No test moved. T8.3's tests ran unchanged against the new predicate and the
+  grown fixture; T8.3 still scores 100.
+- Not changed: the line a filtered measurement carries in place of a query
+  ("pg_class.relrowsecurity is true for tickets and this role does not bypass
+  it") stays true as it is, and so does `doctor`'s advice.
+- Sabotage, two, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer installed as CI installs it:
+  `npm run verify` 465 tests, 463 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance -- --task T12.3`: 100/100 over 11 checks and the sabotage item.
+- The whole suite, run once before PgBouncer was installed: 94/100 over 53
+  tasks, as `main`'s last record over 50, with T12.1, T12.2 and T12.3 at 100.
+  Its only FAIL lines were T8.1's four PgBouncer checks, whose tests skip
+  without the binary. With it, T8.1 scores 100. T6.2, T9.7 and T9.8 have no
+  checks, as before.
+- Commit: T12.3: A member of the owning role bypasses row level security as the owner does (score 100)
+
+## T12.4 A server's message that can quote a value is not passed on
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan, again before this task; NOTES on
+  T5.1, which told class `22` and `P0` by their code and left a function's
+  own code as not done, and on T9.5, which took every class `08` and `57`
+  error for the end of the session; `run` and `endedSession` in
+  `src/safety.ts`, and every reader of a failed statement's words.
+- Why: found by an analysis of 0.6.0 (F5) and left out of T12.1 to T12.3,
+  since it wanted a decision: the owner chose to keep back every server
+  message except those known to be safe. Reproduced through the command line
+  before any code changed, one database per kind of failure: the request
+  `--dry-run` writes held the row's value for a cast to `regclass`, a
+  function's error under `42501` or `57014` and a statement a function
+  builds; under `08006` the run stopped with the value in its last line; and
+  a view over a foreign table whose server is down stopped it too. The same
+  runs after the fix: exit 0, the code alone, and the value nowhere.
+- The decision that mattered: how to know that a message is safe. Not by its
+  code, which a function chooses freely, so the analysis's own suggestion, to
+  trust `42501`, would have left a way out. By who worded it: a wrong name in
+  dbtruth's own text, told by its code and its position together, or one of
+  four server functions read in Postgres's source.
+- Tests first: A1, A3 and A4 red for the reason the task gives, each with the
+  canary in what it got. A2 passed before the fix, by design: it pins the
+  words the fix must keep.
+- The first version of the fix was wrong, and its tests passed. It trusted any
+  error with a position. Reading the parser's source to back that up showed
+  that from Postgres 14 a cast to `regtype` gives a position in the row's own
+  text; tried on the four servers, the message came through with the value on
+  14, 16 and 18. A1 and A4 gained that cast, red on those three, and the rule
+  its list of codes.
+- Then a sweep, so as not to rest on chosen cases again: the functions and
+  types that take text on Postgres 12.3, 14.25, 16.15 and 18.7, each given a
+  marked value from a row in 26 shapes. NOTES has the counts; dbtruth passed
+  on the mark in none.
+- A gap in the tests, found while listing the checks: nothing failed when a
+  pooler's error was no longer taken for the end of the session. The PgBouncer
+  test was added for it, and fails without that half of the rule.
+- One test renamed, its body unchanged, and its T5.1 check with it (NOTES).
+  T9.5's tests ran unchanged.
+- On the other versions CI runs: the tests that need a database, 224 on each,
+  passed on 18 (222, 2 skipped, live), and on 12 and 14 but for one, which
+  creates an ICU collation; those two builds have no ICU, and it fails there
+  in the same way without this change. The PgBouncer test, added after, passed
+  on all three.
+- Sabotage, seven, each in a copy of the tree and each red: see
+  `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer installed as CI installs it:
+  `npm run verify` 470 tests, 468 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance`, every task in one run: T12.4 100/100 over 13 checks and the
+  sabotage item, and 94/100 over 54 tasks, as before, with no FAIL line; T6.2,
+  T9.7 and T9.8 have no checks. After that run one comment in `src/safety.ts`
+  was reworded, and `npm run verify` ran again on the tree as committed, with
+  the same counts.
+- Commit: T12.4: A server's message that can quote a value is not passed on (score 100)

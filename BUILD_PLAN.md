@@ -380,6 +380,10 @@ Overview:
 | T11.6 | Release 0.6.0 prepared | P0 |
 | T8.8 | Small partitions sampled, not gambled on | P0 |
 | T8.10 | Fan-out measured on a non-unique key | P0 |
+| T12.1 | A foreign key to a partitioned table is one join | P1 |
+| T12.2 | A conditional join that fans out keeps a query that reruns | P0 |
+| T12.3 | A member of the owning role bypasses row level security as the owner does | P1 |
+| T12.4 | A server's message that can quote a value is not passed on | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2774,6 +2778,263 @@ applied to every target; `fanOut` inverted.
 
 **Docs.** README "How it works": what fan-out is and why a 100% join can
 still be wrong. NOTES entry; CHANGELOG.
+
+---
+
+### Phase 12: what an analysis of 0.6.0 found
+
+A codebase analysis of 0.6.0 (commit `c447934`, 2026-12-21) reproduced each
+defect it reports on Postgres 16 before any code changed. The three with a
+one-line cause came first. The fourth, a server's error message that quotes a
+value and reaches prompt A in the default mode, wanted a decision, which T12.4
+makes. It found more: a key typed as a domain over text shown in sample rows,
+a dead-table age that reads whole tables, and two relations that share a
+per-table file name. Those want decisions this phase does not make and are not
+planned here.
+
+#### T12.1 A foreign key to a partitioned table is one join (P1)
+
+**Why.** Postgres enforces a foreign key that references a partitioned table
+with a constraint row of its own for every partition under the target, each
+with `conparentid` set, beside the row the user declared. `listKeys` adds
+every row whose referenced relation it can name, partitions among them, while
+the extract folds partitions into their parent. So one key read as several:
+the declared join, measured, and one join per partition, each `not measured:
+unknown table accounts_1`. Reproduced on a scratch database:
+`payments.account_id` declared against `accounts`, partitioned in two, gave
+three joins in `payments.md`, two of them unmeasurable; the summary counted
+all three among the joins the schema declares; prompt A was sent keys to two
+relations it is never shown; and the schema fingerprint held them too.
+
+**Build.**
+- `listKeys` keeps a foreign key only where it is declared, `conparentid = 0`.
+  The rows Postgres adds for a referenced partition are left out. The
+  partition bookkeeping (how many partitions declare keys of their own, and
+  which) reads only declared rows already, and does not move.
+- A schema with no key to a partitioned table: the same extract, fingerprint
+  and output as before. One with such a key sees its fingerprint move once,
+  since its description was wrong before: the first `check` after the upgrade
+  notes that the schema changed.
+
+**Edge cases.**
+- A target partitioned two levels deep: Postgres adds a row for every
+  partition at every level, and all of them are left out.
+- A referencing table that is partitioned: its partitions' inherited rows were
+  never claimed, since partitions are folded, and are not now.
+- A key a user declares to one partition directly: declared, so kept, and not
+  measured, as before (NOTES says why).
+
+**Tests.** `test/sent.test.ts`, on a copy of `fixture_template`: `accounts`
+partitioned in two, the second partition partitioned again in two, and
+`payments` with a key to `accounts`. Without a key: one join of `payments`, to
+`accounts`, confirmed; no join names a partition and none is unverifiable; the
+summary counts the fixture's joins and this one. With `--dry-run`: the
+request's `payments` carries one foreign key. Sabotage: every constraint row
+kept again.
+
+**Acceptance.**
+- A1 Without a key, a foreign key to a partitioned table is measured as one
+  join, to that table, and no join names a partition.
+- A2 The request for prompt A carries the key once, to the partitioned table.
+
+**Docs.** NOTES entry; CHANGELOG, in a new Unreleased section above 0.6.0's.
+That moves 0.6.0's section from the top, which T11.6's `changelog` check
+pins: the check allows one Unreleased section above it, as T11.4's did for
+0.5.2, and NOTES names the change (4.4).
+
+---
+
+#### T12.2 A conditional join that fans out keeps a query that reruns (P0)
+
+**Why.** R7: every verdict carries a query to rerun. A conditional (`when`)
+join's query is its statement, then a note that gives `$1` (T2.3), which the
+weighing (T2.2) keeps last. The fan-out statement (T8.10) is appended after
+the note, so its `;` falls inside the comment and the two statements run
+together; and when the join is weighed too, the weighing takes the last
+`note.length` characters for the note and cuts them off the fan-out
+statement instead. Reproduced on a scratch database: a branch of
+`notes.subject_id` to `ledger.account_no`, a non-unique key, whose stored
+query ends its first statement inside `-- $1 = 'account';`, holds a fan-out
+statement cut 18 characters short (`WHERE t."acc;`), and gives the note
+twice. The numbers are right, and `check` never runs a stored query, so no
+verdict was wrong; the query a person or an agent is handed cannot be rerun,
+in `--json`, the snapshot, prompt B and `measure_join`'s answer.
+
+**Build.**
+- `measureRelationship` keeps the join's statement, then the fan-out
+  statement where one was measured, then the note: the note stays last, as
+  the weighing expects, and is given once.
+- No other query moves: a join with no condition has no note, and one to a
+  unique key sends no fan-out statement.
+
+**Edge cases.**
+- Weighed: three statements, the join's, the fan-out's and the weighing's,
+  then the note.
+- Not weighed (a stated claim): two statements, then the note.
+- A fan-out statement that fails, a join that is skipped and an empty source
+  keep the statement and the note, as before.
+
+**Tests.** `test/fanout.test.ts`, on a copy of `fanout_template` with a
+`contacts` table whose `channel` column says which table `customer_id`
+points at: the `email` branch, to `customer_emails.customer_id`, which holds
+two rows for ten of its keys. For the claim inferred, so weighed, and stated,
+so not: the query ends with the note, gives it once, and splits at `;` into
+the statements sent, in the order sent; each reruns with `$1` bound to the
+numbers kept. Sabotage: the fan-out statement appended after the note again.
+
+**Acceptance.**
+- A1 A weighed branch of a join to a non-unique key keeps the join's, the
+  fan-out's and the weighing's statements, each of which reruns to the
+  numbers kept, and the note once, last.
+- A2 A branch of a join to a non-unique key that is not weighed keeps the
+  join's and the fan-out's statements, and the note once, last.
+
+**Docs.** NOTES entry; CHANGELOG, under Unreleased.
+
+---
+
+#### T12.3 A member of the owning role bypasses row level security as the owner does (P1)
+
+**Why.** Postgres applies a relation's policies to every role except a
+superuser, a role with `BYPASSRLS`, and the relation's owner where the
+relation does not `FORCE ROW LEVEL SECURITY`; and the owner, there, is any
+role with the owner's privileges, so a member of the owning role that inherits
+them bypasses the policies too. T8.3's predicate compared `relowner` with
+`current_user` alone. Reproduced on a scratch database: a LOGIN role in the
+group role that owns `tickets` read all 100 of its rows, 50 of them ones the
+policy would hide, while `doctor` told it row level security filtered
+`tickets`, and a run left the dead-table claim over it unmeasured. Nothing
+was reported wrong; measurements were lost, for tables owned by a group role
+that application roles belong to, which is a common setup.
+
+**Build.**
+- `FILTERED_BY_ROW_SECURITY` becomes the server's own answer for the
+  connected role, `row_security_active(c.oid)`, which Postgres 9.5 and later
+  have. It covers the superuser, `BYPASSRLS`, the owner and a role with the
+  owner's privileges, and `FORCE ROW LEVEL SECURITY`, and reads flags and
+  memberships, never a policy. `doctor` and the extract still share the one
+  definition.
+- Every role this did not affect gets the same answer as before; a member of
+  the owning role that inherits its privileges is filtered only where the
+  relation forces the policy.
+
+**Edge cases.**
+- A member that does not inherit the owner's privileges (`NOINHERIT`): without
+  `SET ROLE` it is not the owner, so every policy filters it, as before.
+- A role with `BYPASSRLS`, which the fixture lacked: it bypasses every policy,
+  the one that forces the policy on its owner included.
+- The superuser, the owner and the owner of a relation that forces the policy
+  keep T8.3's tests, unchanged.
+
+**Tests.** `test/rls.test.ts`, over three roles added to `rls.sql`:
+`tickets_team`, a member of `tickets_owner` that inherits; `tickets_auditor`,
+a member that does not; and `rls_bypasser`, with `BYPASSRLS`. `doctor` and a
+full run for each. Sabotage: the comparison with `current_user` alone again;
+and membership taken without inheritance (`pg_has_role(..., 'MEMBER')`).
+
+**Acceptance.**
+- A1 `doctor` counts a member of the owning role that inherits its privileges
+  as the owner: of `rls`'s three relations, only the one that forces the
+  policy is filtered.
+- A2 In a full run, such a member measures a relation that does not force the
+  policy over all its rows, as the owner does, and nothing over one that does.
+
+**Docs.** NOTES entry; CHANGELOG, under Unreleased; `docs/setup.md`'s
+paragraph on row level security names the member of the owning role.
+
+---
+
+#### T12.4 A server's message that can quote a value is not passed on (P0)
+
+**Why.** A statement over a relation that fails is told in the server's words,
+unless its SQLSTATE is of class `22` or `P0`, whose words quote the value it
+failed on (T5.1). The code does not tell the two apart. Text cast to
+`regclass`, `regrole`, `regproc` or `regnamespace` fails with the code of a
+missing table, role, function or schema, in words that quote the text, and
+cast to `regtype` with a syntax error that does. A function raises any message
+under any code (`USING ERRCODE`), `42501`, the code of a refused privilege,
+among them. A function that builds a statement from a value fails with a parse
+error that quotes it. Reproduced on copies of
+the fixture, each with one view over one row that holds `canary_secret`: `npx
+dbtruth --dry-run` wrote `"unmeasured": "relation \"canary_secret\" does not
+exist"`, or the function's sentence, into the request a run sends by default,
+which holds no value from any row (R3). The same words reach a verdict's
+`skipped`, and with it the table files, the snapshot, prompt B, `check` and
+the MCP answers.
+
+Two more ways were found reproducing it. A function that raises `57014` is
+told as a timeout, in its own words. And one that raises `08006` or `57P01`
+stops the run with `database connection lost:` and the value, because T9.5
+takes every error of class `08` or `57` for the end of the session. It is not:
+the session goes on after a function's, and after that of a view over a
+foreign table whose server is down, which stops the whole run too.
+
+**Build.**
+- The server's words are passed on only where they cannot quote a value:
+  - a wrong name in the text dbtruth sent, which holds names and no value
+    (values are bind parameters, R8): the code of a column, a table, a
+    function or an operator the server could not find, or of types that do not
+    fit, with a position. In a statement a function built such an error has an
+    internal position instead, and in a row's text none. The position alone is
+    not enough: text cast to `regtype` is read by the server's own parser, and
+    from Postgres 14 the syntax error it raises has a position in the row's
+    text, which it quotes;
+  - an error raised by one of the server functions that word theirs from the
+    catalog, a command or a setting: `aclcheck_error` (a refused privilege),
+    `ProcessInterrupts` and, from Postgres 17,
+    `ProcessRecoveryConflictInterrupt` (a timeout, a cancel, a shutdown, a
+    replica's conflict with recovery), and `PreventCommandIfReadOnly` (a view
+    that writes, in dbtruth's read-only transaction).
+- Any other is told by its code: `the statement failed (SQLSTATE <code>)`.
+  Classes `22` and `P0` keep their sentence.
+- An error of class `08` or `57` ends the session only when it comes from
+  those that end one: the server's interrupts, or a pooler, whose errors name
+  no server function. Any other is a failed statement like the rest: its
+  transaction is rolled back, and the run goes on.
+- All of it in `safety.ts`, where the error is caught, so that no caller can
+  pass on what it should not.
+
+**Edge cases.**
+- One code, both ways: `42P01` for a table that is gone keeps the server's
+  words and for a cast to `regclass` does not; `42501` the same, refused by
+  the server or raised by a function.
+- Text cast to `regtype` that the server's parser cannot read: an error with a
+  position that is not in dbtruth's text.
+- With a bind parameter and without: two protocols, two paths to the rollback.
+- A view over a foreign table whose server is down (`08001`): that view is not
+  measured, and everything else is.
+- A session the server does end while a statement runs keeps T9.5's tests,
+  unchanged.
+- A session a pooler ends, by PgBouncer's `query_timeout`: its error names no
+  server function, and is told in its words.
+
+**Tests.** `test/safety.test.ts`, on a copy of the fixture: each way a row can
+fail a statement, after checking that the server's own message quotes the
+value; each kind of words that is kept; and the session that goes on.
+`test/mcp.test.ts`: a full run and every tool over views that fail in each of
+these ways. `test/pooler.test.ts`: PgBouncer's own error. Sabotage: the rule by
+SQLSTATE alone again; `42501` trusted by its code; a position trusted whatever
+the code; every error of class `08` or `57` taken for the end of the session; a
+pooler's error not taken for one; and no words kept at all.
+
+**Acceptance.**
+- A1 A statement that a row fails is told by its code, whatever the code: a
+  cast to a name, a function's own error, a statement a function builds. The
+  result holds no part of the value.
+- A2 The server's words are kept where they cannot quote a value: a name in
+  dbtruth's own text that does not exist, a refused privilege, a timeout, and
+  a write in a read-only transaction.
+- A3 A statement that fails with the code of a lost connection while the
+  session goes on fails alone: the next one runs, read-only and under its
+  timeout, and `lost()` says nothing.
+- A4 Over views that fail in each of these ways a full run finishes, and
+  neither prompt, nor `--json`, the snapshot, a table file or an MCP answer
+  holds a value from them.
+
+**Docs.** `docs/setup.md`: a troubleshooting row for the new sentence, and the
+rows it touches; `docs/privacy.md`, what is told of a statement that fails;
+guarantee 7 in `safety.ts`. NOTES entry, which names what it reverses in T5.1
+and T9.5; CHANGELOG, under Unreleased.
 
 ---
 

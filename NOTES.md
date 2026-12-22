@@ -4246,6 +4246,156 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     definition of not unique, not a judgement to tune, so there is no number
     for `config.ts` to hold.
 
+## Unreleased
+
+- **T12.1: a foreign key to a partitioned table is one join.** A key that
+  references a partitioned table read as one key per partition under it as
+  well as the one declared, and each of those joins was reported not
+  measured.
+  - **Why.** Postgres enforces a key to a partitioned table with a constraint
+    row of its own for every partition under the target, at every level, each
+    with `conparentid` set. `listKeys` added every row whose referenced
+    relation it could name, partitions among them, while the extract folds
+    partitions into their parent. On a copy of the fixture, `payments` with a
+    key to `accounts`, partitioned in two and the second partition in two
+    again, gave five joins of `payments`: the declared one, confirmed, and one
+    to each of `accounts_1`, `accounts_2`, `accounts_2a` and `accounts_2b`,
+    each `not measured: unknown table`. All five were counted among the joins
+    the schema declares, sent to prompt A as keys, four of them to relations it
+    is never shown, and held in the fingerprint. Found by an analysis of 0.6.0
+    and reproduced before the fix.
+  - **What it costs.** Nothing at run time: the same rows are read, and the
+    ones Postgres added are left out. A database with such a key sees its
+    schema fingerprint move once, since its description was wrong before, so
+    the first `check` after the upgrade notes that the schema changed. A
+    database without one: the same extract, fingerprint and output.
+  - **Deliberately not done.** A key a user declares to one partition directly
+    (`REFERENCES accounts_1`) is declared, so it is kept, and is still not
+    measured, as before: measuring it against the parent would measure a
+    different claim, and describing the partition apart would undo the folding
+    of partitions into their parent that the extract is built on.
+  - **A check changed with this task.** T11.6's `changelog` check pinned
+    0.6.0's section as the first of the CHANGELOG, which stops being true once
+    anything is written after 0.6.0. It now allows one `## Unreleased` section
+    above it and nothing else, as T11.4's did for 0.5.2 until 0.6.0 was cut;
+    0.6.0's contents are pinned as before.
+
+- **T12.2: a conditional join that fans out keeps a query that reruns.** The
+  query kept for a branch of a join to a non-unique key now holds the join's
+  statement, the fan-out statement and, when the join is weighed, the
+  weighing's, separated by `;`, then the note that gives `$1`, once and last.
+  - **Why.** R7. A branch's note was meant to stay last (T2.3), and the
+    weighing keeps it last by taking `note.length` characters off the end
+    before it appends its statement and the note again (T2.2). T8.10 appended
+    the fan-out statement after the note, so the `;` that ends the join's
+    statement fell inside the comment, and a weighed branch lost the last
+    characters of its fan-out statement instead of the note: on a scratch
+    database, a branch of `notes.subject_id` to `ledger.account_no` kept
+    `-- $1 = 'account';` in the middle of its query, a fan-out statement that
+    stopped at `WHERE t."acc`, and the note twice. The numbers were right, and
+    `check` never runs a stored query, so no verdict was wrong; the query in
+    `--json`, the snapshot, prompt B and `measure_join`'s answer could not be
+    rerun. Found by an analysis of 0.6.0.
+  - **What it costs.** Nothing: the same statements are sent, and only the
+    text kept moves. A snapshot written by 0.6.0 keeps its old text until the
+    next run, and `check` does not compare queries, so the upgrade reports
+    nothing.
+  - **Deliberately not done.** The weighing still finds the note by its
+    length. Passing the note and the statements apart, and joining them only
+    when the measurement is kept, would make the order a fact of the types
+    rather than of two call sites; that is a larger change than this fix, and
+    the tests that split each kept query at its `;` and rerun every statement
+    hold the order in place.
+
+- **T12.3: a member of the owning role bypasses row level security as the
+  owner does.** Whether a policy filters a relation for the connected role is
+  now the server's own answer, `row_security_active`, in place of T8.3's
+  comparison of the relation's owner with `current_user`.
+  - **Why.** Postgres passes over a relation's policies for its owner, where
+    the relation does not force them, and the owner there is any role with
+    the owner's privileges: a member of the owning role that inherits them,
+    which is how a group role that owns the tables and an application's login
+    roles are often set up. dbtruth told such a member that those relations
+    were filtered, and measured nothing over them. On a scratch database, a
+    login role in the group role that owns `tickets` read all 100 of its
+    rows, 50 of them rows the policy would hide, while `doctor` reported
+    `tickets` filtered and a run left the claim over it unmeasured.
+    Measurements were lost, never wrong. Found by an analysis of 0.6.0.
+  - **Why the server's answer.** Every bypass is Postgres's decision, so
+    asking it cannot drift from it: `row_security_active(oid)`, in every
+    supported version, covers the superuser, `BYPASSRLS`, the owner and a
+    role with its privileges, and `FORCE ROW LEVEL SECURITY`, from flags and
+    memberships. Nothing reads a policy, as before (R4). The `rls` fixture
+    gains a member that inherits, one that does not (`NOINHERIT`), and a role
+    with `BYPASSRLS`, a bypass T8.3 named and the fixture lacked; what each
+    reads was checked on the server before a line changed.
+  - **What it costs.** Nothing: one call per relation, in the two catalog
+    queries that already read the flags. Every other role gets the answer it
+    got before; the tests of T8.3 stand unchanged.
+  - **Deliberately not done.** dbtruth does not `SET ROLE`: a member that does
+    not inherit could become the owner and read every row, but which role
+    reads is the person's choice, and the role given is the role used. The
+    advice `doctor` prints, a role that bypasses the policies such as the
+    relations' owner, holds as it is; `docs/setup.md` names the member.
+
+- **T12.4: a server's message that can quote a value is not passed on.** A
+  statement that fails is told in the server's words only where they cannot
+  quote a value from a row, and otherwise by its code alone: `the statement
+  failed (SQLSTATE <code>)`.
+  - **Why.** T5.1 kept back the server's words for classes `22` and `P0`,
+    which quote the value a statement failed on, and passed on every other
+    error's, "which name objects". Not all do. Text cast to `regclass` fails
+    with the code of a missing table, naming the text; a function raises any
+    message under any code; one that builds a statement from a value fails
+    with a parse error that quotes it. On copies of the fixture, a view of
+    each kind over a row holding `canary_secret` put it into the request
+    `--dry-run` writes, which holds no value from any row (R3). T5.1 listed
+    the function that raises under its own code as not done; this does it.
+    Found by an analysis of 0.6.0, whose suggestion, to keep the words of
+    `42501`, would have left that function a way out.
+  - **The code does not say, so the rule asks who worded the message.** Two
+    kinds are kept. A wrong name in the text dbtruth sent, which holds names
+    and no value (R8): `42703`, `42P01`, `42883`, `42804` or `42846` with a
+    position. In a statement a function built the same error has an internal
+    position, and in a row's text none. And the words of four server
+    functions, which take them from the catalog, a command or a setting:
+    `aclcheck_error`, `PreventCommandIfReadOnly`, `ProcessInterrupts` and,
+    from Postgres 17, `ProcessRecoveryConflictInterrupt`. What each is given
+    to name was read in the source of 12 and 18.
+  - **A position alone leaked.** It was the first version of the rule. Text
+    cast to `regtype` is read by the server's own parser, and from Postgres
+    14 the syntax error it raises has a position in that text and quotes it;
+    12 and 13 clear it. The first tests did not cast to a type, and passed.
+    The parser raises none of the five codes in any version from 12 to 18.
+  - **Checked beyond the tests.** The functions and types of Postgres 12, 14,
+    16 and 18 that take text, their contrib extensions' too, but not the ones
+    that act on the server itself (backup, replication, writing a file), were
+    each given a marked value from a row in 26 shapes: 181,746 statements, of
+    which 89,386 failed in words that quoted the mark. The rule by code would
+    have passed on 18,406 of them, the first version of this one 102, this
+    one none. The script was run once and is not in the repository.
+  - **The end of a session.** T9.5 took every error of class `08` or `57` for
+    one, since "Postgres ends the session with every one of those". It does
+    not after one a function raises, or for a foreign table whose server is
+    down (`08001`): one such view stopped the whole run, in the function's
+    words where it had any. Only the server's interrupts end a session, and a
+    pooler, whose own errors name no server function: T9.5's tests stand
+    unchanged, and PgBouncer's `query_timeout` has one of its own. Tried on a
+    standby of Postgres 18: a statement cancelled by a conflict with
+    recovery, and a session ended by one, are told in the server's words.
+  - **What it costs.** Errors that quote nothing are told by their code too
+    when they are neither kind: out of memory (`53200`), columns whose
+    collations differ (`42P22`), a policy that recurses (`42P17`).
+    `docs/setup.md` says how to read the server's message.
+  - **One test renamed.** T5.1's, in `test/safety.test.ts`, ended "and any
+    other error in the server's words", which is what changed; its body
+    stands as it was, and its check in `acceptance/checks.json` has the name.
+  - **Deliberately not done.** The code is passed on as it comes, and a
+    function that put a value of five capitals or digits there would pass it.
+    `permission denied for schema <name>` can answer a row's text that names a
+    schema; the name is one the catalog holds. Nothing is read from the
+    severity, which the driver gives only in the server's language.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

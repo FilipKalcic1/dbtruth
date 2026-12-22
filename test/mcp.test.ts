@@ -504,6 +504,46 @@ test("a value the server quotes in an error reaches no answer, no file and no pr
   }
 });
 
+test("A4 a row that fails a statement, whatever the code, puts its value in no answer, no file and no prompt, and stops no run", LIMIT, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql("CREATE FUNCTION refuse(v text, code text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cannot take %', v USING ERRCODE = code; END $$");
+  await copy.sql("CREATE FUNCTION column_named(v text) RETURNS text LANGUAGE plpgsql AS $$ DECLARE found text; BEGIN EXECUTE 'SELECT ' || quote_ident(v) INTO found; RETURN found; END $$");
+  // A view for each way a row can fail the statements over it, in words of the server's that quote an address.
+  const failing: [view: string, ref: string, code: string][] = [
+    ["by_cast", "split_part(email, '.', 1)::regrole::oid", "42704"],
+    ["by_type", "('type ' || quote_ident(email))::regtype::oid", "42601"],
+    ["by_refusal", "refuse(email, '42501')", "42501"],
+    ["by_cancel", "refuse(email, '57014')", "57014"],
+    ["by_loss", "refuse(email, '08006')", "08006"],
+    ["by_statement", "column_named(email)", "42703"],
+  ];
+  for (const [view, ref] of failing) await copy.sql(`CREATE VIEW ${view} AS SELECT id, ${ref}::bigint AS ref FROM customers`);
+  const claimOf = (view: string) => ({ from: { table: view, column: "ref" }, to: { table: "customers", column: "id" }, basis: "inferred", confidence: 0.5, reason: "a customer" });
+  const model = fakeModel({ ...CLAIMS, relationships: [...CLAIMS.relationships, ...failing.map(([view]) => claimOf(view))] });
+  const tool = session(t, copy.url);
+  // Closed in the test, not after it: the copy cannot be dropped while a session is open on it.
+  try {
+    const verified = await fullRun(copy.url, tool.project, model);
+    const said: string[] = [];
+    for (const [view, , code] of failing) {
+      const unread = `the statement failed (SQLSTATE ${code})`;
+      const described = await tool.describeTable({ table: view });
+      assert.equal((JSON.parse(texts(described)[0]!) as { unmeasured?: string }).unmeasured, unread, view);
+      const measured = await tool.measureJoin(asked(claimOf(view)));
+      assert.equal((JSON.parse(texts(measured)[1]!) as Verdict).skipped, unread, view);
+      const filed = await tool.context({ table: view });
+      assert.ok(texts(filed).join("\n").includes(`not measured: ${unread}`), `${view}'s file says why`);
+      said.push(...[described, measured, filed].flatMap(texts));
+    }
+    said.push(...texts(await tool.check()));
+    const context = (...path: string[]) => join(tool.project, "context", ...path);
+    const written = [context("snapshot.json"), ...readdirSync(context("tables")).map((file) => context("tables", file))].map((path) => readFileSync(path, "utf8"));
+    for (const text of [...said, ...written, JSON.stringify(verified), ...model.requests]) assert.doesNotMatch(text, CANARY);
+  } finally {
+    await tool.close();
+  }
+});
+
 test("no tool reaches the Anthropic API or needs a key", LIMIT, async (t) => {
   const project = directory();
   await fullRun(FIXTURE_URL, project);

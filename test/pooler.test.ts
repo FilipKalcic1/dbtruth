@@ -34,8 +34,8 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-/** Starts pgbouncer in transaction mode with poolSize server connections to the fixture, and returns its URL. */
-async function pooler(t: TestContext, poolSize: number): Promise<string> {
+/** Starts pgbouncer in transaction mode with poolSize server connections to the fixture, and any more settings, and returns its URL. */
+async function pooler(t: TestContext, poolSize: number, settings: string[] = []): Promise<string> {
   const target = new URL(FIXTURE_URL);
   const user = decodeURIComponent(target.username);
   const database = target.pathname.slice(1);
@@ -57,6 +57,7 @@ async function pooler(t: TestContext, poolSize: number): Promise<string> {
     "pool_mode = transaction",
     "max_client_conn = 20",
     "ignore_startup_parameters = extra_float_digits,options",
+    ...settings,
   ];
   writeFileSync(join(dir, "pgbouncer.ini"), ini.join("\n") + "\n", { mode: 0o644 });
   // PgBouncer refuses to run as root; -u has it drop to an unprivileged user.
@@ -138,5 +139,20 @@ test("through PgBouncer in transaction mode, dbtruth's statements run read-only 
     await app.query("ROLLBACK");
     await app.end();
     await db.close();
+  }
+});
+
+test("an error of PgBouncer's own, which names no server function, ends the session and is told in its words, with or without a bind parameter", { timeout: 60_000 }, async (t) => {
+  if (!pgbouncerFor(t)) return;
+  const url = await pooler(t, 1, ["query_timeout = 1"]);
+  for (const [sql, params] of [["SELECT pg_sleep(30)", []], ["SELECT pg_sleep($1)", [30]]] as const) {
+    const db = await connect(url, { ...config, statementTimeoutSeconds: TIMEOUT_SECONDS });
+    try {
+      await assert.rejects(db.query(sql, [...params]), { message: "database connection lost: query timeout" });
+      assert.equal(db.lost(), "query timeout");
+      await assert.rejects(db.query("SELECT 1"), { message: "database connection lost: query timeout" }, "the session is gone");
+    } finally {
+      await db.close();
+    }
   }
 });
