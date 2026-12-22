@@ -8019,3 +8019,32 @@ of each lost point, in the format of section 4.7 of the plan.
   was reworded, and `npm run verify` ran again on the tree as committed, with
   the same counts.
 - Commit: T12.4: A server's message that can quote a value is not passed on (score 100)
+
+## T12.6 Every relation gets a file and a name of its own
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; NOTES on case collisions and on
+  T5.1's `context`; `write`, `displayName`, `bareName`, `findTable` and every
+  reader of a relation's name. T12.5 is another branch's task, still open.
+- Why: found by an analysis of 0.6.0 (F6). Reproduced on a scratch database
+  before any code changed: eight relations, five files, exit 0 and not a word.
+- Reproducing it showed more than the finding says. Of two relations that also
+  share a name, a declared key to one was measured against the other: on a copy
+  of the fixture, a key every row satisfies read `rejected`. So the task became
+  a file and a name for each, not a file alone.
+- Tests first: six new, all red for the reason the task gives; A2 with
+  `rejected` where `confirmed` was expected, A3 with the title `# a_b` in the
+  answer to `a/b`. No existing test was changed.
+- Tried by hand: `check` of this branch against a snapshot that 0.6.0's code
+  wrote on the scratch database. It lists the renamed relations as stale under
+  both names, and a join that had been confirmed against the wrong table as a
+  regression. NOTES and CHANGELOG say so.
+- Sabotage, ten, each in a copy of the tree: nine red. The tenth, `bareName`
+  taking the schema unquoted, stayed green: `"a.b".c` was never read and no
+  test said so. The `--hide` test now asserts that each relation was read, and
+  is red under it. See `acceptance/manual.json`.
+- Gates as a non-root user, on Postgres 16, with PgBouncer: `npm run verify`
+  476 tests, 474 pass, 0 fail, 2 skipped (live). `npm run
+  acceptance -- --task T12.6`: 100/100. The other tasks were not scored again:
+  their tests are in `npm run verify`, none was renamed, and all 223 checks
+  that read a file pass.
+- Commit: T12.6: Every relation gets a file and a name of its own (score 100)

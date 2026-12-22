@@ -25,7 +25,7 @@ const RelationKindSchema = z.enum(["table", "view", "materialized view"]);
 export type RelationKind = z.infer<typeof RelationKindSchema>;
 
 export type Table = {
-  name: string; // "table" in schema public, otherwise "schema.table"
+  name: string; // displayName's: "table" in schema public, "schema.table" otherwise and for a table with a dot in its name
   schema: string;
   kind: RelationKind;
   comment?: string;
@@ -175,14 +175,21 @@ const ClaimsShape = z.object({
 });
 
 /**
- * The relation a claim names, by the display name or the schema-qualified name: an exact match
- * first, then regardless of case. Undefined when the claim names nothing the extract has.
+ * The relation a claim names, by the display name or, in public, the other spelling of it: with its schema, or without
+ * the one a dot in the table's name puts there. An exact match first, then regardless of case, and in each a display
+ * name before another relation's second spelling. Undefined when the claim names nothing the extract has.
  */
 export function findTable<T extends { name: string; schema: string }>(tables: T[], name: string | undefined): T | undefined {
   if (name === undefined) return undefined;
   const wanted = name.trim();
-  const spellings = (t: T) => [t.name, t.name.startsWith(`${t.schema}.`) ? t.name : `${t.schema}.${t.name}`];
-  return tables.find((t) => spellings(t).includes(wanted)) ?? tables.find((t) => spellings(t).some((s) => s.toLowerCase() === wanted.toLowerCase()));
+  const folded = wanted.toLowerCase();
+  const other = (t: T) => (t.schema !== "public" ? t.name : t.name.startsWith("public.") ? t.name.slice("public.".length) : `public.${t.name}`);
+  return (
+    tables.find((t) => t.name === wanted) ??
+    tables.find((t) => other(t) === wanted) ??
+    tables.find((t) => t.name.toLowerCase() === folded) ??
+    tables.find((t) => other(t).toLowerCase() === folded)
+  );
 }
 
 /**

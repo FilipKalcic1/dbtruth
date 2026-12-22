@@ -384,6 +384,7 @@ Overview:
 | T12.2 | A conditional join that fans out keeps a query that reruns | P0 |
 | T12.3 | A member of the owning role bypasses row level security as the owner does | P1 |
 | T12.4 | A server's message that can quote a value is not passed on | P0 |
+| T12.6 | Every relation gets a file and a name of its own | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2788,9 +2789,9 @@ defect it reports on Postgres 16 before any code changed. The three with a
 one-line cause came first. The fourth, a server's error message that quotes a
 value and reaches prompt A in the default mode, wanted a decision, which T12.4
 makes. It found more: a key typed as a domain over text shown in sample rows,
-a dead-table age that reads whole tables, and two relations that share a
-per-table file name. Those want decisions this phase does not make and are not
-planned here.
+and a dead-table age that reads whole tables. Those want decisions this phase
+does not make and are not planned here. Two relations that share a per-table
+file name are T12.6.
 
 #### T12.1 A foreign key to a partitioned table is one join (P1)
 
@@ -3035,6 +3036,53 @@ pooler's error not taken for one; and no words kept at all.
 rows it touches; `docs/privacy.md`, what is told of a statement that fails;
 guarantee 7 in `safety.ts`. NOTES entry, which names what it reverses in T5.1
 and T9.5; CHANGELOG, under Unreleased.
+
+#### T12.6 Every relation gets a file and a name of its own (P1)
+
+T12.5 is the number of a task on a branch of its own.
+
+**Why.** `write` keyed the per-table files by path before it told equal paths
+apart, so of `a/b` and `a_b` one had no file, and nothing said so. Over MCP
+`context("a/b")` answered with the file of `a_b`. And two relations could have
+one name: `public."sales.orders"` and `sales.orders` were both `sales.orders`.
+Reproduced on a scratch database: eight relations, five files. On a copy of the
+fixture, a key declared to `public."sales.orders"`, which every row satisfies,
+was measured against `sales.orders` and read `rejected`.
+
+**Build.**
+- `write` gives each relation a path from the list of them, and the later ones
+  of one path `~2`, `~3`. A name that is a file name as it is chooses first.
+- `displayName` never gives two relations one name: a table of `public` with a
+  dot in its name carries its schema, and a schema with a dot or a quote in its
+  name is quoted. `bareName` undoes exactly that.
+- `findTable` still finds such a table of `public` by its name alone, after any
+  relation called that.
+- `context` over MCP goes by the title of a file, not by its name alone.
+- `--hide` and `--reveal` also take the name `context/` gives a relation.
+
+**Edge cases.**
+- A table named `a_b~2` beside `a_b` and `a/b`.
+- Names that differ only by case, as before; or by how an accent is encoded.
+- A schema `a` with a table `b.c` beside a schema `a.b` with a table `c`.
+- A table of `public` named `public.orders`, beside `orders`.
+- A name asked of `context` that comes to a file name another relation has.
+
+**Tests.** `test/sent.test.ts`, on a copy of the fixture with such pairs;
+`test/write.test.ts` and `test/schemas.test.ts` for the rules alone. Sabotage:
+no `~n`; catalog order alone; accents as encoded; each half of `displayName`
+and `bareName` as it was; `context` by file name; a second spelling before a
+name, and none; `--hide` without the name `context/` gives.
+
+**Acceptance.**
+- A1 A run writes one file for each relation of the snapshot, titled with a
+  name no other has.
+- A2 A declared key to one of two relations that shared a name is measured
+  against that one, and is in its file alone.
+- A3 `context` answers each relation's name with its own file, and a name no
+  relation has with none.
+
+**Docs.** `docs/agents.md`, on `context`; `docs/setup.md`, the row on an unknown
+table. NOTES entry; CHANGELOG, under Unreleased.
 
 ---
 

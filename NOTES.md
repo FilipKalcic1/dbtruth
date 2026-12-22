@@ -4395,6 +4395,50 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     `permission denied for schema <name>` can answer a row's text that names a
     schema; the name is one the catalog holds. Nothing is read from the
     severity, which the driver gives only in the server's language.
+- **T12.6: every relation gets a file of its own, and a name of its own.** Two
+  relations whose names came to one path under `context/tables/` shared one
+  file, and two could share the name itself.
+  - **Why.** `write` built the files as an object keyed by path, so the second
+    relation of one path replaced the first before the `~n` loop, which is
+    there to keep names apart, saw either. `a/b` beside `a_b` gave one file,
+    and `context("a/b")` over MCP answered with the file of `a_b`. Found by an
+    analysis of 0.6.0 (F6), rated low, for unusual names only.
+  - **The name was the larger half.** `public."sales.orders"` and
+    `sales.orders` were both called `sales.orders`, and every lookup goes by
+    that name. The analysis saw a claim resolve to whichever comes first.
+    Reproducing it showed what that does: a declared key that every row
+    satisfies was measured against the other table and read `rejected`. A file
+    for each would not have mended that, so the name is mended.
+  - **A name says one relation.** `displayName`, now in `safety.ts` beside the
+    `bareName` that undoes it, writes a table of `public` that has a dot in
+    its name with its schema, and quotes a schema that has a dot or a quote in
+    its own. The first dot outside quotes then always ends the schema. It
+    depends on the relation alone, not on whether another shares the name:
+    a table added later must not rename one that was there. It also mends a
+    table of `public` named `public.orders`, whose own schema was cut from its
+    name, so that `orders` was read in its place.
+  - **Who gets the plain file.** A relation whose name is a file name as it is
+    chooses first, so `a_b.md` is about `a_b` wherever `a/b` comes in the
+    catalog: an agent that opens files by name, as the skill has it do, is not
+    given another table's. Paths are compared without case, as before, and
+    with accents composed, since macOS takes the two encodings for one file.
+  - **`context` goes by the title.** The first line of a table's file is the
+    relation's name. The tool answers with the file whose title is the name
+    asked for, and the names it suggests are titles. This also reaches the
+    `~2` files a case collision makes, which T5.1 listed as not done, and a
+    name that merely comes to another table's file is refused.
+  - **What it costs.** On a database with such a name, `check` against a
+    snapshot of 0.6.0 or earlier lists the relation as dropped under its old
+    name and added under its new one, which fails `--fail-on change`; a claim
+    that was measured against the wrong table can regress. A run mends both.
+    A claim that names a dotted table of `public` the old way still finds it,
+    unless another relation has that name. Every other database gets the same
+    names, files and fingerprint as before.
+  - **Deliberately not done.** A claim's id joins a table's name and a
+    column's with a dot, so a dot in a column's name can still make two claims
+    read as one. `--hide` and `--reveal` take `table.column` for that table in
+    any schema, as before. An old snapshot's `a.b.c` is not taken for
+    `"a.b".c`.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

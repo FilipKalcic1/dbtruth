@@ -26,7 +26,7 @@ import { columnsOf, declares, findTable, relationshipId, type Relationship, type
 import { readSnapshot } from "./snapshot.js";
 import { decide } from "./verdict.js";
 import { verify } from "./verify.js";
-import { confine, joinLine, OUTPUT_DIR, SNAPSHOT_FILE, tableFileName } from "./write.js";
+import { joinLine, OUTPUT_DIR, SNAPSHOT_FILE, tableFileName, tableNameIn } from "./write.js";
 
 export type Opened = { db: Connection; cfg: Config };
 export type Reply = { content: { type: "text"; text: string }[]; isError?: true };
@@ -104,19 +104,20 @@ export function tools(project: string, open: () => Promise<Opened>, exposure: Ex
     },
 
     async context({ table }: { table?: string }): Promise<Reply> {
-      // A table's file keeps its three parts whatever the name, so confine never refuses it.
-      const path = join(project, table === undefined ? `${OUTPUT_DIR}/README.md` : confine(tableFileName(table))!);
+      const path = join(project, table === undefined ? `${OUTPUT_DIR}/README.md` : tableFileName(table));
       const dir = dirname(path);
       const listed = statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir, { withFileTypes: true }) : [];
       // The name as listed, exactly: where case is ignored, users would otherwise open Users.md, another table's file.
       const entry = listed.find((e) => e.name === basename(path));
-      if (!entry) {
-        const tables = listed.map((e) => e.name).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -".md".length));
-        return refuse(table !== undefined && tables.length > 0 ? unknown("table", table, tables) : `no ${path}: run npx dbtruth first`);
-      }
       // As listed, a link is not a file, so it is not followed; nor is a directory read.
-      if (!entry.isFile()) return refuse(`${path} is not a file`);
-      return reply(readFileSync(path, "utf8"));
+      if (entry && !entry.isFile()) return refuse(`${path} is not a file`);
+      const found = entry && readFileSync(path, "utf8");
+      if (found !== undefined && (table === undefined || tableNameIn(found) === table)) return reply(found);
+      // Another relation can have the file this name comes to, and this one a file beside it: the title says whose it is.
+      const files = table === undefined ? [] : listed.filter((e) => e.isFile() && e.name.endsWith(".md")).map((e) => readFileSync(join(dir, e.name), "utf8"));
+      const own = files.find((markdown) => tableNameIn(markdown) === table);
+      if (own !== undefined) return reply(own);
+      return refuse(table !== undefined && files.length > 0 ? unknown("table", table, files.map(tableNameIn)) : `no ${path}: run npx dbtruth first`);
     },
 
     describeTable: ({ table }: { table: string }) => withDatabase((db, cfg) => describeTable(db, cfg, table, { samples: exposure.samples, hide })),

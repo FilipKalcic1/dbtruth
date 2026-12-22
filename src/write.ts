@@ -18,26 +18,38 @@ export const SNAPSHOT_FILE = "snapshot.json";
 
 /**
  * The files of a run: README and ENTITIES from prompt B, sent Verified as fitForWriter holds it, when there is a model,
- * and one file per relation rendered from Verified whole, which wins over a file of the same name. The note says what
- * prompt B was not sent.
+ * and one file per relation rendered from Verified whole, whatever the relations are called. The note says what prompt B
+ * was not sent.
  */
 export async function write(model: Model | undefined, verified: Verified, limits: { modelMaxInputTokens: number; charsPerToken: number }, options?: AskOptions): Promise<{ files: Files; reduced?: string }> {
   const fit: ReturnType<typeof fitForWriter> = model ? fitForWriter(verified, limits) : {};
   const { verified: sent, reduced } = fit;
   const written: Files = model && sent ? await model.ask("write", sent, FilesSchema, options) : {};
-  const rendered = Object.fromEntries(verified.tables.map((t) => [tableFileName(t.name), tableFile(verified, t)]));
-  const out: Files = {};
+  const paths = tablePaths(verified.tables.map((t) => t.name));
+  // FilesSchema takes README and ENTITIES alone, so nothing the model sent is at a table's path.
+  const rendered = Object.fromEntries(verified.tables.map((t, i) => [paths[i]!, tableFile(verified, t)]));
+  return { files: { ...written, ...rendered }, reduced };
+}
+
+/**
+ * A path for each relation, in the order given and no two the same, also where the filesystem ignores case or how an
+ * accent is encoded: the second relation of one path gets ~2, the third ~3. The names that are a file name as they are
+ * choose first, so a_b keeps a_b.md whatever else would be written there, and no other table's file is found under it.
+ */
+function tablePaths(names: string[]): string[] {
+  const plain = names.map(tableFileName);
+  const paths: string[] = [];
   const taken = new Set<string>();
-  for (const [path, markdown] of Object.entries({ ...written, ...rendered })) {
-    const safe = confine(path);
-    if (!safe) continue;
-    // Two names that differ only by case would overwrite each other on a case-insensitive filesystem.
-    let unique = safe;
-    for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = safe.replace(/(\.[^./]+)?$/, `~${n}$1`);
-    taken.add(unique.toLowerCase());
-    out[unique] = markdown;
+  const asIs = (i: number) => plain[i] === `${OUTPUT_DIR}/tables/${names[i]}.md`;
+  const order = [...names.keys()];
+  for (const i of [...order.filter(asIs), ...order.filter((i) => !asIs(i))]) {
+    const key = (path: string) => path.normalize("NFC").toLowerCase();
+    let path = plain[i]!;
+    for (let n = 2; taken.has(key(path)); n++) path = plain[i]!.replace(/\.md$/, `~${n}.md`);
+    taken.add(key(path));
+    paths[i] = path;
   }
-  return { files: out, reduced };
+  return paths;
 }
 
 /**
@@ -54,9 +66,17 @@ export function fitForWriter(verified: Verified, cfg: { modelMaxInputTokens: num
   return { reduced: "README.md and ENTITIES.md not written: over the model's input limit even without the verdicts' queries" };
 }
 
-/** A relation's file under context/tables/, before confine: one flat file, so a name with a path separator in it still lands under tables/. */
+/**
+ * A relation's file, unless another relation has it (tablePaths): one flat file, so a name with a path separator in it
+ * still lands under tables/, and confine, which refuses only a path that leaves context/, never refuses it.
+ */
 export function tableFileName(name: string): string {
-  return `${OUTPUT_DIR}/tables/${name.replace(/[\\/]/g, "_")}.md`;
+  return confine(`${OUTPUT_DIR}/tables/${name.replace(/[\\/]/g, "_")}.md`)!;
+}
+
+/** The relation a file that tableFile rendered is about: its title, since two names can come to one file name. */
+export function tableNameIn(markdown: string): string {
+  return markdown.slice("# ".length, markdown.indexOf("\n\n"));
 }
 
 /**
