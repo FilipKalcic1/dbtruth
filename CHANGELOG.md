@@ -33,6 +33,34 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 - A view that fails with the code of a lost connection, because a function
   raises it or a foreign table's server is down, is reported as not measured.
   Up to 0.6.0 it stopped the whole run with `database connection lost`.
+- A declared key is shown whatever its values only when its type can hold no
+  text: a number, a uuid, a date or time, a boolean, an enum, a network address
+  or a bit string, or a domain over one of these. Up to 0.6.0 any type not
+  named like a text type passed. So the values of a key typed as a domain over
+  text, or as `citext` installed outside the search path, were in the sample
+  rows `--with-samples` sends. And with or without that flag, a join's
+  condition could be measured on such a key of at most 50 short values, which
+  tells whether a guessed value exists. A key typed as an array, a range, a
+  composite type or a type an extension adds is now hidden too, whatever it
+  holds; `--reveal table.column` shows one.
+- A foreign key with a `PERIOD` (Postgres 18) is measured as the server holds
+  it: a row matches when rows of the target together cover its range. Up to
+  0.6.0 the ranges were compared for equality, so a key the server enforces
+  could be rejected with no row matching, and left out of `context/`. Its line
+  now says to join on the ranges overlapping, and how far that fans out.
+- A column typed as a domain is taken for a date or a timestamp by the type
+  under the domain, not by the domain's name. Up to 0.6.0 one named like
+  `timestamp_ms` over a `bigint` was taken for a timestamp, which failed its
+  table's statistics, so the whole table was reported as not measured. And a
+  domain over a date or a timestamp with any other name was not taken for one:
+  its column now ages a table suspected dead, and the years of its oldest and
+  newest value are sent, as a date column's are. `--hide table.column` keeps
+  them back.
+- `check` measures a claim by the rule its snapshot was measured by, so neither
+  of the two changes above fails a build before the next `npx dbtruth` writes
+  `context/` by the new rules. One case is listed as improved, which fails only
+  under `--fail-on change`: a table that 0.6.0 called dead by its date columns,
+  and that a column typed as a domain now dates as newer.
 - Every relation gets a file of its own under `context/tables/`. Up to 0.6.0
   two whose names come to one file name, such as `a/b` beside `a_b`, shared
   it, and the first was dropped without a word. The second now ends in `~2`,

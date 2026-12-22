@@ -68,7 +68,7 @@ export const config: Config = {
   statementTimeoutSeconds: 10,
 
   // A column with more distinct values than this on the sample is hidden from the model,
-  // unless it is a declared non-text primary or foreign key column.
+  // unless it is a declared primary or foreign key column whose type can hold no text.
   // Too high: personal data passes as "categorical". Too low: real enums are hidden.
   categoricalMaxDistinct: 50,
 

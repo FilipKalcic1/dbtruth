@@ -500,17 +500,38 @@ export function errorMessage(e: unknown): string {
 
 // ---------- Postgres type families, by declared type, never by column name ----------
 
+/** The functions that print numbers, uuids, dates and times, booleans, enums, network addresses and bit strings. */
+const PRINT_NO_TEXT: readonly string[] = [
+  "int2out", "int4out", "int8out", "numeric_out", "float4out", "float8out", "cash_out", "oidout", "uuid_out",
+  "date_out", "time_out", "timetz_out", "timestamp_out", "timestamptz_out", "interval_out", "boolout", "enum_out",
+  "inet_out", "cidr_out", "macaddr_out", "macaddr8_out", "bit_out", "varbit_out",
+];
+
 /**
- * "text" for free-text families, "time" for dates and timestamps, "other" for everything else.
- * Arrays are "other": their values are neither a text key nor a single date.
+ * Whether a type's values can hold no text, as a condition on pg_type t. It asks which function prints them: a domain
+ * takes that from the type under it, however deep, and neither the type's name nor its schema changes it. The list is
+ * closed, so any other type counts as one that can: text under any name, json, bytea; an array, a range or a composite
+ * type, whose own entry does not say what it holds; and a type an extension adds.
  */
-export function typeFamily(type: string): "text" | "time" | "other" {
-  const trimmed = type.trim().toLowerCase();
-  if (trimmed.endsWith("[]")) return "other";
-  const base = trimmed.replace(/\(.*\)/, "").trim();
-  if (["text", "character varying", "character", "varchar", "char", "citext", "name", "json", "jsonb", "xml", "bytea"].includes(base)) return "text";
-  if (base.startsWith("timestamp") || base === "date") return "time";
-  return "other";
+export const HOLDS_NO_TEXT = `t.typoutput = ANY ('{${PRINT_NO_TEXT.map((f) => `pg_catalog.${f}`).join(", ")}}'::regproc[])`;
+
+/**
+ * Whether a type is a domain over a date or a timestamp, as a condition on pg_type t: asked, as above, of the function
+ * that prints its values, since a domain is printed by a name of its own, which can say anything.
+ */
+export const DOMAIN_OVER_TIME = "(t.typtype = 'd' AND t.typoutput = ANY ('{pg_catalog.date_out, pg_catalog.timestamp_out, pg_catalog.timestamptz_out}'::regproc[]))";
+
+/**
+ * A date or a timestamp, as the catalog writes the type of a column that is one: the whole of what it writes, since a
+ * domain's name can begin the same way. An array of them is not, its values being no single date.
+ */
+export function isTimeType(type: string): boolean {
+  return /^(date|timestamp(\(\d+\))? with(out)? time zone)$/.test(type);
+}
+
+/** A column that holds dates or timestamps: typed as one, or as a domain over one, which extract marks. */
+export function isTimeColumn(c: { type: string; dated?: true }): boolean {
+  return c.dated === true || isTimeType(c.type);
 }
 
 /** smallint, integer or bigint, as the catalog writes a column's type; an array of them, or a domain over one, is not. */

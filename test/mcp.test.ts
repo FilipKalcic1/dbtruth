@@ -271,6 +271,36 @@ test("a condition on a hidden column is not measured, whatever value is guessed"
   for (const s of tool.seen.queries) assert.ok(!guesses.some((guess) => s.params.includes(guess)), s.sql);
 });
 
+test("A3 a condition on a declared key typed as a domain over text, or as citext outside the search path, is not measured, whatever value is guessed", LIMIT, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql("CREATE DOMAIN email_address AS text; CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions");
+  await copy.sql("CREATE TABLE teams (id integer PRIMARY KEY); INSERT INTO teams SELECT generate_series(1, 5)");
+  // Twenty members, each address on one row: few and short, as a condition asks, and shown to nobody. text is the control.
+  const types = ["text", "email_address", "extensions.citext"];
+  for (const [i, type] of types.entries()) {
+    await copy.sql(`CREATE TABLE members${i} (email ${type} PRIMARY KEY, team integer NOT NULL REFERENCES teams)`);
+    await copy.sql(`INSERT INTO members${i} SELECT 'person' || g || '@canary-pii.example', 1 + g % 5 FROM generate_series(1, 20) g`);
+  }
+  const guesses = ["person7@canary-pii.example", "nobody@canary-pii.example"];
+  const tool = session(t, copy.url);
+  // Closed in the test, not after it: the copy cannot be dropped while a session is open on it.
+  try {
+    for (const [i, type] of types.entries()) {
+      const answers: string[] = [];
+      for (const equals of guesses) {
+        const reply = await tool.measureJoin({ from_table: `members${i}`, from_column: "team", to_table: "teams", to_column: "id", when_column: "email", when_equals: equals });
+        const verdict = JSON.parse(texts(reply)[1]!) as Verdict;
+        assert.deepEqual([verdict.status, verdict.skipped, verdict.measurement.numbers], ["unverifiable", `members${i}.email is not categorical, so no condition on it is measured`, {}], `${type}: ${equals}`);
+        answers.push(texts(reply).join("\n").replaceAll(equals, "<guess>"));
+      }
+      assert.equal(answers[0], answers[1], `${type}: both guesses get the same answer`);
+    }
+    for (const s of tool.seen.queries) assert.ok(!guesses.some((guess) => s.params.includes(guess)), s.sql);
+  } finally {
+    await tool.close();
+  }
+});
+
 test("an unknown table or column, or a name with quotes and semicolons, is refused with the closest names, and no statement is built from it", LIMIT, async (t) => {
   const tool = session(t, FIXTURE_URL);
   const refusal = async (reply: Promise<Reply>) => {
