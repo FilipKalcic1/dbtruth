@@ -375,8 +375,8 @@ async function listColumns(db: Db): Promise<Map<number, ColumnBase[]>> {
 }
 
 /**
- * A relation's keys: every foreign key it has, one per column pair; how many foreign key constraints are declared on it
- * rather than inherited from a partitioned parent; and the column pairs of those.
+ * A relation's keys: every foreign key declared on it, one per column pair; how many foreign key constraints are
+ * declared on it rather than inherited from a partitioned parent; and the column pairs of those.
  */
 type Keys = { primaryKey: string[] | null; foreignKeys: Table["foreignKeys"]; localForeignKeys: number; localPairs: Table["foreignKeys"] };
 
@@ -409,7 +409,10 @@ async function listKeys(db: Db, relations: Relation[], columnsByOid: Map<number,
       // One entry per constraint, its columns together in the catalog's order. Split into one entry per column, as it
       // was up to 0.4.5, a key over two columns reads as two keys over one, and the server enforces neither of those.
       const key = refTable ? { columns: conkey, refTable, refColumns: confkey.map((attnum) => nameOf(refoid, attnum)) } : undefined;
-      if (key) keys.foreignKeys.push(key);
+      // Only a key declared on this relation. A row with conparentid set is one Postgres adds: one for every partition
+      // under a partitioned target, and on a partition the key it inherits. The extract folds partitions into their
+      // parent, so claimed, the first kind is a join to a relation no claim can name (T12.1).
+      if (key && row.local) keys.foreignKeys.push(key);
       if (row.local) {
         // Counted even when the referenced relation is outside what is described: the count says how many keys the
         // partition declares itself, and that is true whether or not the other end could be named.

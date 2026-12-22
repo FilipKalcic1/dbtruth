@@ -4246,6 +4246,40 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     definition of not unique, not a judgement to tune, so there is no number
     for `config.ts` to hold.
 
+## Unreleased
+
+- **T12.1: a foreign key to a partitioned table is one join.** A key that
+  references a partitioned table read as one key per partition under it as
+  well as the one declared, and each of those joins was reported not
+  measured.
+  - **Why.** Postgres enforces a key to a partitioned table with a constraint
+    row of its own for every partition under the target, at every level, each
+    with `conparentid` set. `listKeys` added every row whose referenced
+    relation it could name, partitions among them, while the extract folds
+    partitions into their parent. On a copy of the fixture, `payments` with a
+    key to `accounts`, partitioned in two and the second partition in two
+    again, gave five joins of `payments`: the declared one, confirmed, and one
+    to each of `accounts_1`, `accounts_2`, `accounts_2a` and `accounts_2b`,
+    each `not measured: unknown table`. All five were counted among the joins
+    the schema declares, sent to prompt A as keys, four of them to relations it
+    is never shown, and held in the fingerprint. Found by an analysis of 0.6.0
+    and reproduced before the fix.
+  - **What it costs.** Nothing at run time: the same rows are read, and the
+    ones Postgres added are left out. A database with such a key sees its
+    schema fingerprint move once, since its description was wrong before, so
+    the first `check` after the upgrade notes that the schema changed. A
+    database without one: the same extract, fingerprint and output.
+  - **Deliberately not done.** A key a user declares to one partition directly
+    (`REFERENCES accounts_1`) is declared, so it is kept, and is still not
+    measured, as before: measuring it against the parent would measure a
+    different claim, and describing the partition apart would undo the folding
+    of partitions into their parent that the extract is built on.
+  - **A check changed with this task.** T11.6's `changelog` check pinned
+    0.6.0's section as the first of the CHANGELOG, which stops being true once
+    anything is written after 0.6.0. It now allows one `## Unreleased` section
+    above it and nothing else, as T11.4's did for 0.5.2 until 0.6.0 was cut;
+    0.6.0's contents are pinned as before.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `typeFamily` in `safety.ts` names the Postgres type families whose values

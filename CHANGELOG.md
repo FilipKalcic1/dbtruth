@@ -3,6 +3,15 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- A foreign key to a partitioned table is one join. Up to 0.6.0 it also read
+  as one join to each partition under the target, each reported not measured
+  (`unknown table accounts_1`), counted among the joins the schema declares
+  and sent to the model as a key to a relation it is never shown. A database
+  with such a key sees its schema fingerprint move once, so its first `check`
+  after the upgrade notes that the schema changed.
+
 ## 0.6.0 (2026-12-21)
 
 - **`dbtruth mcp` sends no values by default.** `describe_table` listed the

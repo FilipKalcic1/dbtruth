@@ -340,3 +340,44 @@ test("without a key a foreign key declared on partitions only is a stated join o
   assert.equal(second.status, 2, second.stderr);
   assert.match(second.stderr, /^  visits\.customer_id->customers\.id  hit rate \d+\.\d%$/m);
 });
+
+// A key to a table partitioned two levels deep. Postgres enforces it with a constraint row of its own for each of the
+// four partitions under accounts, beside the one declared; the extract folds every partition into accounts (T12.1).
+const PARTITIONED_TARGET = `CREATE TABLE accounts (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+  CREATE TABLE accounts_1 PARTITION OF accounts FOR VALUES FROM (1) TO (1001);
+  CREATE TABLE accounts_2 PARTITION OF accounts FOR VALUES FROM (1001) TO (2001) PARTITION BY RANGE (id);
+  CREATE TABLE accounts_2a PARTITION OF accounts_2 FOR VALUES FROM (1001) TO (1501);
+  CREATE TABLE accounts_2b PARTITION OF accounts_2 FOR VALUES FROM (1501) TO (2001);
+  INSERT INTO accounts SELECT g FROM generate_series(1, 2000) g;
+  CREATE TABLE payments (id integer PRIMARY KEY, account_id integer NOT NULL REFERENCES accounts (id));
+  INSERT INTO payments SELECT g, 1 + g % 2000 FROM generate_series(1, 3000) g;`;
+
+test("A1 without a key a foreign key to a partitioned table is one join, to that table, and no join names a partition", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql(PARTITIONED_TARGET);
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
+  const run = await command(["--url", copy.url], {}, cwd);
+  assert.equal(run.status, 0, run.stderr);
+  const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
+  const ids = Object.keys(snapshot.verdicts);
+  const id = "relationship:payments.account_id->accounts.id";
+  assert.deepEqual(ids.filter((i) => i.startsWith("relationship:payments.")), [id], `one join of payments, to accounts:\n${ids.join("\n")}`);
+  assert.deepEqual(ids.filter((i) => /accounts_/.test(i)), [], "no join names a partition, which the extract folds into accounts and no claim can measure");
+  assert.equal(snapshot.verdicts[id]?.status, "confirmed", run.stderr);
+  assert.doesNotMatch(readFileSync(join(cwd, "context", "tables", "payments.md"), "utf8"), /accounts_|unknown table/);
+  assert.match(run.stderr, /^relationships: .* 0 unverifiable, /m, "no declared join is left unmeasured");
+  assert.deepEqual(run.stderr.trimEnd().split("\n").slice(-4), noKeyLines((await declaredJoins(FIXTURE_URL)).length + 1), "the fixture's joins and this one, each once");
+});
+
+test("A2 the request for prompt A carries a foreign key to a partitioned table once, to that table", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql(PARTITIONED_TARGET);
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
+  const run = await command(["--url", copy.url, "--dry-run"], {}, cwd);
+  assert.equal(run.status, 0, run.stderr);
+  const sent = extractOf({ method: "POST", url: "/v1/messages", body: readFileSync(join(cwd, DRY_RUN_FILE), "utf8") });
+  const payments = sent.tables.find((table) => table.name === "payments");
+  assert.ok(payments, `payments is described: ${sent.tables.map((table) => table.name).join(", ")}`);
+  assert.deepEqual(payments.foreignKeys, [{ columns: ["account_id"], refTable: "accounts", refColumns: ["id"] }], "the key as declared, and none to a relation the model is never shown");
+  assert.deepEqual(sent.tables.map((table) => table.name).filter((name) => name.startsWith("accounts_")), [], "the partitions are folded into accounts, as before");
+});

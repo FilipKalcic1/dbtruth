@@ -7841,3 +7841,43 @@ of each lost point, in the format of section 4.7 of the plan.
   sabotage records.
 - Not done here, and not this session's to do: publishing. The maintainer runs
   the release workflow with 0.6.0 once this is on main.
+
+## T12.1 A foreign key to a partitioned table is one join
+### Iteration 1: 100/100
+- Read first: `CLAUDE.md`, sections 3 and 4 of the plan, the partition task's
+  body (keys declared on partitions), and T8.10's records here and in NOTES as
+  the shape to follow; `src/extract.ts` (`listKeys`, `summarizePartitions`,
+  `keysOfPartitions`, `readCatalog`), `test/copies.ts`, and
+  `test/sent.test.ts`, where the partition-key test already runs without a key
+  on a copy of the fixture.
+- Why: found by an analysis of 0.6.0 and reproduced on a scratch database
+  before any code changed: a key to a table partitioned in two read as three
+  joins, two of them `not measured: unknown table`.
+- The decision that mattered: whether anything still reads the rows the fix
+  leaves out. The partition bookkeeping counts declared rows through `local`
+  and `localPairs`; `keysOfPartitions` compares a partition's declared keys
+  with its top parent's `foreignKeys`, and drops any key to a partition anyway.
+  For a relation that is not a partition, a row with `conparentid` set can only
+  be one Postgres added for a referenced partition, which no claim can name. So
+  the fix is one condition where the key is pushed, and the query is unchanged.
+- Tests first, red for the reason the task describes: A1 listed joins of
+  `payments` to `accounts_1`, `accounts_2`, `accounts_2a` and `accounts_2b`
+  beside the declared one; A2 found the same four keys in the request. The
+  target is partitioned two levels deep, which showed that Postgres adds a row
+  for the intermediate partition too, not only for the leaves.
+- One check moved, named in NOTES and in the task body as 4.4 requires: T11.6's
+  `changelog` check pinned 0.6.0's section first, and the new Unreleased
+  section sits above it. Found by evaluating all 210 file checks before
+  committing, not by T12.1's own run, which passed. The check now allows one
+  Unreleased section above 0.6.0 and nothing else (a second section above
+  still fails it), as T11.4's did for 0.5.2; T11.6 still scores 100.
+- No test moved.
+- Sabotage, two, each red and restored byte for byte: see
+  `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` 459 tests, 455 pass, 0 fail,
+  4 skipped (the two live tests, and the two PgBouncer tests: `pgbouncer` is
+  not installed in this container). `npm run acceptance -- --task T12.1`:
+  100/100 over 7 checks and the sabotage item.
+- Postgres 16 only, here; CI runs 12, 14, 16 and 18. Keys that reference a
+  partitioned table exist from Postgres 12, so the test's SQL runs on all four.
+- Commit: T12.1: A foreign key to a partitioned table is one join (score 100)

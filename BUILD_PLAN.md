@@ -380,6 +380,7 @@ Overview:
 | T11.6 | Release 0.6.0 prepared | P0 |
 | T8.8 | Small partitions sampled, not gambled on | P0 |
 | T8.10 | Fan-out measured on a non-unique key | P0 |
+| T12.1 | A foreign key to a partitioned table is one join | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -2774,6 +2775,68 @@ applied to every target; `fanOut` inverted.
 
 **Docs.** README "How it works": what fan-out is and why a 100% join can
 still be wrong. NOTES entry; CHANGELOG.
+
+---
+
+### Phase 12: what an analysis of 0.6.0 found
+
+A codebase analysis of 0.6.0 (commit `c447934`, 2026-12-21) reproduced each
+defect it reports on Postgres 16 before any code changed. The three with a
+one-line cause are this phase. It found more: a server's error message that
+quotes a value and reaches prompt A in the default mode, a key typed as a
+domain over text shown in sample rows, a dead-table age that reads whole
+tables, and two relations that share a per-table file name. Those want
+decisions this phase does not make and are not planned here.
+
+#### T12.1 A foreign key to a partitioned table is one join (P1)
+
+**Why.** Postgres enforces a foreign key that references a partitioned table
+with a constraint row of its own for every partition under the target, each
+with `conparentid` set, beside the row the user declared. `listKeys` adds
+every row whose referenced relation it can name, partitions among them, while
+the extract folds partitions into their parent. So one key read as several:
+the declared join, measured, and one join per partition, each `not measured:
+unknown table accounts_1`. Reproduced on a scratch database:
+`payments.account_id` declared against `accounts`, partitioned in two, gave
+three joins in `payments.md`, two of them unmeasurable; the summary counted
+all three among the joins the schema declares; prompt A was sent keys to two
+relations it is never shown; and the schema fingerprint held them too.
+
+**Build.**
+- `listKeys` keeps a foreign key only where it is declared, `conparentid = 0`.
+  The rows Postgres adds for a referenced partition are left out. The
+  partition bookkeeping (how many partitions declare keys of their own, and
+  which) reads only declared rows already, and does not move.
+- A schema with no key to a partitioned table: the same extract, fingerprint
+  and output as before. One with such a key sees its fingerprint move once,
+  since its description was wrong before: the first `check` after the upgrade
+  notes that the schema changed.
+
+**Edge cases.**
+- A target partitioned two levels deep: Postgres adds a row for every
+  partition at every level, and all of them are left out.
+- A referencing table that is partitioned: its partitions' inherited rows were
+  never claimed, since partitions are folded, and are not now.
+- A key a user declares to one partition directly: declared, so kept, and not
+  measured, as before (NOTES says why).
+
+**Tests.** `test/sent.test.ts`, on a copy of `fixture_template`: `accounts`
+partitioned in two, the second partition partitioned again in two, and
+`payments` with a key to `accounts`. Without a key: one join of `payments`, to
+`accounts`, confirmed; no join names a partition and none is unverifiable; the
+summary counts the fixture's joins and this one. With `--dry-run`: the
+request's `payments` carries one foreign key. Sabotage: every constraint row
+kept again.
+
+**Acceptance.**
+- A1 Without a key, a foreign key to a partitioned table is measured as one
+  join, to that table, and no join names a partition.
+- A2 The request for prompt A carries the key once, to the partitioned table.
+
+**Docs.** NOTES entry; CHANGELOG, in a new Unreleased section above 0.6.0's.
+That moves 0.6.0's section from the top, which T11.6's `changelog` check
+pins: the check allows one Unreleased section above it, as T11.4's did for
+0.5.2, and NOTES names the change (4.4).
 
 ---
 
