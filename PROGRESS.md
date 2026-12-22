@@ -8304,3 +8304,85 @@ of each lost point, in the format of section 4.7 of the plan.
   task's tests is in that run, and every check that reads a document, of every
   task, passes.
 - Commit: T12.9: Merge main, with T12.8 (score 100)
+
+## T9.7 The MCP SDK and zod at versions without known advisories
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; the task, written on 2026-12-13
+  and not started; `src/mcp.ts`; the server's changelog from 2.2.0 to 2.6.0.
+- Why now: found while the README for 0.7.0 was being checked. `npm install` of
+  the packed 0.6.0 in an empty project prints `2 high severity
+  vulnerabilities`, before a newcomer has read a line about trust.
+- The test first, red for the reason the task gives:
+  `@modelcontextprotocol/server 2.1.0 in package.json`.
+- 2.4.0 and not the plan's 2.5.0, which installs `@opentelemetry/api`: NOTES
+  has the decision, and the test holds it.
+- Nothing in `src/` changed. No existing test was changed.
+- A2, `npm audit --omit=dev` on 2026-12-22: `found 0 vulnerabilities`. With the
+  development packages it named `cross-spawn`, which only the tests' client
+  brings in; `npm audit fix` moved it in the lock, and it says the same.
+- Sabotage, four, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer, on Postgres 16: `npm run verify`
+  506 tests, 495 pass, 0 fail, 11 skipped (the two live, and those that need
+  Postgres 18). The first run of it failed 211 tests, every one of them a
+  database test: it was started with `DATABASE_URL` set and empty.
+- Commit: T9.7: The MCP SDK and zod at versions without known advisories (score 100)
+
+## T12.10 The README: what it shows is real, what it promises can be checked
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; the README of 0.6.0 and its
+  pictures against the code, `SECURITY.md` and the pages under `docs/`; the
+  Action's own script; the READMEs of Schemap and semlayer.
+- Tests first, ten of them red against the README as it was: no picture in
+  variants, no file or query shown, the step without a version, no promise with
+  a check, the contact "to be replaced", the skill on sample rows. The test on
+  the network was green from the start, as it should be: the promise was true
+  and nothing held it.
+- The example is real. Claude Code, asked the README's sentence on the test
+  database, wrote 12 claims in 44 s; they are `test/fixtures/agent-claims.json`,
+  and the README shows the `orders.md` a run writes from them.
+- Wrong at first: "25 packages in all", copied from `SECURITY.md`. An install
+  brings 23 and dbtruth itself; the lock was behind on one of them. And `psql
+  "$DATABASE_URL"` with nothing saying that the variable has to be set, which
+  the `.env` does not do.
+- Looked at, light and dark, at 1,012 and 390 pixels, and four things changed
+  for it: see `acceptance/manual.json`, A6.
+- Every command run as printed: see `acceptance/manual.json`, A4. Seen in
+  `pg_stat_activity` during a run on `scale`: one connection named `dbtruth`.
+- Found and not this repository's to fix: the Action's default dbtruth is
+  0.4.1, and with it a snapshot that holds a two-column key ends in exit 1.
+- Two tests changed: NOTES names them. T10.5's `A2` and `try` re-pinned.
+- Sabotage, eighteen, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer, on Postgres 16: `npm run verify`
+  517 tests, 506 pass, 0 fail, 11 skipped (the two live, and those that need
+  Postgres 18). `npm run acceptance -- --task T12.10`: 100/100 over 21 checks,
+  the two manual items and the sabotage record.
+- Commit: T12.10: The README: what it shows is real, what it promises can be checked (score 100)
+
+## T12.11 Release 0.7.0 prepared
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T11.6's entry here and in NOTES,
+  the record of how 0.6.0 was prepared; `.github/workflows/release.yml`.
+- Version 0.7.0 by `npm version --no-git-tag-version`, and in the three
+  workflow steps the pages give: the test on them went red with the version
+  raised and the pages untouched, as it is there to do.
+- The upgrade note at the head of the CHANGELOG's section was checked against
+  the code: a run clears the files an older version left (`src/write.ts`), and
+  `--reveal` shows a hidden column only with `--with-samples`.
+- Fourteen checks moved, all named in NOTES: each is one a release has to move.
+- The first step of the release workflow, run by hand on this tree: the version
+  is `package.json`'s, npm does not have it, no tag has it, and the CHANGELOG
+  gives the release its text.
+- Found on a last reading, and fixed: `SECURITY.md` on the MCP server's answers
+  (NOTES), and in the README "the ones it doesn't", which promised every join
+  the schema leaves out where only the proposed ones are measured.
+- Sabotage, four, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  517 tests, 506 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18);
+  on 18, 517 tests, 515 pass, 0 fail, 2 skipped (live).
+- `npm run acceptance` on 16: 58 of the 61 tasks at 100/100. T6.2 and T9.8
+  have no checks, and T12.6's need Postgres 18. There T12.6, T12.10 and T12.11
+  are at 100/100 too.
+- The other steps of the release workflow, typecheck, unit tests and build,
+  with no database at all: 263 tests, 263 pass.
+- Not done here, and not this session's to do: publishing.
+- Commit: T12.11: Release 0.7.0 prepared (score 100)

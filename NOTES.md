@@ -4246,7 +4246,34 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     definition of not unique, not a judgement to tune, so there is no number
     for `config.ts` to hold.
 
-## Unreleased
+## 0.7.0 (2026-12-22)
+
+- **T12.11: release 0.7.0 prepared.** Version 0.7.0 in `package.json`, the lock
+  and the workflow steps the README and `docs/check-and-ci.md` give, no tag;
+  the "Unreleased" sections of CHANGELOG and NOTES become 0.7.0, the
+  CHANGELOG's with what to do when upgrading at its head.
+  - **Why a minor and not a patch.** What is hidden, named and written changes:
+    more key columns are hidden by default (T12.5); a relation with a dot or a
+    slash in its name gets another name or file (T12.8); a server's message is
+    told by its code where it could quote a value (T12.4); a foreign key with a
+    `PERIOD` and a date typed as a domain are measured by another rule (T12.6,
+    T12.7); and a database with a foreign key to a partitioned table sees its
+    schema fingerprint move once (T12.1).
+  - **Checks changed with this release.** T11.6's `version` check pinned 0.6.0
+    and now takes any 0.x; its `changelog` check allowed one "Unreleased"
+    section above 0.6.0 and now allows any sections, as T11.4's did after 0.6.0
+    was cut. The `changelog` checks of T9.7 and T12.1 to T12.10, and T12.7's
+    `changelog-check`, looked under "Unreleased" and now look under 0.7.0.
+  - **A page put right on the way.** `SECURITY.md` still said that the MCP
+    server's answers hold the values of categorical columns. Since T11.5 they
+    do only when it was started with `--with-samples`, as `docs/privacy.md` and
+    `docs/agents.md` say, and now it says so too.
+  - **After it is on npm.** The Action's default dbtruth, 0.4.1, is raised in
+    its own repository, which can name 0.7.0 only then.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.7.0 once this is merged.
+    Between the merge and that run the workflow step above names a version npm
+    does not have yet, so the two belong close together.
 
 - **T12.1: a foreign key to a partitioned table is one join.** A key that
   references a partitioned table read as one key per partition under it as
@@ -4588,7 +4615,6 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     any schema, as before. An old snapshot's `a.b.c` is not taken for
     `"a.b".c`.
 
-
 - **T12.9: the dead-table age is read from an index or a sample before every
   row.** Of a table larger than `sampleRows`, each date or timestamp column that
   an index leads with is a subquery of its own. For the columns that have none
@@ -4639,6 +4665,85 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     nothing less proves it. An index that only some partitions have, with none
     on the parent, is not used, and neither are the indexes of the tables under
     a view.
+
+- **T9.7: the MCP SDK and zod at versions without known advisories.**
+  `@modelcontextprotocol/server`, and `@modelcontextprotocol/client` for the
+  tests, are at exactly 2.4.0, and `zod` at `^4.6.6`. The lock is refreshed for
+  them, and for `cross-spawn`, which only the tests' client brings in.
+  - **Why.** The first thing `npm install dbtruth` printed was `2 high severity
+    vulnerabilities`. The exact pin gave every user the server at 2.1.0, inside
+    GHSA-jm63-cq47-j5jp, GHSA-46jr-4wx8-v453 and GHSA-rvq5-wwqv-78pq, which
+    cover 2.0.0 to 2.2.x. None could be reached: all three are in the HTTP
+    transport and its authentication, and `mcp` serves on stdio only. `zod`
+    below 4.6.6 is inside GHSA-mrhx-c7xc-m3w5; a fresh install already took a
+    fixed one, this repository's lock did not.
+  - **2.4.0, not the 2.5.0 the plan named.** Both are outside the advisories.
+    From 2.5.0 the server depends on `@opentelemetry/api`. It is off unless a
+    program turns it on, and dbtruth would not, but `SECURITY.md` promises no
+    telemetry, and nobody reading `npm ls` should have to take that on trust.
+    The structure test refuses a package of that name, so the next upgrade
+    meets the same decision instead of passing it by.
+  - **What it costs.** Nothing found: nothing in `src/` changed, the MCP tests
+    and the package smoke test pass as they were, and a user still installs 25
+    packages.
+  - **Deliberately not done.** The upgrade changes nothing in what the server
+    answers, so no option the newer SDK adds is used.
+
+- **T12.10: the README shows what dbtruth writes, and how to check what it
+  promises.** A new README; two pictures drawn from its own text; the claims
+  behind its example, kept in the repository; the promise that nothing else is
+  contacted, held by a test.
+  - **Why.** The owner asked for a page a user can trust fully. The one of
+    0.6.0 had come apart from the program: its GIF showed 15 sample rows per
+    table being sent, which stopped being the default in 0.5.0, a picture
+    showed values a default run no longer writes, and the workflow step it gave
+    ran the Action's own default, 0.4.1, which cannot read a snapshot that
+    holds a foreign key of two columns: with the Action's script, on
+    `composite`, `Invalid input: expected string, received array`, exit 1. Nor
+    did it say how to check a single promise.
+  - **What it shows is a run anyone can repeat.** Asked the README's own
+    sentence on the test database on 2026-12-22, Claude Code wrote
+    `test/fixtures/agent-claims.json`. The README tells the reader to measure
+    those claims, and `test/shown.test.ts` does the same: the file it shows is
+    the one written, whole, with the headings in bold so that they are not
+    sections of the page, and the query it gives answers what it says. The
+    comment is `docs/check-and-ci.md`'s, which a test already compared with a
+    real one.
+  - **The pictures are drawn, not captured.** `scripts/readme-images.mjs` reads
+    the broken join's line out of the README and draws eight SVG files: two
+    pictures, light and dark, wide and narrow. A test compares each with what
+    the script draws, which no capture allows, so a number cannot change in one
+    place alone. Each has a background of its own, because npm's page is light
+    whatever the reader's system is, and a text that says what it shows.
+  - **Beside each promise, a way to check it.** A command, a role, a view of the
+    server's, or the file and the test that hold it. `test/structure.test.ts`
+    now fails if a module of `src/` could open a connection of its own, through
+    a package, a module of Node's or a global, or starts a program but `git`.
+  - **What an install brings is 23 packages, not 25.** The lock had
+    `standardwebhooks` 1.1.1, and an install takes 1.4.2, which needs none of
+    its two. The lock has 1.4.2 now, so `SECURITY.md`'s number, read from it by
+    a test, is what a user gets.
+  - **Not checked here.** `npm audit signatures` needs a host this machine could
+    not reach. What it verifies was read from the registry instead: 0.6.0's
+    attestation names `release.yml` on `main` and the commit of the tag
+    `v0.6.0`. There was no Docker either; the third command of "Try it" ran
+    against the same database, and CI loads the same files.
+  - **Not claimed.** That an agent writes better SQL with dbtruth. A pilot on
+    the test database, on the branch `claude/agent-benchmark`, found no
+    difference where the agent could query the database itself, so the README
+    says when a reader may need no tool at all.
+  - **Checks changed with this task.** T10.5's `A2` pinned the GIF, the box
+    under it and "In three steps"; it pins the picture, the promises and their
+    link, and the same three sentences on what is sent. T10.5's `try` pinned the
+    test database before the quick start; it pins it after, and the third
+    command with the claims. No existing test changed what it asserts: the one
+    on the `.env` takes the first block with no language, now that a command
+    stands before it, and the one on links reads those in HTML too.
+  - **Deliberately not done.** The GIF and the steps are not deleted: npm's pages
+    of earlier versions would lose them. The Action's own default is not raised
+    here: it is in another repository, and can name 0.7.0 only once that is on
+    npm. No speed or accuracy is compared with the other tools: there is no
+    measurement of all three.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 
@@ -4738,7 +4843,8 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   build instructions ("build first", "put this in the README"). Every rule in
   it is present, in the same order, above the fold.
 - The fixture output is pasted from a live run.
-- `docs/demo.gif` is rendered by `scripts/render-demo.py` from the real
-  terminal output of a fixture run and the real query results on the fixture
-  (440 orders with an inner join, 500 with a left join, 60 in `unknown`). It
-  is not a screen capture; every line in it is genuine.
+- The README's two pictures are drawn by `scripts/readme-images.mjs` from the
+  README's own text, and the file and the numbers it shows are compared with a
+  run by `test/shown.test.ts` (T12.10). `docs/demo.gif` and `docs/steps/` stay
+  in the repository, linked from nowhere in it: npm's pages of 0.6.0 and
+  earlier load them from `main`.

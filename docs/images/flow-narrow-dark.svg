@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="576" viewBox="0 0 400 576" role="img">
+<rect x="0.5" y="0.5" width="399" height="575" rx="12" fill="#151b23" stroke="#3d444d"/>
+<rect x="14" y="14" width="372" height="324" rx="10" fill="none" stroke="#338ced" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="30" y="40" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">Stays with you</text>
+<rect x="28.5" y="52.5" width="163" height="111" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="42" y="77" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">Your database</text>
+<text x="42" y="99" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">Postgres. Read-</text>
+<text x="42" y="117" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">only queries, each</text>
+<text x="42" y="135" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">one rolled back.</text>
+<rect x="208.5" y="52.5" width="163" height="111" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="222" y="77" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">context/</text>
+<text x="222" y="99" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">In your repository:</text>
+<text x="222" y="117" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">every claim, its</text>
+<text x="222" y="135" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">numbers, its query.</text>
+<rect x="28.5" y="208.5" width="343" height="115" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="42" y="233" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">dbtruth</text>
+<text x="42" y="255" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">Runs on your machine. No server of ours,</text>
+<text x="42" y="273" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">no account, no telemetry. Asks the model</text>
+<text x="42" y="291" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">what to measure, then measures it on your</text>
+<text x="42" y="309" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">rows with SQL.</text>
+<path d="M103 170L103 202M108 196L103 202L98 196" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M117 202L117 170M112 176L117 170L122 176" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M290 202L290 170M285 176L290 170L295 176" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M283 330L283 392M288 386L283 392L278 386" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M297 392L297 330M292 336L297 330L302 336" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="28" y="384" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">Leaves your machine</text>
+<rect x="28.5" y="398.5" width="343" height="159" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="42" y="423" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">The model</text>
+<text x="42" y="445" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">The Anthropic API with your key, or your</text>
+<text x="42" y="463" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">own coding agent.</text>
+<text x="42" y="499" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">Gets names, types, keys, statistics and</text>
+<text x="42" y="517" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">results.</text>
+<text x="42" y="535" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600" text-anchor="start">No row and no value, unless you ask for it.</text>
+</svg>

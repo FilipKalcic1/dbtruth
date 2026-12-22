@@ -76,9 +76,10 @@ update check, no crash report. Only `src/safety.ts` imports the Postgres driver 
 `src/model.ts` imports the Anthropic SDK, which `test/structure.test.ts`
 enforces. The MCP server speaks on stdin and stdout only, to the agent that
 started it; its answers go from there to that agent's model, so they hold
-names, types, counts, rates, the values of categorical columns and queries,
-never a hidden value or a sample row. The GitHub Action, a repository of its
-own, also calls GitHub's API to keep one comment on the pull request.
+names, types, counts, rates and queries, the values of categorical columns
+only when it was started with `--with-samples`, and never a hidden value or a
+sample row. The GitHub Action, a repository of its own, also calls GitHub's API
+to keep one comment on the pull request.
 
 ## Installing it
 
@@ -86,16 +87,16 @@ own, also calls GitHub's API to keep one comment on the pull request.
   `preinstall`, `install` or `postinstall` script (`package-lock.json` marks
   none among them).
 - Five runtime dependencies: `@anthropic-ai/sdk`,
-  `@modelcontextprotocol/server`, `commander`, `pg` and `zod`; 25 packages
+  `@modelcontextprotocol/server`, `commander`, `pg` and `zod`; 23 packages
   with theirs.
 - Releases are published from this repository's release workflow with npm
   trusted publishing, so no npm token exists to leak, and carry npm
   provenance tying the package to the commit and the workflow that built it.
   `npm audit signatures` in a project that installed it checks that.
-- `npm audit` reports advisories against `@modelcontextprotocol/server`
-  2.1.0. All of them are in its HTTP transport and its authentication;
-  dbtruth serves MCP on stdio only, so none is reachable as it runs.
-  Upgrading is T9.7 in `BUILD_PLAN.md`.
+- `npm audit` had nothing to report on them when 0.7.0 was prepared
+  (2026-12-22). Up to 0.6.0 it named three advisories in the HTTP transport
+  of `@modelcontextprotocol/server` and its authentication, which dbtruth
+  never used: it serves MCP on stdio only.
 
 ## Read-only, by construction
 
@@ -119,6 +120,5 @@ own, also calls GitHub's API to keep one comment on the pull request.
 
 ## Reporting a vulnerability
 
-Write to `filipkalcic45@gmail.com` (to be replaced by the maintainer)
-with what you found and how to reproduce it. Please do not open a public
-issue for it.
+Write to `filipkalcic45@gmail.com` with what you found and how to reproduce
+it. Please do not open a public issue for it.

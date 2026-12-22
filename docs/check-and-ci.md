@@ -113,7 +113,13 @@ jobs:
       - uses: FilipKalcic1/dbtruth-action@v1
         with:
           database-url: ${{ secrets.DBTRUTH_DATABASE_URL }}
+          dbtruth-version: 0.7.0
 ```
+
+`dbtruth-version` is the dbtruth the job runs: name the one that writes your
+`context/`, and raise both together. Without it the Action runs a default of
+its own, which can be older, and an older dbtruth cannot always read a newer
+one's snapshot: the job then fails with `is not a dbtruth snapshot`.
 
 `pull-requests: write` lets the Action write its comment. `concurrency`
 cancels a run still going when the next push starts one, so two runs never
@@ -182,6 +188,7 @@ jobs:
       - uses: FilipKalcic1/dbtruth-action@v1
         with:
           database-url: postgres://postgres:postgres@localhost:5432/postgres
+          dbtruth-version: 0.7.0
 ```
 
 ## Team tier

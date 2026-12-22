@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="720" viewBox="0 0 400 720" role="img">
+<rect x="0.5" y="0.5" width="399" height="719" rx="12" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="16" y="32" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">Your schema says</text>
+<text x="16" y="288" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">Your rows say</text>
+<text x="16" y="538" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">Your agent reads</text>
+<rect x="16.5" y="46.5" width="367" height="195" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="30.5" y="62.5" width="103" height="112" rx="6" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="39" y="80" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12.5" font-weight="600" text-anchor="start">orders</text>
+<path d="M30.5 88.5h103" stroke="#d1d9e0"/>
+<text x="39" y="103" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="400" text-anchor="start">id</text>
+<text x="39" y="123" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="600" text-anchor="start">customer_id</text>
+<text x="39" y="143" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="400" text-anchor="start">status</text>
+<text x="39" y="163" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="400" text-anchor="start">total_cents</text>
+<rect x="266.5" y="62.5" width="103" height="112" rx="6" fill="#f6f8fa" stroke="#d1d9e0"/>
+<text x="275" y="80" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12.5" font-weight="600" text-anchor="start">customers</text>
+<path d="M266.5 88.5h103" stroke="#d1d9e0"/>
+<text x="275" y="103" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="600" text-anchor="start">id</text>
+<text x="275" y="123" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="400" text-anchor="start">full_name</text>
+<text x="275" y="143" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="400" text-anchor="start">email</text>
+<text x="275" y="163" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" font-weight="400" text-anchor="start">country</text>
+<path d="M134 119H200V99H266" fill="none" stroke="#257de0" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="134" cy="119" r="3.5" fill="#257de0"/><circle cx="266" cy="99" r="3.5" fill="#257de0"/>
+<text x="30" y="208" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">The names look like a join.</text>
+<text x="30" y="227" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">No foreign key declares it.</text>
+<rect x="16.5" y="302.5" width="367" height="189" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+<text x="28" y="360" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="44" font-weight="600" text-anchor="start">88.0%</text>
+<path d="M34 388h293v8h-293a4 4 0 0 1 0 -8z" fill="#257de0"/>
+<path d="M329 388h37a4 4 0 0 1 0 8h-37z" fill="#dc3c3d"/>
+<rect x="30" y="411" width="9" height="9" rx="2" fill="#257de0"/>
+<text x="45" y="420" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">440 match</text>
+<rect x="200" y="411" width="9" height="9" rx="2" fill="#dc3c3d"/>
+<text x="215" y="420" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">60 do not</text>
+<text x="30" y="458" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">60 of 500 orders point at</text>
+<text x="30" y="477" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">customers that are not there.</text>
+<rect x="16.5" y="552.5" width="367" height="151" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+<text x="30" y="573" fill="#59636e" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">context/tables/orders.md</text>
+<path d="M16.5 584.5h367" stroke="#d1d9e0"/>
+<rect x="30" y="592" width="53" height="16" rx="4" fill="#dc3c3d"/>
+<text x="56.5" y="604" fill="#ffffff" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="700" text-anchor="middle">BROKEN</text>
+<text x="89" y="604" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">orders.customer_id -&gt; customers.id:</text>
+<text x="30" y="622" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">88.0% match (440 of 500 sampled), 60 orphans,</text>
+<text x="30" y="640" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">all above the highest customers.id (inferred).</text>
+<text x="30" y="658" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">An inner join drops the orphans: use LEFT</text>
+<text x="30" y="676" fill="#1f2328" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">JOIN, or filter them on purpose.</text>
+<path d="M200 252L200 290M205 284L200 290L195 284" fill="none" stroke="#59636e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M200 502L200 540M205 534L200 540L195 534" fill="none" stroke="#59636e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -3,7 +3,14 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.7.0 (2026-12-22)
+
+**Upgrading.** Run `npx dbtruth` once more and commit `context/`. Until then
+its files hold what the older version wrote, a value from an error message or a
+table's older name among it, and `check` measures by the rules they were
+written with. In a workflow, set `dbtruth-version` to 0.7.0. More key columns
+are hidden than before: to send one with `--with-samples` all the same, name it
+with `--reveal table.column`.
 
 - A foreign key to a partitioned table is one join. Up to 0.6.0 it also read
   as one join to each partition under the target, each reported not measured
@@ -81,6 +88,19 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   took longer than the statement timeout came back `unverifiable`. Verdicts
   mean what they did. A table a sample shows to be alive carries
   `ageDaysAtMost` in place of `ageDays`: its newest value is no older.
+- The MCP SDK is 2.4.0 and `zod` at least 4.6.6, both outside the advisories
+  `npm audit` reported when 0.6.0 was installed. None of them could be reached
+  in dbtruth, which serves MCP on stdio only.
+- The README is new: a quick start for each kind of reader, what a run writes,
+  and beside each promise a way to check it. What it shows is real output, and
+  a test compares it with a run.
+- The workflow steps, there and in `docs/check-and-ci.md`, name the version of
+  dbtruth to run. Without `dbtruth-version` the Action runs a default of its
+  own, 0.4.1 at the time of writing, which cannot read a snapshot that holds a
+  foreign key of more than one column. Add the line to a workflow you have.
+- The skill says what a run sends as it has been since 0.5.0: the schema and
+  statistics, and no sample rows. `npx dbtruth init --skill --force` replaces
+  the one a project has.
 
 ## 0.6.0 (2026-12-21)
 

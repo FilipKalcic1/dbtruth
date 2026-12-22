@@ -68,9 +68,9 @@ If `check` reports a regression or a stale item, tell the user to run
 
 ## Never
 
-- Never start a full run yourself: `npx dbtruth` sends the schema, statistics
-  and sample rows to a model, on the user's key. Ask the user to run it. The
-  steps above, which the user asked for, are the one exception.
+- Never start a full run yourself: `npx dbtruth` sends the schema and
+  statistics to a model, on the user's key. Ask the user to run it. The steps
+  above, which the user asked for, are the one exception.
 - Never run dbtruth with `--reveal`, and never add `--with-samples` to the
   server or drop a `--hide` from it: each sends real column values. Only the
   user decides that.

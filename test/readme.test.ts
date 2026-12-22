@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { readEnvFile } from "../src/safety.js";
 import { config } from "../src/config.js";
+import { pictures } from "../scripts/readme-images.mjs";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -23,6 +24,8 @@ function section(page: string, heading: string): string {
   const end = lines.findIndex((line) => line.startsWith(level));
   return (end < 0 ? lines : lines.slice(0, end)).join("\n") + "\n";
 }
+/** The fenced code blocks of a page, in order, each with the language after its opening fence, or "". */
+const fences = (markdown: string) => [...markdown.matchAll(/^```(\w*)\r?\n([\s\S]*?)^```\r?$/gm)].map((m) => ({ language: m[1]!, text: m[2]! }));
 const sources = readdirSync(new URL("../src/", import.meta.url))
   .filter((f) => f.endsWith(".ts"))
   .map((f) => read(`src/${f}`));
@@ -79,7 +82,7 @@ test("every error the CLI can print has a row in the troubleshooting table of do
 
 test("the quick start's .env, copied as shown, is read as its two settings, each value alone, in the README and in docs/setup.md", () => {
   for (const page of ["README.md", "docs/setup.md"]) {
-    const example = /^```\r?\n([\s\S]*?)^```/m.exec(section(page, "## Quick start"))?.[1] ?? "";
+    const example = fences(section(page, "## Quick start")).find((fence) => fence.language === "")?.text ?? "";
     const file = join(mkdtempSync(join(tmpdir(), "dbtruth-readme-")), ".env");
     writeFileSync(file, example);
     const settings = readEnvFile(file);
@@ -189,7 +192,8 @@ test("every link from the README and the pages to the repository resolves, to th
   const local = new RegExp(`^(?:${REPOSITORY}/(?:blob|tree)/main/|https://raw\\.githubusercontent\\.com/FilipKalcic1/dbtruth/main/)(.*)$`);
   let checked = 0;
   for (const page of PAGES) {
-    for (const m of withoutCode(read(page)).matchAll(/\]\(([^)\s]+)\)/g)) {
+    const text = withoutCode(read(page));
+    for (const m of [...text.matchAll(/\]\(([^)\s]+)\)/g), ...text.matchAll(/ (?:href|src|srcset)="([^"\s]+)"/g)]) {
       const target = m[1]!;
       const [path, anchor] = target.split("#") as [string, string | undefined];
       let file: string;
@@ -240,4 +244,95 @@ test("SECURITY.md gives the runtime dependencies, the packages they install and 
   assert.deepEqual(installed.filter(([, p]) => p.hasInstallScript).map(([path]) => path), [], "no install script");
   assert.ok(security.includes(`at most ${config.categoricalMaxDistinct} distinct values, none longer than ${config.categoricalMaxValueLength} characters`));
   assert.ok(security.includes(`and ${config.sampleRowsShown} sample rows per relation`));
+});
+
+// ---------- what the README shows, and what it promises (T12.10) ----------
+
+const RAW = "https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/";
+
+/** The README's pictures: the sources of each in order, by their media, and its image. */
+const shownPictures = () =>
+  [...read("README.md").matchAll(/^<p align="center"><picture>\r?\n([\s\S]*?)^<\/picture><\/p>\r?$/gm)].map((m) => ({
+    sources: [...m[1]!.matchAll(/<source media="([^"]+)" srcset="([^"]+)">/g)].map((source) => ({ media: source[1]!, file: source[2]! })),
+    file: /<img [^>]*src="([^"]+)"/.exec(m[1]!)?.[1] ?? "",
+    alt: /<img [^>]*alt="([^"]+)"/.exec(m[1]!)?.[1] ?? "",
+  }));
+
+test("each picture of the README is there for light and dark and for a wide and a narrow screen, and its text says what it shows", () => {
+  const shown = shownPictures();
+  assert.equal(shown.length, 2);
+  for (const { sources, file, alt } of shown) {
+    const name = /\/docs\/images\/(\w+)-wide-light\.svg$/.exec(file)?.[1];
+    assert.ok(name, `the picture for a page that knows no <picture> is the wide, light one: ${file}`);
+    // In the order a browser tries them: the first whose condition holds is shown.
+    assert.deepEqual(sources, [
+      { media: "(max-width: 640px) and (prefers-color-scheme: dark)", file: `${RAW}docs/images/${name}-narrow-dark.svg` },
+      { media: "(max-width: 640px)", file: `${RAW}docs/images/${name}-narrow-light.svg` },
+      { media: "(prefers-color-scheme: dark)", file: `${RAW}docs/images/${name}-wide-dark.svg` },
+    ]);
+    assert.ok(alt.length > 100, `${name}: "${alt}"`);
+  }
+  // No other image but the badges, so nothing old or drawn by hand is left on the page.
+  const images = [...read("README.md").matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]!);
+  assert.ok(images.every((url) => url.endsWith("/badge.svg") || url.startsWith("https://img.shields.io/")), images.join("\n"));
+});
+
+test("the pictures are what scripts/readme-images.mjs draws from the README, and docs/images/ holds no others", () => {
+  const drawn = pictures(read("README.md"));
+  const shown = shownPictures().flatMap(({ sources, file }) => [...sources.map((source) => source.file), file]);
+  assert.deepEqual(Object.keys(drawn).sort(), shown.map((url) => url.slice(RAW.length)).sort());
+  assert.deepEqual(readdirSync(new URL("../docs/images/", import.meta.url)).map((file) => `docs/images/${file}`).sort(), Object.keys(drawn).sort());
+  for (const [path, picture] of Object.entries(drawn)) assert.equal(read(path).replace(/\r\n/g, "\n"), picture, `${path}: run node scripts/readme-images.mjs`);
+});
+
+test("the picture's words and numbers are the ones of the broken join in the file the README shows", () => {
+  const readme = read("README.md");
+  const line = /^> - \*\*BROKEN\*\* (.+)$/m.exec(readme)![1]!;
+  const words = (path: string) => [...pictures(readme)[path]!.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&"));
+  for (const path of ["docs/images/join-wide-light.svg", "docs/images/join-narrow-dark.svg"]) {
+    assert.ok(words(path).join(" ").endsWith(`BROKEN ${line}`), `${path}: ${words(path).join(" ")}`);
+    for (const number of ["88.0%", "440 match", "60 do not", "60 of 500 orders point at"]) assert.ok(words(path).includes(number), `${path}: no "${number}"`);
+  }
+  // A number changed in the README changes the picture, so the files above no longer match it.
+  assert.notDeepEqual(pictures(readme.replace("88.0% match (440 of 500 sampled), 60 orphans", "90.0% match (450 of 500 sampled), 50 orphans")), pictures(readme));
+  assert.throws(() => pictures("no join"), /README\.md shows no broken join/);
+});
+
+test("the pull request comment the README quotes is the one docs/check-and-ci.md shows, which a test compares with a real one", () => {
+  const comment = fences(read("docs/check-and-ci.md")).find((fence) => fence.language === "markdown")!.text.replace(/\r\n/g, "\n");
+  const quoted = section("README.md", "## Keep it true on every pull request").split(/\r?\n/).filter((line) => line.startsWith(">")).map((line) => line.replace(/^> ?/, "") + "\n").join("");
+  assert.equal(quoted, comment.replace("<!-- dbtruth-check -->\n", ""));
+});
+
+test("every workflow step that runs the Action names the version of dbtruth this is", () => {
+  const { version } = JSON.parse(read("package.json")) as { version: string };
+  for (const [page, steps] of [["README.md", 1], ["docs/check-and-ci.md", 2]] as const) {
+    const named = fences(read(page)).filter((fence) => fence.language === "yaml").flatMap((fence) => fence.text.split(/^(?=\s*- )/m)).filter((step) => step.includes("uses: FilipKalcic1/dbtruth-action@"));
+    assert.equal(named.length, steps, page);
+    // Without it the Action runs a default of its own, which can be too old to read the snapshot this version writes.
+    for (const step of named) assert.match(step, new RegExp(`^ +dbtruth-version: ${version.replace(/\./g, "\\.")}$`, "m"), page);
+  }
+});
+
+test("every promise of the README has a way to check it, and its numbers are the package's", () => {
+  const trust = section("README.md", "## Don't trust it, check it");
+  const rows = [...trust.matchAll(/^\| (\*\*.+?) \| (.+?) \|$/gm)].map((m) => ({ promise: m[1]!, check: m[2]! }));
+  assert.ok(rows.length >= 6, `${rows.length} promises`);
+  // Something to run, or a file to read: not another sentence.
+  for (const { promise, check } of rows) assert.match(check, /`[^`]+`|\]\(https:/, promise);
+  // How many packages those bring is npm's to change with any release of theirs, so the page counts only its own.
+  assert.equal(Object.keys((JSON.parse(read("package.json")) as { dependencies: Record<string, string> }).dependencies).length, 5);
+  const { packages } = JSON.parse(read("package-lock.json")) as { packages: Record<string, { dev?: boolean; hasInstallScript?: boolean }> };
+  assert.deepEqual(Object.entries(packages).filter(([path, p]) => path !== "" && !p.dev && p.hasInstallScript), []);
+  assert.ok(trust.includes("Five dependencies, and no install script in them or in theirs."), "the package's own dependencies");
+  assert.ok(trust.includes(`each is stopped after ${config.statementTimeoutSeconds} seconds, and no measurement starts once ${config.budgetSeconds} seconds are spent`), "the limits of config.ts");
+  assert.ok(trust.includes("`pg_stat_activity`, where its connection is named `dbtruth`") && read("src/safety.ts").includes('application_name: "dbtruth"'), "the connection's name");
+  // The line under the picture makes the same promises, and leads here.
+  const head = read("README.md").slice(0, read("README.md").search(/^## /m));
+  assert.match(head, /^\*\*Read-only\. [^*]*No account, no telemetry, no server of ours\.\*\*.*\]\(#dont-trust-it-check-it\)/m);
+});
+
+test("SECURITY.md gives an address to write to, and no page leaves one for later", () => {
+  assert.match(read("SECURITY.md"), /^Write to `[^\s`@]+@[^\s`@]+\.[a-z]+` with what you found/m);
+  for (const page of PAGES) assert.doesNotMatch(read(page), /\b(?:to be replaced|TODO|TBD)\b/, page);
 });

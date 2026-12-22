@@ -1,0 +1,43 @@
+{
+"entities":[
+{"name":"customer","primaryTable":"customers","referencedIn":["orders","vehicles","cars","shipped_orders","order_totals"],"basis":"inferred","confidence":0.9,"reason":"customers has the id that customer_id columns appear to refer to."},
+{"name":"order","primaryTable":"orders","referencedIn":["order_items","shipped_orders","order_totals"],"basis":"stated","confidence":0.95,"reason":"order_items declares a foreign key to orders."},
+{"name":"product","primaryTable":"products","referencedIn":["order_items","products_legacy"],"basis":"stated","confidence":0.95,"reason":"order_items declares a foreign key to products."},
+{"name":"vehicle","primaryTable":"vehicles","referencedIn":["cars"],"basis":"stated","confidence":0.9,"reason":"The vehicles comment says it replaced cars."}
+],
+"tables":[
+{"name":"audit_log","purpose":"A log of actions taken by actors on various kinds of entity.","grain":"One row per logged action.","basis":"inferred","confidence":0.8,"notes":["entity_id appears to point at a different table depending on entity."]},
+{"name":"cars","purpose":"The old vehicle table, replaced by vehicles.","grain":"One row per car.","basis":"stated","confidence":0.9,"notes":["Row estimate is 0."]},
+{"name":"customers","purpose":"Customer accounts with contact details and country.","grain":"One row per customer.","basis":"inferred","confidence":0.95,"notes":["api_token looks like a secret."]},
+{"name":"events","purpose":"Dated events of a few kinds, partitioned.","grain":"One row per event.","basis":"inferred","confidence":0.6,"notes":["Partitioned into 2 partitions; the primary key includes happened_on."]},
+{"name":"order_items","purpose":"The products and quantities on each order.","grain":"One row per order line.","basis":"stated","confidence":0.95,"notes":[]},
+{"name":"order_totals","purpose":"Order count and total value per customer.","grain":"One row per customer_id.","basis":"stated","confidence":0.95,"notes":["Materialized view never refreshed, so it cannot be read."]},
+{"name":"orders","purpose":"Customer orders with status and total in cents.","grain":"One row per order.","basis":"inferred","confidence":0.95,"notes":["The shipped_orders view compares status with lower(btrim(status)), so spelling may vary."]},
+{"name":"products","purpose":"The product catalog with SKU, category and price in cents.","grain":"One row per product.","basis":"inferred","confidence":0.9,"notes":[]},
+{"name":"products_legacy","purpose":"An apparent older copy of the product catalog.","grain":"One row per product.","basis":"inferred","confidence":0.6,"notes":[]},
+{"name":"shipped_orders","purpose":"Orders whose status is shipped, ignoring case and surrounding spaces.","grain":"One row per shipped order.","basis":"stated","confidence":0.98,"notes":[]},
+{"name":"vehicles","purpose":"Fleet vehicles currently managed.","grain":"One row per vehicle.","basis":"stated","confidence":0.95,"notes":[]}
+],
+"relationships":[
+{"from":{"table":"order_items","column":"order_id"},"to":{"table":"orders","column":"id"},"basis":"stated","confidence":1,"reason":"Declared foreign key."},
+{"from":{"table":"order_items","column":"product_id"},"to":{"table":"products","column":"id"},"basis":"stated","confidence":1,"reason":"Declared foreign key."},
+{"from":{"table":"vehicles","column":"customer_id"},"to":{"table":"customers","column":"id"},"basis":"stated","confidence":1,"reason":"Declared foreign key."},
+{"from":{"table":"orders","column":"customer_id"},"to":{"table":"customers","column":"id"},"basis":"inferred","confidence":0.9,"reason":"Name and type match."},
+{"from":{"table":"cars","column":"customer_id"},"to":{"table":"customers","column":"id"},"basis":"inferred","confidence":0.7,"reason":"Name and type match."},
+{"from":{"table":"shipped_orders","column":"customer_id"},"to":{"table":"customers","column":"id"},"basis":"inferred","confidence":0.85,"reason":"View selects orders.customer_id."}
+],
+"suspicions":[
+{"kind":"duplicate_entity","tables":["products","products_legacy"],"detail":"Same columns; products_legacy appears to be an older copy of products."},
+{"kind":"dead_table","tables":["cars"],"detail":"Empty, and the vehicles comment says it was replaced."},
+{"kind":"inconsistent_values","tables":["orders"],"column":"status","detail":"The shipped_orders view normalizes case and spaces, which suggests status spellings vary."},
+{"kind":"missing_key","tables":["audit_log"],"detail":"No primary key."},
+{"kind":"other","tables":["audit_log"],"column":"entity_id","detail":"Looks polymorphic: the target table depends on the entity column, so no join was proposed."},
+{"kind":"other","tables":["customers"],"column":"api_token","detail":"Has a single distinct value across all customers and looks like a shared or placeholder credential."}
+],
+"questions":[
+"Which tables do the values of audit_log.entity refer to?",
+"Is products_legacy still read by anything?",
+"Should order_totals be refreshed, and by what?",
+"Why does customers.api_token hold one value for every customer?"
+]
+}
