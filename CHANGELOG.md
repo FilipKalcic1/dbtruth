@@ -14,6 +14,9 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   range, so a new version of any of them reached `npx dbtruth` and the Action on
   the day it came out. A fix in one of them now comes with a release of dbtruth;
   `SECURITY.md` says how to take one sooner.
+- A release is built and tested in one job and published by another, which holds
+  the right to publish and installs nothing but npm. Until now the development
+  packages ran in the job that held it.
 
 ## 0.7.0 (2026-12-22)
 

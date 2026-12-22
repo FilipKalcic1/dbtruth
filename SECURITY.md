@@ -104,7 +104,9 @@ to keep one comment on the pull request.
 - Releases are published from this repository's release workflow with npm
   trusted publishing, so no npm token exists to leak, and carry npm
   provenance tying the package to the commit and the workflow that built it.
-  `npm audit signatures` in a project that installed it checks that.
+  `npm audit signatures` in a project that installed it checks that. The job
+  that may publish installs nothing but npm: another one, which may only read,
+  installs, tests and packs, and hands it the packed file.
 - `npm audit` had nothing to report on them when 0.7.0 was prepared
   (2026-12-22). Up to 0.6.0 it named three advisories in the HTTP transport
   of `@modelcontextprotocol/server` and its authentication, which dbtruth

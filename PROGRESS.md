@@ -8452,3 +8452,33 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
   519 tests, 508 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
 - Commit: T13.1: An install brings the versions that were tested, and no others (score 100)
+
+## T13.2 A release is built in one job and published in another
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; the workflow and T8.4's notes on
+  it; npm's `publish` command at 11.21.2, for what it does with a packed file;
+  the pages of upload-artifact, download-artifact and setup-node at the commits
+  pinned.
+- Tests first, and red: `the publish step is named`, asking for the packed file;
+  one job, `publish`, where three were expected.
+- On GitHub, run 51174987943 and again run 51175365544 on the workflow as
+  committed: the jobs in `ci.yml`'s place on this branch, with the right to read
+  alone, `npm publish --dry-run`, and no tag or release. Three jobs passed. The
+  package arrived with the checksum it left with, in the workspace itself and
+  not in a folder; `gh` found the repository by its name. Rights by the logs:
+  contents read, contents read, none. The commit that did this is off the
+  branch again.
+- The first of the two logs showed setup-node's own cache standing at `true`. It
+  was not used, since `package.json` names no package manager. Test first and
+  red (`build takes nothing from a cache`), then every job says no to it.
+- On this machine, every step's own script in order, as a user who is not root,
+  against a registry that takes a publish: published, tagged with its text, and
+  run by `npx` in the third job. A second try with the same version stopped in
+  the first job: `is on npm already`. Run as root, two unit tests fail, as they
+  are meant to.
+- Two linters on the workflow: actionlint nothing; zizmor one note, on
+  `npm install -g npm@11.21.2`, which NOTES explains.
+- Sabotage, eighteen, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  520 tests, 509 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T13.2: A release is built in one job and published in another (score 100)

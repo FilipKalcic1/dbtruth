@@ -4826,6 +4826,37 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     bot opens pull requests for new versions: `CONTRIBUTING.md` says how to
     move one.
 
+- **T13.2: a release is built in one job and published in another.** `build`
+  may only read: it installs, tests and packs. `publish` holds the rights, and
+  runs npm and `gh`. `try` has no rights, and runs the published package.
+  - **Why.** One job did all of it, so whatever ran in it could publish to npm
+    and write to this repository: the 64 development packages, and at the end
+    the published package with its 23. None was seen doing so. That the version
+    of each is fixed says which code runs, not that the code is good.
+  - **What is handed over** is the packed file and the release's text, in one
+    folder. npm runs no script of a file that is packed already, and takes it
+    down the same path as a folder, trusted publishing and provenance included
+    (npm 11.21.2, `lib/commands/publish.js`). It knows this workflow by its file
+    name, so nothing changes on npmjs.com.
+  - **No cache in any of the three jobs**, and setup-node is told so. It keeps
+    one unasked as soon as `package.json` names a package manager, and what
+    another run left in a cache would then go into a release.
+  - **Rehearsed twice.** On GitHub, the same jobs in `ci.yml`'s place for one
+    run on a branch, with the right to read alone and `npm publish --dry-run`:
+    the file that arrived had the checksum of the one that left. On this
+    machine, each step's own script with a registry in npm's place. Neither
+    shows npm's trusted publishing of a packed file; the first release made this
+    way does. Should npm refuse it, nothing is published and nothing tagged, and
+    the run prints npm's reason.
+  - **Tests changed.** The one on this workflow asked for `npm publish` alone,
+    and that it use the same actions as `ci.yml`. It asks for the packed file,
+    and that an action either workflow uses is GitHub's own, pinned, and at the
+    same commit in both.
+  - **Deliberately not done.** No environment with a second person's approval:
+    the workflow is started by hand, on `main`, by whoever may write there. npm
+    itself is still installed in the job with rights, at one exact version,
+    since the npm that comes with Node 22 knows no trusted publishing.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

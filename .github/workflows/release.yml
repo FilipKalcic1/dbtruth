@@ -3,6 +3,10 @@
 # npm trusts this workflow by its file name (trusted publishing, set on npmjs.com under the
 # package's settings), so no npm token exists anywhere: npm exchanges the job's OIDC token for a
 # one-off publish token, and records provenance, since the repository is public.
+#
+# Three jobs, so that no package but npm itself runs where there is a right to write: the first
+# installs and runs the development packages, the second publishes what the first packed, and the
+# third runs the published package with everything it brings.
 name: release
 
 on:
@@ -17,35 +21,61 @@ permissions:
 
 concurrency: release
 
+env:
+  VERSION: ${{ inputs.version }}
+
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: write # the tag and the GitHub release
-      id-token: write # npm's trusted publishing
-    env:
-      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without a cache, unlike ci.yml: what is published takes nothing from another run. setup-node keeps one
+      # unasked once package.json names a package manager, so every job here says no.
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "22"
-          cache: npm
+          package-manager-cache: false
       - name: The version typed is package.json's, and neither on npm nor tagged yet
         run: |
           test "$(node -p 'require("./package.json").version')" = "$VERSION" || { echo "package.json on main is not $VERSION"; exit 1; }
           if [ -n "$(npm view "dbtruth@$VERSION" version 2>/dev/null)" ]; then echo "dbtruth@$VERSION is on npm already"; exit 1; fi
           if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then echo "v$VERSION is tagged already"; exit 1; fi
-          awk -v h="## $VERSION " 'index($0, h) == 1 { on = 1; next } /^## / { if (on) exit } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          test -s "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
+          mkdir "$RUNNER_TEMP/release"
+          awk -v h="## $VERSION " 'index($0, h) == 1 { on = 1; next } /^## / { if (on) exit } on' CHANGELOG.md > "$RUNNER_TEMP/release/notes.md"
+          test -s "$RUNNER_TEMP/release/notes.md" || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
       - run: npm ci
       # The full matrix ran on this commit in ci.yml; this is what needs no database.
       - run: npm run typecheck && npm run test:unit && npm run build
+      - run: npm pack --pack-destination "$RUNNER_TEMP/release"
+      # One folder that holds both files: from two places they would arrive in the folders they came from.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+
+  # The one job with rights. It has no checkout, so no package.json whose scripts or packages npm could run.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag and the GitHub release
+      id-token: write # npm's trusted publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
       # Trusted publishing needs npm 11.5.1 or newer; Node 22 comes with npm 10.
       - run: npm install -g npm@11.21.2
       - id: publish
-        run: npm publish
+        run: npm publish "./dbtruth-$VERSION.tgz"
       # npm gives the reason it refused a trusted publish (no trusted publisher set on npmjs.com,
       # or one whose owner, repository, workflow or environment differs) only at verbose level,
       # which its debug log keeps; the lines printed hold no token.
@@ -55,7 +85,18 @@ jobs:
       - name: Tag and release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "dbtruth $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "dbtruth $VERSION" --notes-file notes.md
+
+  try:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
       - name: The published package runs, from an empty directory
         working-directory: ${{ runner.temp }}
         # The registry serves a new version some time after it takes it, and npm's cache keeps a package's list of
