@@ -4745,6 +4745,43 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     npm. No speed or accuracy is compared with the other tools: there is no
     measurement of all three.
 
+## Unreleased
+
+- **T12.12: the README compares what you get without dbtruth and with it.**
+  A table before the quick start, linked from the opening. Three questions
+  about the test database, each asked twice: by the names of tables and
+  columns, and with the one change that a file under `context/tables/` names.
+  440 orders against 500, 100 against 200, 0 cars against 120. A fourth row
+  says what happens when a join breaks later.
+  - **Why.** The page showed a broken join and the file a run writes, and left
+    what follows from them to the reader: a query that runs without an error
+    and answers with the wrong number.
+  - **What holds it.** `test/shown.test.ts` takes both sides from the page. It
+    runs the first query as the page gives it, makes the one change in it that
+    the page quotes from a file of a run, runs that, and compares both numbers
+    with the page's. The quote has to be in the file, word for word.
+  - **What it does not say.** That an agent answers better with dbtruth. In
+    180 runs (two models, ten questions, three small databases; `eval/agent/`
+    on the branch `claude/agent-benchmark`, not merged) the agents that could
+    query the database were right every time, with `context/` and without.
+    Those that could not were right on the questions with a trap 15 times of 15
+    with it and 13 of 15 without, too few to build a promise on, and none
+    needed it to use a left join. So the left side is what the names suggest,
+    not what every agent writes, and the sentence that you may need no tool at
+    all moves from the end of the page to right under the table.
+  - **The lines for it** came from the page's layout: the tagline and the
+    badges on fewer lines, `doctor` and the link for native Windows in a
+    sentence instead of a block or a paragraph of their own, the two pages on
+    what is sent in one row. No link and no fact is gone. The old name of the
+    quick start, `#in-three-steps`, still leads there, from the end of the
+    paragraph before it: the Action's released README links it.
+  - **Deliberately not done.** A third picture: a table can be copied, searched
+    and read aloud. On a phone 390 pixels wide it is 33 pixels too wide and
+    scrolls, as two others on the page do by more; breaking
+    `lower(btrim(status))` to make it fit would alter the file's words. No
+    version either: npm shows the page of a release, so the comparison reaches
+    npm with the next one.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

@@ -8386,3 +8386,34 @@ of each lost point, in the format of section 4.7 of the plan.
   with no database at all: 263 tests, 263 pass.
 - Not done here, and not this session's to do: publishing.
 - Commit: T12.11: Release 0.7.0 prepared (score 100)
+
+## T12.12 The README: what you get without dbtruth, and with it
+### Iteration 1: 40/100
+- Read first: sections 3 and 4 of the plan; T12.10's checks and tests, which
+  fix the page's order and length; the benchmark on the branch
+  `claude/agent-benchmark`, for what the page may not claim.
+- Test first, and red: 'the README has no comparison'.
+- The six queries were run by hand before the table was written: 440 and 500,
+  100 and 200, 0 and 120.
+- Wrong at first, and put right: the sentence over the table said that without
+  dbtruth whoever writes the SQL goes by the names. In the benchmark no agent
+  did over the broken join, not even one that could not look. It now says that
+  the left side is what the names suggest.
+- The page against the one of 0.7.0, by a script: no link, heading or fact is
+  gone. See `acceptance/manual.json`, A4.
+- Looked at, light and dark, at 1,012 and 390 pixels: see
+  `acceptance/manual.json`, A5.
+- Lost the gate (-60): `npm run verify` stopped at the typecheck. Cause: the
+  new test took the cells of a row by position, each of which can be missing.
+  It had been checked with `tsc -p .`, which leaves the tests out. Next: name
+  the cells where the row is read, and use `npm run typecheck`.
+### Iteration 2: 100/100
+- No existing test or check changed.
+- Sabotage, twelve, made against the test as it is now, each red: see
+  `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  518 tests, 507 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+  `npm run acceptance -- --task T12.12` on Postgres 18: 100/100 over 12
+  checks, the two manual items and the sabotage record. The 259 checks of all
+  tasks that read a file, run apart, all pass.
+- Commit: T12.12: The README: what you get without dbtruth, and with it (score 100)
