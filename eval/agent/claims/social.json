@@ -1,0 +1,33 @@
+{
+  "entities": [
+    {"name": "account", "primaryTable": "accounts", "referencedIn": ["invoices", "refunds"], "basis": "inferred", "confidence": 0.85, "reason": "accounts has a primary key and a name, and invoices and refunds each carry account_id."},
+    {"name": "invoice", "primaryTable": "invoices", "referencedIn": [], "basis": "inferred", "confidence": 0.8, "reason": "invoices has its own primary key, and no column elsewhere appears to reference it."},
+    {"name": "refund", "primaryTable": "refunds", "referencedIn": [], "basis": "inferred", "confidence": 0.65, "reason": "refunds holds only account_id, so it records refunds or refunded accounts without any further detail."},
+    {"name": "post", "primaryTable": "posts", "referencedIn": ["comments"], "basis": "inferred", "confidence": 0.7, "reason": "posts has an id and a title, and comments has a polymorphic commentable reference that probably covers posts."},
+    {"name": "photo", "primaryTable": "photos", "referencedIn": ["comments"], "basis": "inferred", "confidence": 0.65, "reason": "photos has an id and a caption, and is a likely second target of the commentable reference."},
+    {"name": "comment", "primaryTable": "comments", "referencedIn": [], "basis": "inferred", "confidence": 0.9, "reason": "comments has its own primary key and a body."}
+  ],
+  "tables": [
+    {"name": "accounts", "purpose": "Holds the accounts, each with a name.", "grain": "One row per account.", "basis": "inferred", "confidence": 0.85, "notes": ["id is the declared primary key."]},
+    {"name": "comments", "purpose": "Holds text comments attached to different kinds of objects.", "grain": "One row per comment.", "basis": "inferred", "confidence": 0.9, "notes": ["commentable_type and commentable_id form a polymorphic reference, so always filter on commentable_type when joining on commentable_id.", "commentable_type has 2 distinct values with a maximum length of 5. No values were sent, so check the exact spelling before writing a filter."]},
+    {"name": "invoices", "purpose": "Holds invoices, each tied to an account id.", "grain": "One row per invoice.", "basis": "inferred", "confidence": 0.8, "notes": ["account_id has 50 distinct values while accounts has about 40 rows, so some invoices may point at no account. An inner join to accounts could drop rows.", "No amount, date or status column exists."]},
+    {"name": "photos", "purpose": "Holds photos, represented by their captions.", "grain": "One row per photo.", "basis": "inferred", "confidence": 0.8, "notes": []},
+    {"name": "posts", "purpose": "Holds posts, represented by their titles.", "grain": "One row per post.", "basis": "inferred", "confidence": 0.85, "notes": ["No author or account column exists."]},
+    {"name": "refunds", "purpose": "Records account ids that have a refund.", "grain": "Apparently one row per refund, identified only by account_id.", "basis": "inferred", "confidence": 0.5, "notes": ["There is no primary key. account_id looks unique in the current data (20 distinct over about 20 rows), but nothing declared enforces that.", "There is no link to a specific invoice."]}
+  ],
+  "relationships": [
+    {"from": {"table": "invoices", "column": "account_id"}, "to": {"table": "accounts", "column": "id"}, "basis": "inferred", "confidence": 0.65, "reason": "The name matches accounts.id and the types agree, but 50 distinct values against about 40 accounts suggests orphans."},
+    {"from": {"table": "refunds", "column": "account_id"}, "to": {"table": "accounts", "column": "id"}, "basis": "inferred", "confidence": 0.85, "reason": "The name matches accounts.id, the types agree, and the 20 distinct values fit within about 40 accounts."}
+  ],
+  "suspicions": [
+    {"kind": "other", "tables": ["comments", "posts", "photos"], "column": "commentable_type", "detail": "comments.commentable_id is a polymorphic reference selected by comments.commentable_type, probably to posts.id or photos.id. No values list was sent for commentable_type, so no conditional relationship is proposed or measured."},
+    {"kind": "missing_key", "tables": ["refunds"], "detail": "refunds has no primary key."},
+    {"kind": "other", "tables": ["invoices", "accounts"], "column": "account_id", "detail": "invoices.account_id has 50 distinct values but accounts has about 40 rows, which points to invoices referencing missing accounts, or to a different target table."}
+  ],
+  "questions": [
+    "What are the two values of comments.commentable_type, and which table does each refer to?",
+    "Should every invoices.account_id exist in accounts, or were some accounts deleted or kept elsewhere?",
+    "What does a row in refunds represent, and can an account be refunded more than once?",
+    "Is a refund meant to relate to a particular invoice, and if so, where is that link recorded?"
+  ]
+}

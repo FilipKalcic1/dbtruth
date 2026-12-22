@@ -1,0 +1,47 @@
+{
+  "entities": [
+    {"name": "customer", "primaryTable": "customers", "referencedIn": ["orders", "vehicles", "cars", "shipped_orders", "order_totals"], "basis": "inferred", "confidence": 0.95, "reason": "customers has a primary key and per-person fields. vehicles declares a foreign key to it, and the other relations carry customer_id."},
+    {"name": "order", "primaryTable": "orders", "referencedIn": ["order_items", "shipped_orders", "order_totals"], "basis": "inferred", "confidence": 0.95, "reason": "order_items declares a foreign key to orders, and both views select from it."},
+    {"name": "product", "primaryTable": "products", "referencedIn": ["order_items"], "basis": "inferred", "confidence": 0.9, "reason": "order_items.product_id has a declared foreign key to products. products_legacy has the same shape but no declared foreign key points to it."},
+    {"name": "vehicle", "primaryTable": "vehicles", "referencedIn": [], "basis": "stated", "confidence": 0.95, "reason": "The table comment says these are the fleet vehicles currently managed and that the table replaced cars."},
+    {"name": "event", "primaryTable": "events", "referencedIn": [], "basis": "inferred", "confidence": 0.5, "reason": "events is a partitioned table with a date and a kind. Nothing declares what the events are about."}
+  ],
+  "tables": [
+    {"name": "audit_log", "purpose": "Records actions taken by an actor on records of several entity types.", "grain": "One row per logged action.", "basis": "inferred", "confidence": 0.85, "notes": ["No primary key.", "entity_id is interpreted together with entity (3 distinct values), so never join on entity_id alone."]},
+    {"name": "cars", "purpose": "Old vehicle table that vehicles replaced.", "grain": "One row per car, though the table appears to be empty.", "basis": "stated", "confidence": 0.95, "notes": ["Use vehicles instead."]},
+    {"name": "customers", "purpose": "Customer accounts with contact details, country and an API token.", "grain": "One row per customer.", "basis": "inferred", "confidence": 0.95, "notes": ["address is null on about 10% of rows.", "api_token looks like a secret, so avoid selecting it in general queries. It has only 1 distinct value."]},
+    {"name": "events", "purpose": "A date-partitioned log of typed events.", "grain": "One row per event, keyed by id and happened_on.", "basis": "inferred", "confidence": 0.6, "notes": ["Partitioned into 2 partitions. Filter on happened_on where possible.", "The primary key is (id, happened_on), so id alone is not declared unique."]},
+    {"name": "order_items", "purpose": "Lines of an order, linking it to a product with a quantity.", "grain": "One row per order line.", "basis": "inferred", "confidence": 0.95, "notes": ["There is no unit price on the line. Joining to products.price_cents gives the product's listed price, which may differ from the price charged."]},
+    {"name": "order_totals", "purpose": "Materialized summary of order count and total value per customer.", "grain": "One row per customer_id in orders.", "basis": "stated", "confidence": 0.95, "notes": ["It has never been refreshed, so querying it fails. Aggregate orders directly.", "The definition includes orders of every status."]},
+    {"name": "orders", "purpose": "Customer orders with status, total and creation time.", "grain": "One row per order.", "basis": "inferred", "confidence": 0.95, "notes": ["Money is in integer cents.", "The shipped_orders view matches status with lower(btrim(status)), so compare status the same way.", "customer_id has no declared foreign key. Its longest value is 4 characters while customers.id reaches only 3, so some orders may not match a customer."]},
+    {"name": "products", "purpose": "Product catalogue with SKU, name, category and price.", "grain": "One row per product.", "basis": "inferred", "confidence": 0.95, "notes": ["price_cents is in integer cents.", "This is the table order_items references."]},
+    {"name": "products_legacy", "purpose": "Apparently an older copy of the product catalogue.", "grain": "One row per product.", "basis": "inferred", "confidence": 0.7, "notes": ["Prefer products for new queries."]},
+    {"name": "shipped_orders", "purpose": "View of orders whose status is shipped, ignoring case and surrounding spaces.", "grain": "One row per shipped order.", "basis": "stated", "confidence": 0.98, "notes": ["It does not expose the status column."]},
+    {"name": "vehicles", "purpose": "Fleet vehicles currently managed, optionally linked to a customer.", "grain": "One row per vehicle.", "basis": "stated", "confidence": 0.95, "notes": ["customer_id is nullable, but no nulls were measured and each sampled value is distinct. No constraint enforces one vehicle per customer."]}
+  ],
+  "relationships": [
+    {"from": {"table": "order_items", "column": "order_id"}, "to": {"table": "orders", "column": "id"}, "basis": "stated", "confidence": 1, "reason": "Declared foreign key."},
+    {"from": {"table": "order_items", "column": "product_id"}, "to": {"table": "products", "column": "id"}, "basis": "stated", "confidence": 1, "reason": "Declared foreign key."},
+    {"from": {"table": "vehicles", "column": "customer_id"}, "to": {"table": "customers", "column": "id"}, "basis": "stated", "confidence": 1, "reason": "Declared foreign key."},
+    {"from": {"table": "orders", "column": "customer_id"}, "to": {"table": "customers", "column": "id"}, "basis": "inferred", "confidence": 0.8, "reason": "The name and integer type match, but there is no constraint and the longer maximum length suggests possible orphans."},
+    {"from": {"table": "shipped_orders", "column": "customer_id"}, "to": {"table": "customers", "column": "id"}, "basis": "inferred", "confidence": 0.75, "reason": "The view passes through orders.customer_id."},
+    {"from": {"table": "shipped_orders", "column": "id"}, "to": {"table": "orders", "column": "id"}, "basis": "stated", "confidence": 1, "reason": "The view definition selects id from orders."},
+    {"from": {"table": "cars", "column": "customer_id"}, "to": {"table": "customers", "column": "id"}, "basis": "inferred", "confidence": 0.6, "reason": "The column name matches, but the table appears empty so this cannot be meaningfully confirmed."}
+  ],
+  "suspicions": [
+    {"kind": "dead_table", "tables": ["cars"], "detail": "The row estimate is 0, and the vehicles comment says vehicles replaced the old cars table."},
+    {"kind": "dead_table", "tables": ["order_totals"], "detail": "The materialized view has never been refreshed and cannot be read."},
+    {"kind": "duplicate_entity", "tables": ["products", "products_legacy"], "detail": "Both have identical column structures (id, sku, name, category, price_cents), with 80 and 70 rows. Whether they hold the same products has not been verified."},
+    {"kind": "inconsistent_values", "tables": ["orders"], "column": "status", "detail": "Inferred from the shipped_orders definition, which applies lower(btrim(status)). This suggests that status varies in case or surrounding spaces."},
+    {"kind": "missing_key", "tables": ["audit_log"], "detail": "audit_log has no primary key."},
+    {"kind": "other", "tables": ["audit_log"], "column": "entity", "detail": "entity_id is a polymorphic reference whose target depends on entity. No entity values were sent, so no conditional relationship is proposed."},
+    {"kind": "other", "tables": ["customers"], "column": "api_token", "detail": "All 250 rows share a single api_token value. This could be a placeholder or a shared credential."}
+  ],
+  "questions": [
+    "Is products_legacy still read or written by anything, or can agents ignore it?",
+    "What are the canonical orders.status values, and which of them should count towards revenue or customer totals?",
+    "Can orders.customer_id legitimately refer to something not in customers, such as deleted or guest customers?",
+    "Which table does each audit_log.entity value refer to?",
+    "Is it intentional that every customer has the same api_token?"
+  ]
+}

@@ -27,3 +27,29 @@ could help; they prove nothing by themselves.
 1. **Blind** (`--blind`, Sonnet): the agent cannot reach the database and writes one query from `schema.sql`. What the
    query returns is compared with the reference.
 2. **A smaller model** (Haiku), with the query tool, as in the pilot.
+
+# Results, 2026-12-22
+
+180 runs through Claude Code on a Claude plan, on `main` at b540a03. Right answers:
+
+| Run | Without: trap | Without: ordinary | With: trap | With: ordinary |
+|---|---|---|---|---|
+| Pilot, Sonnet with the query tool | 15/15 | 15/15 | 15/15 | 15/15 |
+| Exploratory, Sonnet blind | 13/15 | 15/15 | 15/15 | 15/15 |
+| Exploratory, Haiku with the query tool | 15/15 | 15/15 | 15/15 | 15/15 |
+
+- **No difference in the pilot, so the bar for a full run is not met.** An agent that can query these databases looks at
+  the values and the orphans by itself. With `context/` it sends fewer queries (median 1 against 2) and takes longer
+  (6.7 s against 5.1 s).
+- **No silent wrong answer in any run.** The two wrong ones, both blind and without dbtruth, are P1: they compare
+  `commentable_type` with `'Post'` where it holds `'post'`, and both say that the label is a guess to check.
+- **The two that `context/` saved are weak evidence.** It does not give the label either; all three runs with it guessed
+  too, but wrote the comparison for any letter case.
+- The broken joins, which dbtruth is for, made no difference: every run without it used a left join.
+
+What this does not test: databases of hundreds of tables, ones an agent may not query freely, traps nobody planted, and
+`dbtruth check`, which finds that a join broke later. No agent was asked to do that.
+
+To repeat it: load the databases as `shop` (test/fixtures/seed.sql), `social` (polymorph.sql) and `rental`
+(scripts/load-pagila.mjs), with a read-only role `reader`; build each `context/` with `dbtruth --claims
+eval/agent/claims/<database>.json`; then `run.py` and `score.py`.
