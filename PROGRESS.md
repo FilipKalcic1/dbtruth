@@ -8454,7 +8454,7 @@ of each lost point, in the format of section 4.7 of the plan.
 - Commit: T13.1: An install brings the versions that were tested, and no others (score 100)
 
 ## T13.2 A release is built in one job and published in another
-### Iteration 1: 100/100
+### Iteration 1: 80/100
 - Read first: sections 3 and 4 of the plan; the workflow and T8.4's notes on
   it; npm's `publish` command at 11.21.2, for what it does with a packed file;
   the pages of upload-artifact, download-artifact and setup-node at the commits
@@ -8482,6 +8482,12 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
   520 tests, 509 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
 - Commit: T13.2: A release is built in one job and published in another (score 100)
+### Iteration 2: 100/100
+- Iteration 1 was written down, and committed, as 100 before the script had
+  scored it. The script gives it 80: its tests part held the record of the
+  sabotage and no check, and a part with no check earns nothing. Now the test on the three jobs is
+  that check. The code is as it was.
+- Commit: with T13.5.
 
 ## T13.3 Spaces around the database URL are left out
 ### Iteration 1: 100/100
@@ -8505,7 +8511,7 @@ of each lost point, in the format of section 4.7 of the plan.
 - Commit: T13.3: Spaces around the database URL are left out (score 100)
 
 ## T13.4 The column of a problem over two tables: a test
-### Iteration 1: 100/100
+### Iteration 1: 80/100
 - Read first: sections 3 and 4 of the plan; `claimNames` in `src/check.ts` and
   the tests on `stale`.
 - One test, three cases: a second table that never had the column, the first
@@ -8516,3 +8522,41 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
   523 tests, 512 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
 - Commit: T13.4: The column of a problem over two tables: a test (score 100)
+### Iteration 2: 100/100
+- Iteration 1 was written down, and committed, as 100 before the script had
+  scored it. The script gives it 80: its tests part held the record of the
+  sabotage and no check, and a part with no check earns nothing. Now the test it is about is
+  that check. The code is as it was.
+- Commit: with T13.5.
+
+## T13.5 Release 0.7.1 prepared
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T12.11's entry here and in NOTES,
+  the record of how 0.7.0 was prepared; `scripts/acceptance.mjs`, for what it
+  counts.
+- Version 0.7.1 by `npm version --no-git-tag-version`, and in the three workflow
+  steps the pages give. The CHANGELOG's section begins with what a user gets,
+  and with what to do when upgrading, which is nothing but the version.
+- `npm audit --omit=dev` on the 23 packages now pinned: 0 vulnerabilities.
+- Reading how the script scores before running it showed that T13.2 and T13.4
+  had no check in the tests part, and this task none among the invariants: 80,
+  80 and 95. All three have them now; the first two entries above say so.
+- The packed 0.7.1, by `npx` from an empty cache against a registry on this
+  machine: npm 10.8.2, 11.21.3 and 12.2.3 each brought the 23 packages named,
+  none in another version.
+- With 0.7.1, `check` on the `context/` 0.7.0 wrote of the fixture: `12
+  unchanged`, exit 0, on Postgres 16 and on 18, once with a space before the
+  URL and once with one after it.
+- 0.7.0 from npm and the packed 0.7.1, the same claims, on Postgres 16 and on
+  18: the same 12 files, one line of `snapshot.json` apart, `toolVersion`.
+- What npm sends for the packed file and for its folder is the same, the README
+  included (npm 11.21.2, a registry each).
+- Sabotage, four, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, with PgBouncer: `npm run verify` on Postgres 16,
+  523 tests, 512 pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18);
+  on 18, 523 tests, 521 pass, 0 fail, 2 skipped (live).
+- `npm run acceptance` on 16: 64 of the 67 tasks at 100/100. T6.2 and T9.8 have
+  no checks, and T12.6's need Postgres 18. There T12.6 and T13.1 to T13.5 are
+  at 100/100 too.
+- Not done here, and not this session's to do: publishing.
+- Commit: T13.5: Release 0.7.1 prepared (score 100)

@@ -3527,7 +3527,7 @@ had run, `pg` 8.23.1 among them, where the lock had 8.23.0.
 of packages an install brings, name and version. The package smoke test: the
 installed package brought exactly those. Sabotage: a range in place of a
 version; a package of a package left out; the lock moved without
-`package.json`; a range in the packed `package.json` alone.
+`package.json`; a range for a package that has a newer version out.
 
 **Acceptance.**
 - A1 `package.json` names every package an install brings, each at one exact

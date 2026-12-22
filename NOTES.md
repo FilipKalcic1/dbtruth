@@ -4745,7 +4745,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     npm. No speed or accuracy is compared with the other tools: there is no
     measurement of all three.
 
-## Unreleased
+## 0.7.1 (2026-12-22)
 
 - **T12.12: the README compares what you get without dbtruth and with it.**
   A table before the quick start, linked from the opening. Three questions
@@ -4836,8 +4836,9 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **What is handed over** is the packed file and the release's text, in one
     folder. npm runs no script of a file that is packed already, and takes it
     down the same path as a folder, trusted publishing and provenance included
-    (npm 11.21.2, `lib/commands/publish.js`). It knows this workflow by its file
-    name, so nothing changes on npmjs.com.
+    (npm 11.21.2, `lib/commands/publish.js`). What it sends is the same for
+    both, the README of npm's page among it, compared on a registry here. npm
+    knows this workflow by its file name, so nothing changes on npmjs.com.
   - **No cache in any of the three jobs**, and setup-node is told so. It keeps
     one unasked as soon as `package.json` names a package manager, and what
     another run left in a cache would then go into a release.
@@ -4883,6 +4884,26 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   `orders` and `customers` with the column `status` would then read `stale`
   because `customers` never had one, and `stale` fails a build by default. Found
   while the Action was checked, by changing lines and seeing which test fails.
+
+- **T13.5: release 0.7.1 prepared.** Version 0.7.1 in `package.json`, the lock
+  and the workflow steps the README and `docs/check-and-ci.md` give, no tag; the
+  "Unreleased" sections of CHANGELOG and NOTES become 0.7.1, the CHANGELOG's
+  with what to do when upgrading at its head.
+  - **Why a patch.** Nothing that is measured, written or sent changes. A
+    snapshot 0.7.0 wrote reads as unchanged, claim for claim, and a run of each
+    with the same claims, on Postgres 16 and on 18, wrote the same 12 files but
+    for the version in `snapshot.json`.
+  - **Checks changed with this release.** T12.11's `version` check pinned 0.7.0
+    and now takes any 0.x; its `changelog` check allowed one "Unreleased"
+    section above 0.7.0 and now allows any sections, as T11.6's did after 0.7.0
+    was cut. The `changelog` checks of T12.12 and T13.1 to T13.3 looked under
+    "Unreleased" and now look under 0.7.1.
+  - **After it is on npm.** The Action's default dbtruth, 0.7.0, is raised in
+    its own repository, which can name 0.7.1 only then.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.7.1 once this is merged.
+    Between the merge and that run the workflow step above names a version npm
+    does not have yet, so the two belong close together.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

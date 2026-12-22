@@ -35,8 +35,8 @@ It also compares the packages the install brought with `package.json`, which
 names all of them at one exact version each: the five `src/` imports and the
 ones these bring. That is what users get, so moving one is a change like any
 other. `npm outdated` lists what is newer; take a version that has been out for
-two weeks, unless it fixes an advisory. Change it in `package.json`, for a
-package of another one too, run `npm install`, and run `npm run verify`. When an
+two weeks, unless it fixes an advisory. Change it in `package.json`, also when
+`src/` does not import it, then run `npm install` and `npm run verify`. When an
 update brings a package `package.json` does not name yet,
 `test/structure.test.ts` fails and prints it.
 
