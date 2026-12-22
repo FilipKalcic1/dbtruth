@@ -560,6 +560,49 @@ test("a column --hide names dates no table: its newest value is a value, so the 
   assert.doesNotMatch(none?.query ?? "", /seen_at/);
 });
 
+test("a dead-table age asks for a table's indexes only when the table is large, and reads every row when the catalog does not answer", async () => {
+  const small = fakeDb(answer({ count: 120, age_days: "3" }));
+  await verify(small, config, extractOf(vehicles), deadVehicles, noKeys, noLeaves);
+  assert.equal(small.queries.length, 1, "a small table is counted, and so read whole whatever its indexes");
+
+  const large = extractOf({ ...vehicles, rowEstimate: 2_000_000 });
+  const indexed = fakeDb(answer({ name: "registered_at" }), answer({ count: 2_000_000, age_days: "3" }));
+  const [m] = await verify(indexed, config, large, deadVehicles, noKeys, noLeaves);
+  assert.deepEqual(indexed.params, [['"public"."vehicles"'], []], "the name is bound, and is quoted as the catalog reads it");
+  assert.equal(
+    m?.query,
+    'SELECT 2000000::float8 AS count, ceil(EXTRACT(EPOCH FROM (now() - greatest((SELECT max("registered_at") FROM "public"."vehicles" WHERE "registered_at" <= now())))) / 86400) AS age_days',
+  );
+  assert.deepEqual(m?.numbers, { exact: 0, count: 2_000_000, ageDays: 3 });
+
+  const timedOut: QueryResult = { ok: false, reason: "timeout", message: "canceling statement due to statement timeout", sqlState: "57014" };
+  const silent = fakeDb(timedOut, answer({ count: 2_000_000, age_days: "200" }), answer({ count: 2_000_000, age_days: "199" }));
+  const [n] = await verify(silent, config, large, deadVehicles, noKeys, noLeaves);
+  assert.match(n?.query ?? "", /max\("registered_at"\) FILTER .* FROM "public"."vehicles"$/);
+  assert.deepEqual(n?.numbers, { exact: 0, count: 2_000_000, ageDays: 199 });
+});
+
+test("a sample's age settles a dead-table suspicion only up to staleAfterDays; over it, with none, or with no sample, every row is read", async () => {
+  const large = extractOf({ ...vehicles, rowEstimate: 2_000_000 });
+  const measure = async (...sampled: QueryResult[]) => {
+    const db = fakeDb({ ok: true, rows: [] }, ...sampled, answer({ count: 2_000_000, age_days: "7" }));
+    const [m] = await verify(db, config, large, deadVehicles, noKeys, noLeaves);
+    return { m, last: db.queries.at(-1)! };
+  };
+  const limit = await measure(answer({ count: 2_000_000, age_days: String(config.staleAfterDays) }));
+  assert.deepEqual(limit.m?.numbers, { exact: 0, count: 2_000_000, ageDaysAtMost: config.staleAfterDays });
+  assert.equal(limit.m?.query, limit.last, "the query kept is the one over the sample");
+  assert.match(limit.last, /TABLESAMPLE SYSTEM/);
+
+  const failed: QueryResult = { ok: false, reason: "timeout", message: "canceling statement due to statement timeout", sqlState: "57014" };
+  for (const sampled of [answer({ count: 2_000_000, age_days: String(config.staleAfterDays + 1) }), answer({ count: 2_000_000, age_days: null }), failed]) {
+    const { m, last } = await measure(sampled);
+    assert.deepEqual(m?.numbers, { exact: 0, count: 2_000_000, ageDays: 7 }, "the newest value of all, not the sample's");
+    assert.equal(m?.query, last);
+    assert.doesNotMatch(last, /TABLESAMPLE/);
+  }
+});
+
 test("a dead-table age that is not a finite number is left out", async () => {
   // On Postgres 17 and later, now() less an infinite timestamp is an infinite interval, and its age -Infinity, which
   // JSON writes as null.

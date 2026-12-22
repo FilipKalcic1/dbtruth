@@ -16,7 +16,7 @@
 // costs a claim its own measurement.
 
 import type { Config } from "./config.js";
-import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult, type SampleMethod } from "./safety.js";
+import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, q, qualified, querySampled, typeFamily, type Db, type QueryResult, type Row, type SampleMethod } from "./safety.js";
 import {
   columnsOf,
   declares,
@@ -25,6 +25,7 @@ import {
   sqlString,
   suspicionId,
   type Claims,
+  type Column,
   type Extract,
   type IntegerKey,
   type Measurement,
@@ -268,7 +269,7 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
 async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   switch (s.kind) {
     case "dead_table":
-      return measureDeadTable(db, cfg, extract, claimId, s);
+      return measureDeadTable(db, cfg, extract, claimId, s, leaves);
     case "inconsistent_values":
       return measureInconsistentValues(db, cfg, extract, claimId, s, leaves);
     case "duplicate_entity":
@@ -282,16 +283,30 @@ async function measureSuspicion(db: Db, cfg: Config, extract: Extract, claimId: 
 
 /**
  * The statement that measures a dead-table suspicion, or undefined when the schema alone answers.
- * Always an aggregate, so it returns exactly one row whatever the table's size.
+ * Always an aggregate, or a row of subqueries that each are one, so it returns exactly one row whatever the table's size.
+ *
+ * indexed names the columns an index leads with. Postgres answers max(c) from such an index, but not where an aggregate
+ * has a FILTER, so of a large table each of these is a subquery of its own, one lookup however many rows there are. The
+ * others share one read of source, as they would cost one each apart: every row, which gives the same newest value, or a
+ * sample, which gives one no newer. readsRows says whether there are any.
  */
-export function deadTableQuery(table: Table, cfg: Pick<Config, "sampleRows">): { query: string; exact: boolean; fromSchema?: Record<string, number> } {
+export function deadTableQuery(
+  table: Table,
+  cfg: Pick<Config, "sampleRows">,
+  indexed: ReadonlySet<string> = new Set(),
+  source = qualified(table),
+): { query: string; exact: boolean; readsRows: boolean; fromSchema?: Record<string, number> } {
   // A hidden column's newest value is a value (--hide): it dates nothing.
   const timeColumns = table.columns.filter((c) => typeFamily(c.type) === "time" && c.hidden !== true);
   const exact = table.rowEstimate >= 0 && table.rowEstimate <= cfg.sampleRows;
   // Whole days, so the number kept is the one the statement reruns to on the same day, and a snapshot of an unchanged
   // database stays the same until the data is a day older. Rounded up, so it is over a whole staleAfterDays exactly when
   // the age is. Only values up to now: a date still to come, such as an expiry, would otherwise keep any table alive.
-  const newest = timeColumns.map((c) => `max(${q(c.name)}) FILTER (WHERE ${q(c.name)} <= now())`).join(", ");
+  // A small table is counted, which reads it whole already.
+  const lookedUp = (c: Column) => !exact && indexed.has(c.name);
+  const newest = timeColumns
+    .map((c) => (lookedUp(c) ? `(SELECT max(${q(c.name)}) FROM ${qualified(table)} WHERE ${q(c.name)} <= now())` : `max(${q(c.name)}) FILTER (WHERE ${q(c.name)} <= now())`))
+    .join(", ");
   const age = timeColumns.length > 0 ? `ceil(EXTRACT(EPOCH FROM (now() - greatest(${newest}))) / ${SECONDS_PER_DAY})` : null;
   if (!exact && age === null) {
     const numbers: Record<string, number> = table.rowEstimate >= 0 ? { count: table.rowEstimate, exact: 0 } : { exact: 0 };
@@ -302,20 +317,47 @@ export function deadTableQuery(table: Table, cfg: Pick<Config, "sampleRows">): {
       pilot: `from a pilot sample: count(*) over TABLESAMPLE SYSTEM on a few of the pages of ${table.name}, scaled to all of them`,
     };
     const label = table.estimateSource ? from[table.estimateSource] : `no row estimate for ${table.name}`;
-    return { query: `-- ${label}; no date or timestamp column to date it by`, exact, fromSchema: numbers };
+    return { query: `-- ${label}; no date or timestamp column to date it by`, exact, readsRows: false, fromSchema: numbers };
   }
   // Counted when the table is small; otherwise the estimate, as a number the statement reruns to, or null without one.
   let count = "NULL::float8";
   if (exact) count = "count(*)::float8";
   else if (table.rowEstimate >= 0) count = `${Math.round(table.rowEstimate)}::float8`;
-  return { query: `SELECT ${count} AS count, ${age ?? "NULL::float8"} AS age_days FROM ${qualified(table)}`, exact };
+  // With every column looked up nothing is left to read the table for, and naming it would give a row for each of its own.
+  const readsRows = timeColumns.length === 0 || !timeColumns.every(lookedUp);
+  return { query: `SELECT ${count} AS count, ${age ?? "NULL::float8"} AS age_days${readsRows ? ` FROM ${source}` : ""}`, exact, readsRows };
+}
+
+/**
+ * The columns whose newest value one lookup in an index gives: those a valid B-tree index over every row leads with, in
+ * the type's own order. Of a partitioned table, an index on the parent, which every partition has. Outside the budget
+ * like the extract's catalog reads, since it reads no rows. It only chooses how the age is read, never what it is, so
+ * with no answer from the catalog the columns are read as if none had an index.
+ */
+async function indexLeads(db: Db, table: Table): Promise<ReadonlySet<string>> {
+  const result = await db.catalog(
+    `SELECT a.attname AS name
+       FROM pg_index i
+       JOIN pg_class x ON x.oid = i.indexrelid
+       JOIN pg_am m ON m.oid = x.relam
+       JOIN pg_opclass o ON o.oid = i.indclass[0]
+       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+      WHERE i.indrelid = $1::regclass AND m.amname = 'btree' AND o.opcdefault AND i.indisvalid AND i.indpred IS NULL`,
+    [qualified(table)],
+  );
+  return new Set(result.ok ? result.rows.map((row) => String(row.name)) : []);
 }
 
 /**
  * count (exact when the table is small) and the age in days of the newest timestamp; for a materialized view never
  * refreshed, which raises an error when read, populated 0 from the schema and nothing counted.
+ *
+ * A large table is not read whole to learn that it is alive. Where a column has no index, its age is read from a sample
+ * first: one value within staleAfterDays there proves the newest is no older, so the verdict is the one every row would
+ * give, and the number is kept as ageDaysAtMost, since the newest value itself was not looked for. A sample proves no
+ * table dead: one with nothing recent in it, or that could not be read, is followed by the read of every row.
  */
-async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion): Promise<Measurement> {
+async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: string, s: Suspicion, leaves: LeafLookup): Promise<Measurement> {
   const kind = s.kind;
   const table = findTable(extract.tables, s.tables[0]);
   if (!table) return skip(claimId, kind, `unknown table ${s.tables[0]}`);
@@ -332,17 +374,32 @@ async function measureDeadTable(db: Db, cfg: Config, extract: Extract, claimId: 
       numbers: { populated: 0 },
     };
   }
-  const { query, exact, fromSchema } = deadTableQuery(table, cfg);
-  if (fromSchema) return { claimId, kind, query, numbers: fromSchema };
+  const { query: scan, exact, fromSchema } = deadTableQuery(table, cfg);
+  if (fromSchema) return { claimId, kind, query: scan, numbers: fromSchema };
+  // Only a large table's indexes are asked for: a small one is counted, and so read whole.
+  const indexed: ReadonlySet<string> = exact ? new Set() : await indexLeads(db, table);
+  const { query, readsRows } = exact ? { query: scan, readsRows: false } : deadTableQuery(table, cfg, indexed);
+  if (readsRows) {
+    const overSample = (source: string) => deadTableQuery(table, cfg, indexed, `${source} s`).query;
+    const { source, result: sampled } = await querySampled(db, table, cfg, overSample, [], "system", leaves(table));
+    const found = sampled.ok ? sampled.rows[0] : undefined;
+    const { ageDays, ...counted } = found ? deadTableNumbers(found, exact) : {};
+    if (ageDays !== undefined && ageDays <= cfg.staleAfterDays) return { claimId, kind, query: overSample(source), numbers: { ...counted, ageDaysAtMost: ageDays } };
+  }
   const result = await db.query(query);
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
   if (!row) return skip(claimId, kind, "the measurement returned no row", query);
+  return { claimId, kind, query, numbers: deadTableNumbers(row, exact) };
+}
+
+/** The numbers of the one row a dead-table statement returns. */
+function deadTableNumbers(row: Row, exact: boolean): Record<string, number> {
   const numbers: Record<string, number> = { exact: exact ? 1 : 0 };
   if (row.count !== null && row.count !== undefined) numbers.count = Number(row.count);
   // On Postgres 17 and later an infinite timestamp gives an infinite age, which JSON cannot carry: left out, as a missing one is.
   if (row.age_days !== null && Number.isFinite(Number(row.age_days))) numbers.ageDays = Number(row.age_days);
-  return { claimId, kind, query, numbers };
+  return numbers;
 }
 
 /** distinct values vs distinct canonical forms; canonical = lower(btrim(value)). */

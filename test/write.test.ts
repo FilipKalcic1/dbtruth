@@ -121,6 +121,10 @@ test("prompt A does not propose a reference table as dead for its age, and promp
     "write.md says what a dead_table's numbers are",
   );
   assert.ok(
+    b.includes("A rejected one can hold ageDaysAtMost in place of ageDays: a sample of a large table held a value that recent, so the newest is that many days old or less."),
+    "write.md says that the age a sample gives is a bound",
+  );
+  assert.ok(
     b.includes("A dead_table confirmed with a count above 0, or with no count, is confirmed by age alone: no row is newer than the limit, which shows the table unchanged, not unused; a reference table other tables point at, such as a list of countries or statuses, passes the same test. Say that no row is newer than that many days, and never that such a table is unused, removable or safe to drop; only a count of 0 is an empty table."),
     "write.md forbids calling a table confirmed by age unused or removable",
   );

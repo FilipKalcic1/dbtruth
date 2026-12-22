@@ -72,6 +72,8 @@ test("dead_table: empty or stale is confirmed, otherwise rejected", () => {
   assert.equal(decide(m("dead_table", { count: 10, ageDays: 1 }), config).status, "rejected");
   assert.equal(decide(m("dead_table", { count: 10 }), config).status, "rejected");
   assert.equal(decide(m("dead_table", { ageDays: config.staleAfterDays + 1 }), config).status, "confirmed", "age alone can prove death");
+  assert.equal(decide(m("dead_table", { exact: 0, ageDaysAtMost: config.staleAfterDays }), config).status, "rejected", "a recent value in a sample proves life");
+  assert.equal(decide(m("dead_table", { exact: 0, ageDaysAtMost: config.staleAfterDays + 1 }), config).status, "unverifiable", "an old one proves nothing");
   assert.equal(decide(m("dead_table", { exact: 0 }), config).status, "unverifiable", "neither count nor age: nothing to decide on");
 });
 

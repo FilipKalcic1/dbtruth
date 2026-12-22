@@ -37,7 +37,12 @@ collisions) and missing keys (a table's primary key; a view or a
 materialized view cannot have one, so a missing key claimed of either is
 rejected). A dead table's newest timestamp is taken over
 every date and timestamp column, values up to now only, so a date still to
-come keeps no table alive; and a table confirmed dead by age alone, with rows
+come keeps no table alive. On a large table a column that an index leads with
+costs one lookup. Where a column has none, a sample is read first: a recent
+value in it proves the table alive, and the verdict says `ageDaysAtMost`, since
+the newest may be newer still. Only when the sample holds nothing recent is
+every row read, up to the statement timeout, so no table is called dead on a
+sample. And a table confirmed dead by age alone, with rows
 in it, is unchanged, not shown unused: a reference table of countries or
 statuses passes the same test, and the output says so, never that such a
 table is removable. Every verdict
