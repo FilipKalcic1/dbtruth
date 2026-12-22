@@ -8068,3 +8068,25 @@ of each lost point, in the format of section 4.7 of the plan.
   every check that reads a document ran again on the tree as committed, with
   the same result.
 - Commit: T12.5: A declared key whose type can hold text is not shown (score 100)
+
+## The scale test's budget race, second time (no task of its own, so no score)
+### Iteration 1: `npm run verify` green
+- Failing output: CI on T12.5's commit, Postgres 12 on Node 22, one of eight
+  jobs: `not ok 328 - 300 tables: the budget is respected and output still
+  renders`. The machine sampled all 300 tables within the test's 0.3 s.
+- Cause: the test's own number. The fix after T1.4 took "no machine samples
+  300 tables in 0.3 s" for granted, and one does.
+- Fixed: `budgetSeconds` 0.03 in that test, every assertion as it was. Section
+  4.4 leaves an existing test to the owner, who was asked and chose this.
+- Measured on Postgres 16 with a script that repeats the test's run (not in
+  the repository): 0.3 s sampled 154 to 300 tables, and 2 of 20 runs would
+  fail; 0.03 s sampled 16 to 34, and none of 70 would, 45 of them three at
+  once.
+- Sabotage, in a copy of the tree: the budget checks taken out of `query` in
+  `src/safety.ts` and of the sampling loop in `src/extract.ts`. The test failed
+  with "some measurements ran out of budget".
+- Read for the same assumption, that a small budget or timeout is too little
+  for a fast machine: every test that sets one. No other has it. They use a
+  budget of 0, or a `pg_sleep` longer than the limit.
+- Gates as a non-root user, with PgBouncer: `npm run verify` 476 tests, 474
+  pass, 0 fail, 2 skipped (live).

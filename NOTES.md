@@ -4446,6 +4446,15 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     reported as not measured. Two `citext` columns are still compared by text
     equality where `citext` is outside the search path (T3.1's notes).
 
+- **The scale test's budget is 0.03 s, not 0.3.** "300 tables: the budget is
+  respected and output still renders" needs a budget too small for 300 tables.
+  0.3 s was not: CI's Postgres 12 on Node 22 sampled all 300 in it, and the
+  test failed. The 0.3.0 entry's "which 300 tables always exhaust" was wrong
+  about that number. At 0.03 s a run samples a few dozen at most. Its
+  assertions are unchanged. A change to an earlier task's test, decided by the
+  owner. Not done: a budget of 0, which samples no table, so the model claims
+  nothing and nothing is left to run out.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print
