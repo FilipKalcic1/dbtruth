@@ -4905,7 +4905,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     Between the merge and that run the workflow step above names a version npm
     does not have yet, so the two belong close together.
 
-## Unreleased
+## 0.7.2 (2026-12-23)
 
 - **T14.1: the README links the Action.** The section on pull requests named it
   and showed its step, and neither can be clicked.
@@ -4930,6 +4930,22 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** Nothing was cut or folded away. The example of an
     agent's question is not a claim about how often agents guess wrong: that was
     not measured.
+
+- **T14.3: release 0.7.2 prepared.** Version 0.7.2 in `package.json`, the lock
+  and the workflow steps the README and `docs/check-and-ci.md` give, no tag; the
+  "Unreleased" sections of CHANGELOG and NOTES become 0.7.2, the CHANGELOG's
+  with what to do when upgrading at its head.
+  - **Why a release for a README.** npm shows the README of the last version
+    published, so the new one reaches its page only this way. Nothing in `src/`
+    changed since 0.7.1.
+  - **Checks changed with this release.** T13.5's `version` check pinned 0.7.1
+    and now takes any 0.x; its `changelog` check allowed one "Unreleased"
+    section above 0.7.1 and now allows any sections; its `audit` check takes any
+    0.x. The `changelog` checks of T14.1 and T14.2 now look under 0.7.2.
+  - **Deliberately not done.** Publishing, the tag and the release are the
+    maintainer's: run the release workflow with 0.7.2 once this is merged.
+    Between the merge and that run the workflow step above names a version npm
+    does not have yet, so the two belong close together.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

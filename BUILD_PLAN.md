@@ -399,6 +399,7 @@ Overview:
 | T13.5 | Release 0.7.1 prepared | P0 |
 | T14.1 | The README links the Action | P2 |
 | T14.2 | The README for a reader who writes no SQL | P1 |
+| T14.3 | Release 0.7.2 prepared | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3685,6 +3686,20 @@ into the script; the plain words with a term; a picture left out of the page.
 and link of the page before is on it still (manual).
 
 **Docs.** README, NOTES, CHANGELOG.
+
+#### T14.3 Release 0.7.2 prepared (P0)
+
+**Why.** npm shows the README of the last version published. T14.1 and T14.2
+reach its page only with a release. A patch: nothing in `src/` changed.
+
+**Build.** Version 0.7.2, in the workflow steps the pages give too; the
+"Unreleased" sections of CHANGELOG and NOTES become 0.7.2, the CHANGELOG's with
+what to do when upgrading at its head. The checks of 0.7.1 that pinned its
+version take any 0.x. Publishing, the tag and the release are the maintainer's.
+
+**Acceptance.** A1 `npm run verify`. A2 The workflow steps name 0.7.2. A3 The
+package differs from 0.7.1 in the README and the version alone (manual: which
+files).
 
 ---
 

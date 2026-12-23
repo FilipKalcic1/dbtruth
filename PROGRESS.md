@@ -8590,3 +8590,25 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates as a non-root user: `npm run verify` on Postgres 16, 526 tests, 515
   pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
 - Commit: T14.2: The README for a reader who writes no SQL (score 100)
+
+## T14.3 Release 0.7.2 prepared
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T13.5's entry here and in NOTES, the
+  record of how 0.7.1 was prepared.
+- Version 0.7.2 by `npm version --no-git-tag-version`, and in the three workflow
+  steps the pages give. The CHANGELOG's section begins with what to do when
+  upgrading, which is nothing.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+- A3: the packed 0.7.2 and 0.7.1 from npm, unpacked side by side: `README.md`
+  and `package.json` differ, the second in its version alone. Every other file,
+  `dist/` and the skill among them, is the same.
+- Sabotage, two, each in a copy of the tree and each red in `every workflow step
+  that runs the Action names the version of dbtruth this is`: the README's step
+  at 0.7.1 again, and one of the two in `docs/check-and-ci.md`.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  526 tests, 512 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those).
+- `npm run acceptance -- --task T14.3`: 100/100. The whole acceptance run was not
+  repeated: no code changed.
+- Not done here: publishing.
+- Commit: T14.3: Release 0.7.2 prepared (score 100)
