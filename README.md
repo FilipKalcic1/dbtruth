@@ -6,9 +6,11 @@
 
 [![ci](https://github.com/FilipKalcic1/dbtruth/actions/workflows/ci.yml/badge.svg)](https://github.com/FilipKalcic1/dbtruth/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dbtruth)](https://www.npmjs.com/package/dbtruth)
 
-[Without and with it](#without-dbtruth-and-with-it) · [Quick start](#quick-start) · [What you get](#what-you-get) · [In your CI](#keep-it-true-on-every-pull-request) · [Check it yourself](#dont-trust-it-check-it) · [How it compares](#how-it-compares) · [Docs](https://github.com/FilipKalcic1/dbtruth/tree/main/docs)
+[Without and with it](#without-dbtruth-and-with-it) · [Quick start](#quick-start) · [What you get](#what-you-get) · [Your agent](#give-it-to-your-agent) · [In your CI](#keep-it-true-on-every-pull-request) · [Check it yourself](#dont-trust-it-check-it) · [How it compares](#how-it-compares) · [Docs](https://github.com/FilipKalcic1/dbtruth/tree/main/docs)
 
 </div>
+
+**In plain words:** an AI that answers questions from your database guesses how its tables fit together, from their names. When a guess is wrong, nothing fails: the number is just wrong, and looks fine. dbtruth checks the guesses on your real data and writes down what is true, for people and AI to read first.
 
 <p align="center"><picture>
   <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/join-narrow-dark.svg">
@@ -25,6 +27,13 @@
 
 Three questions about [the test database](#try-it-without-your-own-database), asked in SQL ([the queries](https://github.com/FilipKalcic1/dbtruth/blob/main/test/shown.test.ts)): once as the names of tables and columns suggest it, and once after reading `context/`:
 
+<p align="center"><picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/answers-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/answers-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/answers-wide-dark.svg">
+  <img width="100%" alt="Three questions, each answered twice. Orders by country: 440 from the names, 60 missing and no error; 500 after reading context/. Pending orders: 100, then 200. Cars in the fleet: 0, then 120." src="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/answers-wide-light.svg">
+</picture></p>
+
 | You ask | Without dbtruth | With dbtruth |
 |---|---|---|
 | How many orders came from each country? | The names match, so `JOIN customers`. The countries add up to **440**, and nothing says that 60 orders are missing. | `orders.md` says *An inner join drops the orphans: use LEFT JOIN*. They add up to all **500**, 60 of them without a customer. |
@@ -32,11 +41,22 @@ Three questions about [the test database](#try-it-without-your-own-database), as
 | How many cars are in the fleet? | `FROM cars` finds **0**. | `cars.md` says *The old vehicle table, replaced by vehicles*. That one holds **120**. |
 | What if a join breaks later? | You find out from a wrong number, or not at all. | [The next pull request's check fails](#keep-it-true-on-every-pull-request), and a comment names the join. |
 
-<a name="in-three-steps"></a>**The three wrong queries run without an error**, so nothing tells you that their numbers are wrong. If your agent can query the database freely and the tables are few, you may need no tool at all: a good one finds a broken join by itself when it looks. dbtruth is for when it cannot look, when many people and agents need the same answer, and for CI.
+**The three wrong queries run without an error**, so nothing tells you that their numbers are wrong. If your agent can query the database freely and the tables are few, you may need no tool at all: a good one finds a broken join by itself when it looks. dbtruth is for when it cannot look, when many people and agents need the same answer, and for CI.
+
+<a name="in-three-steps"></a>**In three steps:** measure the database, [give what was measured to your agent](#give-it-to-your-agent), and [keep it true on every pull request](#keep-it-true-on-every-pull-request). The first is enough to begin.
+
+<p align="center"><picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/steps-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/steps-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/steps-wide-dark.svg">
+  <img width="100%" alt="One, measure: npx dbtruth runs the joins of your database on your own rows, read-only, and writes which ones hold to context/. Two, give it to your agent, which reads context/ before it writes SQL. Three, keep it true: the GitHub Action measures again on every pull request and says what broke." src="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/steps-wide-light.svg">
+</picture></p>
 
 ## Quick start
 
-You need Node 20 or newer, and a database you can read on Postgres 12 or newer (tested up to 18). In your project:
+You need Node 20 or newer, and a database you can read on Postgres 12 or newer (tested up to 18).
+
+**1. Set it up**, in your project:
 
 ```bash
 npx dbtruth init --skill    # writes a .env to fill in, unless there is one, and the skill for Claude Code
@@ -52,7 +72,9 @@ ANTHROPIC_API_KEY=sk-ant-...
 For a server that is not on your machine, end the URL with
 `?sslmode=verify-full`, or the connection is not encrypted (dbtruth warns).
 
-`npx dbtruth doctor` then checks all of it, one line per check: ok, or what to fix. It spends nothing. Now measure, in the way that fits you:
+**2. Check it.** `npx dbtruth doctor` checks all of it, one line per check: ok, or what to fix. It spends nothing.
+
+**3. Measure**, in the way that fits you:
 
 | You have | Do this | You get |
 |---|---|---|
@@ -91,6 +113,13 @@ This is `context/tables/orders.md`, as a run on [the test database](#try-it-with
 
 ## Give it to your agent
 
+<p align="center"><picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/agent-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/agent-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/agent-wide-dark.svg">
+  <img width="100%" alt="You ask how many orders came from each country. Your agent first reads context/, what was measured, with no database needed. When it is not sure of a join, it asks the MCP server, which runs the join on your rows with no API key. Then it writes SQL that fits your rows: LEFT JOIN customers, all 500 orders counted." src="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/agent-wide-light.svg">
+</picture></p>
+
 The skill from `init --skill` tells Claude Code to read `context/` before it writes SQL. Add the MCP server, and it can also measure a join it is not sure of, while it writes, with no API key ([on native Windows, in Cursor, or with any other agent](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md)):
 
 ```bash
@@ -100,6 +129,13 @@ claude mcp add --transport stdio dbtruth -- npx -y dbtruth mcp
 ## Keep it true on every pull request
 
 Data changes. The [GitHub Action](https://github.com/FilipKalcic1/dbtruth-action) measures the committed claims again on each pull request, with no model and no key, keeps one comment up to date, and fails the job when a join breaks:
+
+<p align="center"><picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/check-narrow-dark.svg">
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/check-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/check-wide-dark.svg">
+  <img width="100%" alt="When you commit context/, 100.0% of order_items find their order. Then the data changes, and 80.0% do. The next pull request gets a comment, dbtruth: 1 regression, 11 unchanged, and the check fails." src="https://raw.githubusercontent.com/FilipKalcic1/dbtruth/main/docs/images/check-wide-light.svg">
+</picture></p>
 
 > dbtruth: 1 regression, 11 unchanged
 >

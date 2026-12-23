@@ -6,6 +6,8 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 ## Unreleased
 
 - The README links the GitHub Action where it first names it.
+- The README says in plain words what dbtruth is for, shows six pictures instead
+  of two, and numbers the steps of the quick start. Nothing it said is gone.
 
 ## 0.7.1 (2026-12-22)
 

@@ -163,7 +163,9 @@ test("no page promises anything for a release it does not name, or for one alrea
 
 test("the README is the short version, and says in bold before its first section that the rest is in docs/, linked", () => {
   const readme = read("README.md");
-  assert.ok(readme.split("\n").length < 200, `the README has ${readme.split("\n").length} lines`);
+  // Lines to read: a picture's own markup, six lines each, is none.
+  const lines = readme.replace(/^<p align="center"><picture>\r?\n[\s\S]*?^<\/picture><\/p>\r?\n/gm, "").split("\n").length;
+  assert.ok(lines < 200, `the README has ${lines} lines beside its pictures`);
   const head = readme.slice(0, readme.search(/^## /m));
   const bold = [...head.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => m[1]!);
   assert.ok(
@@ -260,7 +262,7 @@ const shownPictures = () =>
 
 test("each picture of the README is there for light and dark and for a wide and a narrow screen, and its text says what it shows", () => {
   const shown = shownPictures();
-  assert.equal(shown.length, 2);
+  assert.deepEqual(shown.map(({ file }) => /(\w+)-wide-light\.svg$/.exec(file)?.[1]), ["join", "answers", "steps", "agent", "check", "flow"]);
   for (const { sources, file, alt } of shown) {
     const name = /\/docs\/images\/(\w+)-wide-light\.svg$/.exec(file)?.[1];
     assert.ok(name, `the picture for a page that knows no <picture> is the wide, light one: ${file}`);
@@ -296,6 +298,30 @@ test("the picture's words and numbers are the ones of the broken join in the fil
   // A number changed in the README changes the picture, so the files above no longer match it.
   assert.notDeepEqual(pictures(readme.replace("88.0% match (440 of 500 sampled), 60 orphans", "90.0% match (450 of 500 sampled), 50 orphans")), pictures(readme));
   assert.throws(() => pictures("no join"), /README\.md shows no broken join/);
+});
+
+test("the README's other pictures show the numbers of the table and of the comment beside them", () => {
+  const readme = read("README.md");
+  const words = (page: string, path: string) => [...pictures(page)[path]!.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!);
+  for (const screen of ["wide-light", "narrow-dark"]) {
+    const answers = words(readme, `docs/images/answers-${screen}.svg`);
+    assert.deepEqual(answers.filter((word) => /^\d+$/.test(word)), ["440", "500", "100", "200", "0", "120"], screen);
+    for (const missing of ["60 orders missing, and no error", "100 orders missing, and no error", "120 cars missing, and no error"]) assert.ok(answers.includes(missing), `${screen}: no "${missing}"`);
+    const check = words(readme, `docs/images/check-${screen}.svg`);
+    for (const word of ["100.0%", "80.0%", "dbtruth: 1 regression, 11 unchanged", "confirmed 100.0%", "broken 80.0%"]) assert.ok(check.includes(word), `${screen}: no "${word}"`);
+  }
+  // A number changed in the README changes the picture; one that is gone stops the script.
+  assert.notDeepEqual(pictures(readme.replace("finds **100**", "finds **90**")), pictures(readme));
+  assert.throws(() => pictures(readme.replace("finds **100**", "finds some")), /README\.md's comparison/);
+  assert.throws(() => pictures(readme.replace("| broken 80.0% |", "| broken |")), /README\.md's comment/);
+});
+
+test("the README says in plain words, before its first section, what goes wrong and what dbtruth does about it", () => {
+  const head = read("README.md").slice(0, read("README.md").search(/^## /m));
+  const plain = /^\*\*In plain words:\*\* (.+)$/m.exec(head)?.[1];
+  assert.ok(plain, "no paragraph in plain words");
+  // For a reader who writes no SQL: none of its words, and no code.
+  assert.doesNotMatch(plain, /`|\b(?:SQL|JOIN|joins?|schema|foreign key|orphans?|MCP|CI)\b/i);
 });
 
 test("the pull request comment the README quotes is the one docs/check-and-ci.md shows, which a test compares with a real one", () => {

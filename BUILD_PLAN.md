@@ -398,6 +398,7 @@ Overview:
 | T13.4 | The column of a problem over two tables: a test | P2 |
 | T13.5 | Release 0.7.1 prepared | P0 |
 | T14.1 | The README links the Action | P2 |
+| T14.2 | The README for a reader who writes no SQL | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3661,6 +3662,27 @@ request" links its repository.
 link; a link to dbtruth itself; the link on a later mention only.
 
 **Acceptance.** A1 The first mention links the Action's repository.
+
+**Docs.** README, NOTES, CHANGELOG.
+
+#### T14.2 The README for a reader who writes no SQL (P1)
+
+**Why.** The README is right and dense. Someone who does not know what a join is
+cannot tell what goes wrong without dbtruth.
+
+**Build.** A paragraph in plain words before the first section. Pictures of the
+three questions, of the three steps, of an agent at work and of a pull request,
+drawn by `scripts/readme-images.mjs` with the page's own numbers. The quick start
+in numbered steps. Nothing the page says is dropped. The limit of 200 lines
+counts the lines to read, not a picture's markup.
+
+**Tests.** `test/readme.test.ts`: the plain words hold no term of the trade; the
+pictures show the numbers of the table and of the comment, and a number changed
+or gone on the page changes them or stops the script. Sabotage: a number written
+into the script; the plain words with a term; a picture left out of the page.
+
+**Acceptance.** A1 The plain words. A2 The pictures' numbers. A3 Every sentence
+and link of the page before is on it still (manual).
 
 **Docs.** README, NOTES, CHANGELOG.
 

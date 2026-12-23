@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="818" viewBox="0 0 400 818" role="img">
+<rect x="0.5" y="0.5" width="399" height="817" rx="12" fill="#151b23" stroke="#3d444d"/>
+<text x="16" y="32" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">1. Measure</text>
+<text x="16" y="304" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">2. Give it to your agent</text>
+<text x="16" y="576" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="start">3. Keep it true</text>
+<rect x="16.5" y="46.5" width="367" height="211" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<rect x="108.5" y="66.5" width="63" height="63" rx="6" fill="#151b23" stroke="#3d444d"/>
+<path d="M120 82h40M120 93h28M120 104h40M120 115h22" stroke="#3d444d" stroke-width="3" stroke-linecap="round"/>
+<rect x="228.5" y="66.5" width="63" height="63" rx="6" fill="#151b23" stroke="#3d444d"/>
+<path d="M240 82h40M240 93h28M240 104h40M240 115h22" stroke="#3d444d" stroke-width="3" stroke-linecap="round"/>
+<path d="M172 93H228" stroke="#338ced" stroke-width="2"/>
+<circle cx="200" cy="93" r="8" fill="#338ced"/><path d="M196.5 93l2.5 3l4.5 -5.5" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="30" y="158" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">Runs the joins of your database</text>
+<text x="30" y="177" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">on your own rows, read-only, and</text>
+<text x="30" y="196" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">writes which ones hold: context/</text>
+<rect x="30.5" y="216.5" width="339" height="27" rx="6" fill="#151b23" stroke="#3d444d"/>
+<text x="40" y="234.5" fill="#f0f6fc" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">npx dbtruth</text>
+<rect x="16.5" y="318.5" width="367" height="211" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<rect x="108.5" y="334.5" width="55" height="71" rx="6" fill="#151b23" stroke="#3d444d"/>
+<path d="M120 350h22" stroke="#338ced" stroke-width="3" stroke-linecap="round"/>
+<path d="M120 361h33M120 372h26M120 383h33M120 394h18" stroke="#3d444d" stroke-width="3" stroke-linecap="round"/>
+<path d="M174 370L198 370M192 375L198 370L192 365" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="208.5" y="342.5" width="83" height="55" rx="6" fill="#151b23" stroke="#3d444d"/>
+<text x="220" y="375" fill="#f0f6fc" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="15" font-weight="700" text-anchor="start">SQL</text>
+<circle cx="274" cy="370" r="8" fill="#338ced"/><path d="M270.5 370l2.5 3l4.5 -5.5" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="30" y="430" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">Your agent reads context/ before</text>
+<text x="30" y="449" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">it writes SQL, and stops guessing</text>
+<text x="30" y="468" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">from the names of columns.</text>
+<rect x="30.5" y="488.5" width="339" height="27" rx="6" fill="#151b23" stroke="#3d444d"/>
+<text x="40" y="506.5" fill="#f0f6fc" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">npx dbtruth init --skill</text>
+<rect x="16.5" y="590.5" width="367" height="211" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<rect x="108.5" y="606.5" width="183" height="71" rx="6" fill="#151b23" stroke="#3d444d"/>
+<circle cx="128" cy="627" r="8" fill="#338ced"/><path d="M124.5 627l2.5 3l4.5 -5.5" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M148 627h96" stroke="#3d444d" stroke-width="3" stroke-linecap="round"/>
+<circle cx="128" cy="656" r="8" fill="#dc3c3d"/><path d="M125 653l6 6m0 -6l-6 6" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="146" y="660.5" fill="#f0f6fc" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12.5" font-weight="600" text-anchor="start">dbtruth check</text>
+<text x="30" y="702" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">Data changes. The GitHub Action</text>
+<text x="30" y="721" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">measures again on every pull</text>
+<text x="30" y="740" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">request, and says what broke.</text>
+<rect x="30.5" y="760.5" width="339" height="27" rx="6" fill="#151b23" stroke="#3d444d"/>
+<text x="40" y="778.5" fill="#f0f6fc" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5" font-weight="400" text-anchor="start">FilipKalcic1/dbtruth-action@v1</text>
+<path d="M200 268L200 306M205 300L200 306L195 300" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M200 540L200 578M205 572L200 578L195 572" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
