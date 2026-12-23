@@ -103,7 +103,7 @@ to keep one comment on the pull request.
   `npm audit signatures` in a project that installed it checks that. The job
   that may publish installs nothing but npm: another one, which may only read,
   installs, tests and packs, and hands it the packed file.
-- `npm audit` had nothing to report on them when 0.7.2 was prepared
+- `npm audit` had nothing to report on them when 0.7.3 was prepared
   (2026-12-23). Up to 0.6.0 it named three advisories in the HTTP transport
   of `@modelcontextprotocol/server` and its authentication, which dbtruth
   never used: it serves MCP on stdio only.

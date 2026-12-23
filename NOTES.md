@@ -4947,7 +4947,7 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     Between the merge and that run the workflow step above names a version npm
     does not have yet, so the two belong close together.
 
-## Unreleased
+## 0.7.3 (2026-12-23)
 
 - **T15.1: what was measured and not said.** The files of `context/tables/` give
   every join that was measured, the rejected ones too; how many rows a confirmed
@@ -5061,7 +5061,8 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     `readme-troubleshooting` and `duplicate-both-ways`, T2.3's and T2.4's
     `prompt-b`, T3.1's `age-up-to-now` and T12.6's `prompts` named what is gone
     and name the tests that hold it now; T1.5's `readme-order` and T10.2's
-    `privacy` follow a sentence that moved. T7.1's `A5` asked for the output of
+    `privacy` follow a sentence that moved, and T10.2's `help` one of `--help`
+    that no longer speaks of a first request. T7.1's `A5` asked for the output of
     a live run in the documentation; it is now one that anyone can repeat, and a
     test compares it with a run.
   - **Deliberately not done.** No date in the file: the same data would give
@@ -5265,6 +5266,38 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     say: the advice stays the same. A rejected join's rows are not compared, since
     it is not one to use as it is. A primary key gets no `maxRowsPerKey` of 1: that
     would put a number no query returned into every declared join.
+
+- **T15.6: release 0.7.3 prepared.** Version 0.7.3 in `package.json`, the lock and the
+  workflow steps the README and `docs/check-and-ci.md` give, no tag; the "Unreleased"
+  sections of CHANGELOG and NOTES become 0.7.3, the CHANGELOG's with what to do when
+  upgrading at its head. The skill says what to do about a join that was looked at
+  only in part (T15.7, T15.8).
+  - **An older snapshot.** `check` was run on every snapshot 0.7.2 had written while this
+    version was made: of eight databases, 2,303 claims, all unchanged. Two more, of a
+    role that row level security keeps from the rows and of a run without time, had
+    claims that 0.7.2 could not measure, and those are told as such.
+  - **Tried with agents, twice.** None could query; each had the schema, the line `init`
+    gives for `CLAUDE.md`, and `context/` in its folder. The questions, their answers and
+    the way to score were older than this version.
+    - A business system of 418 tables that the model knows, with a model's claims, 24
+      questions. Right with the schema alone: 22 of 24. With 0.7.2's `context/`: 45 of 48.
+      With this one: 46 of 48. That shows no difference. It does show that all six agents
+      that had the README opened it before any table's file, and that none was misled.
+    - A made-up shop of 15 tables, `context/` made with no key, 30 questions, three times
+      each. With the schema alone: 75 of 90. With 0.7.2's: 79. With this one: 90. The ones
+      it gained are a status and a payment method spelled in several ways, and two
+      questions over a join nobody declared: `A join that neither names is not known to
+      hold` made each agent take a LEFT JOIN there.
+    - It is one model, few runs, and a shop made to have such problems. T15.3 was built
+      after this very shop's wrong answers, so it shows that the fix works, not how often a
+      database needs it.
+  - **Checks changed with this release.** T14.3's `version` check pinned 0.7.2 and now
+    takes any 0.x; its `changelog` check allowed one "Unreleased" section above 0.7.2 and
+    now allows any sections; its `audit` check takes any 0.x.
+  - **Deliberately not done.** Publishing, the tag and the release are the maintainer's:
+    run the release workflow with 0.7.3 once this is merged. Between the merge and that
+    run the workflow step above names a version npm does not have yet, so the two belong
+    close together.
 
 ## Where string matching does appear, and why it is syntax, not meaning
 

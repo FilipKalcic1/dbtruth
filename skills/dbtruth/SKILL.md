@@ -39,6 +39,9 @@ Without these tools, read the files in `context/` directly.
 - **Fans out**, or "may multiply rows": one row finds several there, so sums,
   counts and averages come out too high. Aggregate the other side first, or
   join on a distinct set of its keys.
+- "only the first rows", "sampled by whole pages" or "tested on 12 rows only":
+  the rest of the table was not looked at. Use LEFT JOIN, or count the rows
+  without a match where it matters.
 - a join shown "when column = 'value'" holds only on those rows: put the same
   condition in the query, and give it to `measure_join` too.
 - rows with no value in the from-column: an inner join drops them too.

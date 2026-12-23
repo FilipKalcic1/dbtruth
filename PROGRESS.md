@@ -8765,3 +8765,32 @@ of each lost point, in the format of section 4.7 of the plan.
   586 tests, 572 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
   PgBouncer; ci.yml runs those); on 18, 581 pass, 0 fail, 5 skipped.
 - Commit: T15.8: A join out of a table too large to read whole is measured on pages of it (score 100)
+
+## T15.6 Release 0.7.3 prepared
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T14.3 in NOTES and its checks.
+- `check` of this version on the snapshots 0.7.2 wrote: ten, of eight databases, 2,303
+  claims, all unchanged; two more held four claims 0.7.2 could not measure.
+- Tried with agents, on Sonnet. The protocol was written before each test and the
+  answers encrypted while it ran; the server was stopped, so no agent could query.
+  - 418 tables of a system the model knows, 24 questions of an earlier test, 8 to an
+    agent. Schema alone, 3 agents: 22 of 24. 0.7.2's `context/`, 6 agents: 45 of 48.
+    This version's, 6 agents: 46 of 48. No difference shown. Two breakdowns were judged
+    by hand, before it was known whose they were.
+  - A made-up shop of 15 tables, `context/` made with no key, 30 questions of an earlier
+    test, one agent for all of them, three runs of each kind. Schema alone: 15 of 30 on
+    what dbtruth measures and 60 of 60 on the rest. 0.7.2's: 19 and 60. This version's:
+    30 and 60.
+  - The files' access times say who opened what: each of the nine agents that had a
+    README opened it before any table's file.
+- Sabotage: a workflow step left at 0.7.2, and a page that promises something for a
+  release already out, each red in `test/readme.test.ts` and green once restored.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  586 tests, 572 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
+  PgBouncer; ci.yml runs those); on 18, 581 pass, 0 fail, 5 skipped.
+- `npm run acceptance`, every task: 1,260 checks passed. It found one that this
+  phase had left behind, T10.2's `help`, which quoted `--help`'s old words; it is
+  moved, and NOTES says so under T15.2. The fourteen others that failed need what the
+  run did not have: nine of T12.6 pass on Postgres 18, and T8.1's four and T12.4's one
+  need PgBouncer, which ci.yml has.
+- Commit: T15.6: Release 0.7.3 prepared (score 100)

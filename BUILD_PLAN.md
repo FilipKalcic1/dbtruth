@@ -4030,7 +4030,8 @@ the maintainer's.
 
 **Acceptance.** A1 `npm run verify`, on Postgres 16 and in CI on every version.
 A2 The workflow steps name 0.7.3. A3 `check` reads a snapshot 0.7.2 wrote as
-unchanged (manual: how many claims).
+unchanged (manual: how many claims). A4 An agent with the new `context/` opens its
+README first, and answers no worse than one with 0.7.2's (manual: the scores).
 
 ---
 

@@ -537,12 +537,12 @@ export function isTimeColumn(c: { type: string; dated?: true }): boolean {
   return c.dated === true || isTimeType(c.type);
 }
 
-/** smallint, integer or bigint, as the catalog writes a column's type; an array of them, or a domain over one, is not. */
 /** Whether a type compares its values without regard to case: citext, in whatever schema the extension is. */
 export function isCaselessType(type: string): boolean {
   return /(?:^|\.)citext$/.test(type);
 }
 
+/** smallint, integer or bigint, as the catalog writes a column's type; an array of them, or a domain over one, is not. */
 export function isIntegerType(type: string): boolean {
   return ["smallint", "integer", "bigint"].includes(type.trim().toLowerCase());
 }

@@ -3,7 +3,18 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.7.3 (2026-12-23)
+
+**Upgrading.** Run `npx dbtruth` once more and commit `context/`: it has a
+`README.md` now, whoever runs it, with an API key or without. `check` reads what
+0.7.0 to 0.7.2 wrote, and measures better than they did: it can report as
+`regression` a join that they called good on a table's oldest rows alone, and
+once as `changed` one whose rows per key they could not count. Neither is a
+change in your data, and the run you commit has the right numbers. A run without
+an API key can exit `2` where it exited `0`, for a column that spells one value
+in several ways; a script may have to expect that. If you installed the skill,
+`npx dbtruth init --skill --force` replaces it with this version's. In a
+workflow, set `dbtruth-version` to 0.7.3.
 
 - **Every run writes `context/README.md`**, the file an agent reads first, with
   an API key, with `--claims` or with neither, and on a database of any size.
