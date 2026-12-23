@@ -2,10 +2,11 @@
 // without a model, the claims the schema states itself.
 
 import type { AskOptions, Model } from "./model.js";
-import { claimsSchema, type Claims, type Extract } from "./schemas.js";
+import { claimsSchema, columnsOf, type Claims, type Extract, type Relationship, type Table } from "./schemas.js";
 
-export function contextualize(model: Model, extract: Extract, options?: AskOptions): Promise<Claims> {
-  return model.ask("contextualize", extract, claimsSchema(extract.tables), options);
+/** The model's claims from what it is sent, their names and bases read against every table there is, sent or not. */
+export function contextualize(model: Model, sent: Extract, tables: Table[], options?: AskOptions): Promise<Claims> {
+  return model.ask("contextualize", sent, claimsSchema(tables), options);
 }
 
 /**
@@ -33,4 +34,21 @@ export function declaredClaims(extract: Extract): Claims {
     })),
   ]);
   return claimsSchema(extract.tables).parse({ relationships });
+}
+
+/**
+ * An answer's claims, and beside them the joins the schema declares that it leaves out: a model is told to propose every
+ * one, but it forgets some, and proposes none of a table there was no room to send. A run with an answer then says no
+ * less of the schema than one without.
+ */
+export function withDeclared(claims: Claims, extract: Extract): Claims {
+  const claimed = new Set(claims.relationships.map(columnByColumn));
+  const left = declaredClaims(extract).relationships.filter((r) => !claimed.has(columnByColumn(r)));
+  return { ...claims, relationships: [...claims.relationships, ...left] };
+}
+
+/** A join by its two tables and its pairs of columns, in whatever order a claim gives them. */
+function columnByColumn({ from, to, when }: Relationship): string {
+  const others = columnsOf(to);
+  return JSON.stringify([from.table, to.table, columnsOf(from).map((c, i) => JSON.stringify([c, others[i]])).sort(), when ? [when.column, when.equals] : null]);
 }

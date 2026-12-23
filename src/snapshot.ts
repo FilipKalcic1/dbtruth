@@ -34,8 +34,8 @@ export function schemaOf(catalog: CatalogRelation[]): Snapshot["schema"] {
 }
 
 /**
- * The snapshot of a run. The catalog, not the extract, gives the schema: a relation skipped over budget or dropped to
- * fit the model has no columns in the extract, and is listed all the same, marked as not examined.
+ * The snapshot of a run. The catalog, not the extract, gives the schema: a relation skipped over budget has no columns in
+ * the extract, and is listed all the same, marked as not examined.
  */
 export function toSnapshot(verified: Verified, catalog: CatalogRelation[], cfg: Config, meta: { toolVersion: string; serverVersionNum: number }, hide: string[] = []): Snapshot {
   const examined = new Set(verified.tables.map((t) => t.name));

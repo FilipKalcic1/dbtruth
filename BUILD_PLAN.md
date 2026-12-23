@@ -403,7 +403,7 @@ Overview:
 | T15.1 | What was measured and not said | P0 |
 | T15.2 | `context/README.md` on every run, from the measurements | P0 |
 | T15.3 | Spellings counted on every run, with a model or without | P1 |
-| T15.4 | A relation the model has no room for is measured all the same | P1 |
+| T15.4 | Every declared join is measured, whatever a model had room for or left out | P1 |
 | T15.5 | The rows a join multiplies: counted without an index, said when not, watched by `check` | P0 |
 | T15.6 | Release 0.7.3 prepared | P0 |
 
@@ -3847,27 +3847,36 @@ before the claims.
 
 **Docs.** README, `docs/`, NOTES, CHANGELOG.
 
-#### T15.4 A relation the model has no room for is measured all the same (P1)
+#### T15.4 Every declared join is measured, whatever a model had room for or left out (P1)
 
 **Why.** Over the model's input limit whole tables are dropped from what it is
-sent, and with them from everything else: no file, no size, no declared join. A
-run with a key then knows less of a large database than one without.
+sent, and with them from everything else: no file, no size, no declared join. And
+a model is told to propose every declared join, and may forget some, as an agent
+that answers in its place may. Either way a run with a model then knows less than
+one without: the README lists fewer tables, and says of a join the server itself
+enforces that it is not known to hold.
 
 **Build.** Only the request is trimmed. Every relation examined keeps its file
-and its size, and the joins that those not sent declare are measured as a run
-without a model measures them.
+and its size. The joins the schema declares and the answer leaves out are measured
+beside the claims, as a run without a model measures them.
 
 **Edge cases.** A join declared between a relation that was sent and one that was
-not; one the model proposed as well: measured once.
+not; one the answer proposed as well, with its columns in another order; an answer
+with no claim at all.
 
-**Tests.** The fixture at a limit of 500 tokens. Sabotage: the trimmed extract
-measured; the declared joins of what was not sent left out.
+**Tests.** The fixture at a limit of 500 tokens, and with answers that leave the
+declared joins out. Sabotage: the trimmed extract measured; the declared joins left
+to the answer; one measured twice.
 
-**Acceptance.** A1 Every relation examined has its file, its size and its
-declared joins measured, whatever the request had room for. A2 The request is no
-larger than before, and the line that announces it still says what was dropped.
+**Acceptance.**
+- A1 Every relation examined has its file and its size, whatever the request had
+  room for.
+- A2 Every join the schema declares is measured on every run, once.
+- A3 The request is no larger than before, and the line that announces it still says
+  what was dropped.
+- A4 Tests that expect the answer's claims alone change; NOTES names each.
 
-**Docs.** `docs/setup.md`, NOTES, CHANGELOG.
+**Docs.** `docs/setup.md`, `docs/agents.md`, NOTES, CHANGELOG.
 
 #### T15.5 The rows a join multiplies: counted without an index, said when not, watched by `check` (P0)
 

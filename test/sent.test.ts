@@ -259,7 +259,11 @@ test("--claims measures the joins an agent's answer proposes, one no foreign key
     assert.equal(lines.at(-1), fromAgentLine("answer.md"));
     assert.equal(run.stdout, "");
     const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
-    assert.deepEqual(Object.keys(snapshot.verdicts), ["relationship:orders.customer_id->customers.id", "suspicion:inconsistent_values:orders.status"], "the answer's claims, and the one column with several spellings, which a run finds on its own");
+    assert.deepEqual(
+      Object.keys(snapshot.verdicts).sort(),
+      [...(await declaredJoins(FIXTURE_URL)), "relationship:orders.customer_id->customers.id", "suspicion:inconsistent_values:orders.status"].sort(),
+      "the answer's claim, and what a run measures with nobody to propose it: the declared joins, and the one column with several spellings",
+    );
     assert.equal(snapshot.verdicts["relationship:orders.customer_id->customers.id"]!.status, "broken");
     assert.match(readFileSync(join(cwd, "context", "tables", "orders.md"), "utf8"), /^One row per order a customer placed\. \(inferred\)$/m);
     assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["README.md", "snapshot.json", "tables"], "no ENTITIES.md, since the answer names none");

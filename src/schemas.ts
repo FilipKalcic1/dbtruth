@@ -58,7 +58,7 @@ export type Table = {
 export type Extract = {
   database: string; // name only, never the URL
   tables: Table[];
-  skipped: string[]; // over budget, or dropped to fit the model's input
+  skipped: string[]; // over budget, and in what a model is sent also those dropped to fit its input
   schemaTokens: number; // size of the schema-only serialization
   unmatchedReveal: string[]; // --reveal entries that named no column
   unmatchedHide?: string[]; // --hide entries that named no column
@@ -333,7 +333,7 @@ export type Verified = {
   verdicts: Record<string, Verdict>;
   fitsInContext: boolean;
   tables: TableFacts[];
-  /** the relations left out, over the budget or to fit the model's input; absent when none was */
+  /** the relations not examined, over the budget; absent when none was */
   skipped?: string[];
 };
 
@@ -387,7 +387,7 @@ export const SnapshotSchema = z.object({
         schema: z.string(),
         kind: RelationKindSchema,
         columns: z.array(z.tuple([z.string(), z.string()])), // [name, type], in the table's order
-        examined: z.literal(false).optional(), // skipped over budget, or dropped to fit the model's input
+        examined: z.literal(false).optional(), // skipped over budget; up to 0.7.2 also dropped to fit the model's input
       }),
     ),
   }),

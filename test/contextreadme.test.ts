@@ -278,7 +278,7 @@ test("what was not measured is counted by its reason, and the relations left out
     [join("d", "x_id", "x", "id"), verdict("unverifiable", {}, "permission denied for table d")],
   ];
   const v = measured([facts("x")], joins, [[{ kind: "inconsistent_values", tables: ["a"], column: "state", detail: "x" }, empty]], { skipped: ["y", "z"], relations: "1 table, 2 not examined" });
-  assert.deepEqual(sections(readme(v))[UNMEASURED]!.lines, ["2 relations, not examined: y, z", "3 joins: no non-null rows to test", "1 join: permission denied for table d", "1 suspicion: no non-null rows to test"]);
+  assert.deepEqual(sections(readme(v))[UNMEASURED]!.lines, ["2 relations not examined, for lack of time (a higher --budget-seconds reads them): y, z", "3 joins: no non-null rows to test", "1 join: permission denied for table d", "1 suspicion: no non-null rows to test"]);
 });
 
 test("the numbers of a problem are told of the relations they were measured over, and of no other the suspicion names", () => {
@@ -411,7 +411,7 @@ test("a database with nothing in it, with nothing examined, with views alone or 
   assert.match(none, /^# x\n\nMeasured by dbtruth on the rows of this Postgres database: no relations\. /);
   assert.match(none, /No join was measured, so none is known to hold\.\n$/);
   const skipped = readme({ ...nothing, relations: "no relations, 2 not examined", skipped: ["a", "b"] });
-  assert.deepEqual(sections(skipped), { [UNMEASURED]: { count: 1, about: "Nothing here says whether these hold.", lines: ["2 relations, not examined: a, b"] } });
+  assert.deepEqual(sections(skipped), { [UNMEASURED]: { count: 1, about: "Nothing here says whether these hold.", lines: ["2 relations not examined, for lack of time (a higher --budget-seconds reads them): a, b"] } });
   assert.deepEqual(sections(readme(measured([facts("v", { kind: "view", rowEstimate: 9, primaryKey: null })], [])))[RELATIONS]!.lines, ["v: view, ~9 rows"]);
   const bare = measured([facts("a", { rowEstimate: 0 }), facts("b", { rowEstimate: 0 })], []);
   assert.deepEqual(Object.keys(sections(readme(bare))), [EMPTY]);

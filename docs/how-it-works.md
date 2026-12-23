@@ -18,8 +18,9 @@ Postgres --> (1) EXTRACT --> Extract --> (2) CONTEXTUALIZE --> Claims
 
 The model proposes (2). The database checks (1, 3). What is written (4) is
 rendered from what was checked, and no model is asked again.
-Every relationship the model proposes is measured: the share of rows in the
-from-column that find a match in the to-column. Only the from-table is
+Every relationship the model proposes is measured, and every join a foreign key
+declares, proposed or not: the share of rows in the from-column that find a
+match in the to-column. Only the from-table is
 sampled, row by row (`TABLESAMPLE BERNOULLI`), and each sampled value is
 looked up in the whole to-table with a plain `NOT EXISTS`, so an orphan is a
 value the target does not hold at all, never one a sample of it happened to

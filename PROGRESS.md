@@ -8705,3 +8705,22 @@ of each lost point, in the format of section 4.7 of the plan.
   566 tests, 552 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
   need PgBouncer; ci.yml runs those); on 18, 561 pass, 0 fail, 5 skipped.
 - Commit: T15.3: Values spelled in several ways are found on every run (score 100)
+
+## T15.4 Every declared join is measured, whatever a model had room for or left out
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `run()` in `src/cli.ts` from the
+  extract to the summary; `fitToContext`; `claimsSchema`; every test that counts
+  the claims of a run on the fixture.
+- Found while T15.2's README was tested over the input limit: two of eleven
+  relations had a file. The nine others had just been sampled.
+- Tests first, two, both red: one finds two files where eleven are due, the other
+  no declared join for an answer without claims. With the code in place 27 more
+  were red, each for a count that the fixture's declared joins raise; NOTES names
+  them. None was changed for another reason.
+- Sabotage, ten, each red: see `acceptance/manual.json`. Two were green at first:
+  names read against the tables sent, and a join under a condition taken for the
+  declared one. Both tests were made to notice.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  568 tests, 554 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those); on 18, 563 pass, 0 fail, 5 skipped.
+- Commit: T15.4: Every declared join is measured, whatever a model had room for (score 100)

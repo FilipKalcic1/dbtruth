@@ -111,6 +111,18 @@ test("A1 the written files and the model's input name the whole key, and carry n
   for (const text of [...requests, JSON.stringify(verified), visits, file("README.md")]) assert.doesNotMatch(text, CANARY);
 });
 
+test("a declared key claimed with its columns in another order is that key: measured once, and not again beside the claim", LIMIT, async () => {
+  const turned = claim("offices", ["region_code", "country"], "regions", ["code", "country"]);
+  const { snapshot, err, file } = await offline(COMPOSITE_URL, { relationships: [turned] });
+  assert.match(err.find((l) => l.startsWith("contextualize: "))!, / 1 claims to test/);
+  assert.deepEqual(snapshot.claims.relationships.map((r) => [relationshipId(r), r.basis]), [[relationshipId(turned), "stated"]]);
+  assert.equal(file("tables/offices.md").match(/ -> regions\./g)?.length, 1, file("tables/offices.md"));
+  // Its columns crossed over, a claim is another join, which no key declares; the key is measured beside it.
+  const crossed = claim("offices", ["country", "region_code"], "regions", ["code", "country"]);
+  const both = await offline(COMPOSITE_URL, { relationships: [crossed] });
+  assert.deepEqual(both.snapshot.claims.relationships.map((r) => [relationshipId(r), r.basis]).sort(), [[relationshipId(crossed), "inferred"], [relationshipId(declared), "stated"]].sort());
+});
+
 test("A2 check reports a two-column relationship that breaks after the snapshot", LIMIT, async (t) => {
   const copy = await copyOfFixture(t, "composite_template");
   // The snapshot is taken while the server still enforces the declared key, so it is confirmed at 40 of 40.

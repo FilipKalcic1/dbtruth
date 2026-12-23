@@ -562,7 +562,7 @@ function notMeasured(v: Verified, joins: Verdict[]): Line[] {
     return [...reasons].sort(([a, x], [b, y]) => y - x || byCodeUnits(a, b)).map(([reason, n]) => ({ text: `${plural(n, what)}: ${reason}`, weight: n }));
   };
   return [
-    ...(skipped.length > 0 ? [{ text: `${plural(skipped.length, "relation")}, not examined: ${cut(skipped.join(", "))}`, weight: Infinity }] : []),
+    ...(skipped.length > 0 ? [{ text: `${plural(skipped.length, "relation")} not examined, for lack of time (a higher --budget-seconds reads them): ${cut(skipped.join(", "))}`, weight: Infinity }] : []),
     ...byReason("join", joins.filter(({ measurement }) => measurement.numbers.hit === undefined)),
     ...byReason("suspicion", suspicions),
   ];

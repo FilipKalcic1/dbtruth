@@ -258,7 +258,7 @@ test("the fixture's inferred quantity join is confirmed, and says it would also 
   const { status, measurement } = verified.verdicts[relationshipId(QUANTITY)]!;
   assert.deepEqual([status, pick(measurement.numbers, ["total", "hits", "hit", "candidates", "alsoFits"])], ["confirmed", { total: 1200, hits: 1200, hit: 1, candidates: 5, alsoFits: 5 }]);
   assert.deepEqual(arms(measurement.query), ["customers", "order_items", "orders", "products_legacy", "vehicles"], "every integer key but the target: cars is empty, and events has two columns");
-  assert.ok(err.includes("relationships: 2 confirmed, 1 on weak evidence, 1 broken, 2 rejected, 0 unverifiable, 1 empty"), err.join("\n"));
+  assert.ok(err.includes("relationships: 3 confirmed, 1 on weak evidence, 1 broken, 2 rejected, 0 unverifiable, 1 empty"), err.join("\n"));
   const line = "- order_items.quantity -> products.id: confirmed on weak evidence, 100.0% of 1200 sampled rows match, but the same values would also match 5 other keys, so the match alone does not prove this join (inferred).";
   for (const table of ["order_items", "products"]) assert.ok(file(`tables/${table}.md`).split("\n").includes(line), `${table}.md`);
   // And the README lists it apart from the joins that hold.
@@ -328,7 +328,7 @@ test("keys are judged in the database: a key never analyzed is piloted, an empti
   }
   // 2^53 to 2^53 + 9, all in serials, and one below serial_refs' lowest key, which a double would round up to it.
   const SERIAL = claim("serial_refs", "serial_id", "serials");
-  // Each join's numbers, then the summary's line, which counts a join on weak evidence apart from the confirmed ones, and only where another key holds its values.
+  // Each join's numbers, then the summary's line, which counts a join on weak evidence apart from the confirmed ones, and only where another key holds its values. The fixture's three declared joins are among the confirmed.
   const weighed = async (flags: Overrides) => {
     const { verified, err } = await offline(copy.url, { relationships: [QUANTITY, SERIAL] }, flags);
     const numbers = [QUANTITY, SERIAL].map((r) => pick(verified.verdicts[relationshipId(r)]!.measurement.numbers, ["hit", "candidates", "alsoFits"]));
@@ -337,10 +337,10 @@ test("keys are judged in the database: a key never analyzed is piloted, an empti
   // The keys, in catalog order: customers, fresh, gone, ledger, order_items, orders, products, products_legacy,
   // serial_refs, serials, sparse, vehicles, wide. The catalog cannot size fresh, so a pilot counts its 1,000 rows; gone
   // is empty, sparse fills 100 of 991 and wide 2 of 2^64.
-  assert.deepEqual(await weighed({}), [{ hit: 1, candidates: 9, alsoFits: 7 }, { hit: 1, candidates: 9, alsoFits: 0 }, "relationships: 1 confirmed, 1 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"], "quantity fits all but serials and serial_refs; the serials fit none, so only quantity is on weak evidence");
-  assert.deepEqual(await weighed({ denseKeyShare: 0 }), [{ hit: 1, candidates: 11, alsoFits: 9 }, { hit: 1, candidates: 11, alsoFits: 1 }, "relationships: 0 confirmed, 2 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"], "any key but an empty one counts, and wide holds every value");
-  assert.deepEqual(await weighed({ weakEvidenceMaxCandidates: 3 }), [{ hit: 1, candidates: 2, alsoFits: 2 }, { hit: 1, candidates: 2, alsoFits: 0 }, "relationships: 1 confirmed, 1 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"], "customers, fresh and gone are probed");
-  assert.deepEqual(await weighed({ weakEvidenceMaxCandidates: 0 }), [{ hit: 1, candidates: undefined, alsoFits: undefined }, { hit: 1, candidates: undefined, alsoFits: undefined }, "relationships: 2 confirmed, 0 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"]);
+  assert.deepEqual(await weighed({}), [{ hit: 1, candidates: 9, alsoFits: 7 }, { hit: 1, candidates: 9, alsoFits: 0 }, "relationships: 4 confirmed, 1 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"], "quantity fits all but serials and serial_refs; the serials fit none, so only quantity is on weak evidence");
+  assert.deepEqual(await weighed({ denseKeyShare: 0 }), [{ hit: 1, candidates: 11, alsoFits: 9 }, { hit: 1, candidates: 11, alsoFits: 1 }, "relationships: 3 confirmed, 2 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"], "any key but an empty one counts, and wide holds every value");
+  assert.deepEqual(await weighed({ weakEvidenceMaxCandidates: 3 }), [{ hit: 1, candidates: 2, alsoFits: 2 }, { hit: 1, candidates: 2, alsoFits: 0 }, "relationships: 4 confirmed, 1 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"], "customers, fresh and gone are probed");
+  assert.deepEqual(await weighed({ weakEvidenceMaxCandidates: 0 }), [{ hit: 1, candidates: undefined, alsoFits: undefined }, { hit: 1, candidates: undefined, alsoFits: undefined }, "relationships: 5 confirmed, 0 on weak evidence, 0 broken, 0 rejected, 0 unverifiable, 0 empty"]);
 });
 
 test("a branch is weighed on its own rows, and check measures a weighed join again with the same numbers", LIMIT, async () => {
@@ -373,7 +373,7 @@ test("a branch is weighed on its own rows, and check measures a weighed join aga
   const checked: string[] = [];
   const code = await runCheck({ url: FIXTURE_URL, snapshot: SNAPSHOT, failOn: "regression", json: false, flags: {}, cwd: fixture.cwd, env: {}, out: () => {}, err: (line) => checked.push(line) });
   assert.equal(code, 0);
-  assert.deepEqual(checked, ["check fixture: 14 unchanged"]);
+  assert.deepEqual(checked, ["check fixture: 15 unchanged"]);
   const { report } = await recorded(FIXTURE_URL, blank(fixture.snapshot));
   assert.deepEqual(Object.fromEntries(report.claims.map((c) => [c.id, c.after])), fixture.snapshot.verdicts, "the query and the numbers of every weighed join included");
 });

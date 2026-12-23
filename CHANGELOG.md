@@ -21,6 +21,12 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   about 40% less time, and `--dry-run` shows everything it sends. What was
   measured is no longer sent. The model's advice across tables, in its own
   words, is gone with it.
+- **A schema too large for the model loses nothing but the model's words.** Up to
+  0.7.2 the tables dropped from the request to fit the model's input were dropped
+  from `context/` too, with no file, no size and no join. They are read, measured
+  and written like the rest now. And every join a foreign key declares is
+  measured on every run: before, one that the model, or your agent with
+  `--claims`, left out of its answer was in no file.
 - `context/ENTITIES.md` is there when a model or your agent said what the
   database is about, with `--claims` too, and is written from what it said.
 - The relations' count reads `9 tables, 1 of them partitioned, 1 view`, where

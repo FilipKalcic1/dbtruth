@@ -20,6 +20,8 @@ const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@loca
 const TSX = import.meta.resolve("tsx");
 const CLI = new URL("../src/cli.ts", import.meta.url);
 const CANARY = /canary-pii/i;
+/** The joins the fixture's foreign keys declare. */
+const DECLARED = ["relationship:order_items.order_id->orders.id", "relationship:order_items.product_id->products.id", "relationship:vehicles.customer_id->customers.id"];
 
 test("the whole loop on the fixture, offline: verdicts, files, exit code, no personal data sent", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-it-"));
@@ -415,11 +417,13 @@ test("every full run writes context/snapshot.json, and it validates", { timeout:
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   assert.equal(full.snapshot.toolVersion, version);
 
-  // Without claims, with the budget spent before the first relation, with most relations dropped to fit the model, and
+  // Without claims, with the budget spent before the first relation, with most relations left out of the request, and
   // as the reader role, which may only SELECT.
   const unclaimed = await snapshotOf({});
   const found = [{ kind: "inconsistent_values", tables: ["orders"], column: "status", detail: "" }];
-  assert.deepEqual(unclaimed.snapshot.claims, { entities: [], tables: [], relationships: [], suspicions: found, questions: [] }, "none but what a run finds with no one to claim it");
+  const { relationships, ...others } = unclaimed.snapshot.claims;
+  assert.deepEqual(others, { entities: [], tables: [], suspicions: found, questions: [] }, "none but what a run finds with no one to claim it");
+  assert.deepEqual(relationships.map((r) => [relationshipId(r), r.basis]), DECLARED.map((id) => [id, "stated"]));
   const skipped = await snapshotOf(cannedClaims, { flags: { budgetSeconds: 0 } });
   assert.ok(skipped.snapshot.schema.relations.every((r) => r.examined === false && r.columns.length > 0), "every relation listed, with its columns, and none examined");
   assert.ok(skipped.err.includes("relations: no relations, 11 not examined"), skipped.err.join("\n"));
@@ -429,9 +433,7 @@ test("every full run writes context/snapshot.json, and it validates", { timeout:
   );
   assert.ok(full.err.every((line) => !line.startsWith("not examined:")), "nothing to name when every relation was examined");
   const fitted = await snapshotOf(cannedClaims, { flags: { modelMaxInputTokens: 500 } });
-  const sent = (JSON.parse((JSON.parse(fitted.requests[0]!) as { messages: { content: string }[] }).messages[0]!.content) as Extract).tables.map((t) => t.name);
-  assert.ok(sent.length < 11, `${sent.length} relations sent`);
-  assert.deepEqual(fitted.snapshot.schema.relations.filter((r) => r.examined === undefined).map((r) => r.name), [...sent].sort(), "those the model was sent, and no others");
+  assert.ok(fitted.snapshot.schema.relations.every((r) => r.examined === undefined), "one the model had no room for is examined all the same");
   const reader = await snapshotOf(cannedClaims, { url: FIXTURE_URL.replace("dbtruth:dbtruth@", "reader:reader@") });
   assert.deepEqual(reader.err.filter((line) => line.startsWith("WARNING:")), []);
 
@@ -442,17 +444,45 @@ test("every full run writes context/snapshot.json, and it validates", { timeout:
   }
 });
 
-test("over the model's input limit too, a run writes the README, and names in it what it did not examine", { timeout: 60_000 }, async () => {
-  // Up to 0.7.2 a database whose verdicts were too long for the second request got none.
-  const { cwd, err } = await offline(cannedClaims, { flags: { modelMaxInputTokens: 500 } });
+test("a relation the model had no room for has its file, its size and its declared joins measured like any other", { timeout: 60_000 }, async () => {
+  // Up to 0.7.2 it was in nothing but the snapshot's list of relations, marked as not examined.
+  // The answer proposes a join from one of them all the same, to one it was sent, and in its own words.
+  const guess = { from: { table: "public.Vehicles", column: "customer_id" }, to: { table: "customers", column: "id" }, basis: "inferred", confidence: 0.4, reason: "named like it" };
+  const { cwd, err, requests } = await offline({ relationships: [guess] }, { flags: { modelMaxInputTokens: 500 } });
+  const sent = (JSON.parse((JSON.parse(requests[0]!) as { messages: { content: string }[] }).messages[0]!.content) as Extract).tables.map((t) => t.name);
+  assert.ok(sent.length > 0 && sent.length < 11 && sent.includes("customers") && !sent.includes("vehicles"), `sent: ${sent.join(", ")}`);
+  assert.match(err.find((l) => l.startsWith("Sending to "))!, new RegExp(`${sent.length} relations .* \\(${11 - sent.length} skipped\\).*; sample rows, value lists and ${11 - sent.length} tables dropped to fit the model's input limit\\. `), "the request is as small as it was, and the line still says what is not in it");
+  assert.equal(readdirSync(join(cwd, "context", "tables")).length, 11);
   const readme = readFileSync(join(cwd, "context", "README.md"), "utf8");
-  const [, count, names] = /^- (\d+) relations, not examined: (.+)$/m.exec(readme) ?? [];
-  const files = readdirSync(join(cwd, "context", "tables")).map((name) => name.replace(/\.md$/, ""));
-  assert.ok(count !== undefined && names !== undefined, readme);
-  assert.equal(Number(count) + files.length, 11);
-  assert.deepEqual([...names.split(", "), ...files].sort(), ["audit_log", "cars", "customers", "events", "order_items", "order_totals", "orders", "products", "products_legacy", "shipped_orders", "vehicles"]);
-  assert.match(readme, new RegExp(`^Measured by dbtruth on the rows of this Postgres database: .*, ${count} not examined\\. `, "m"));
-  assert.ok(err.includes(`files written: ${files.length + 3} under ./context/`), "the README, ENTITIES.md and the snapshot beside them");
+  assert.match(readme, /: 9 tables, 1 of them partitioned, 1 view, 1 materialized view\. /);
+  assert.doesNotMatch(readme, /not examined/);
+  for (const name of ["audit_log", "products_legacy", "order_items"]) assert.match(readme, new RegExp(`^- ${name}: ~\\d+ rows`, "m"));
+  const snapshot = readSnapshot(cwd, SNAPSHOT);
+  if (typeof snapshot === "string") assert.fail(snapshot);
+  assert.ok(snapshot.schema.relations.every((r) => r.examined === undefined), "each was examined");
+  assert.deepEqual(Object.keys(snapshot.verdicts).filter((id) => id.startsWith("relationship:")).sort(), DECLARED);
+  assert.ok(snapshot.claims.relationships.every((r) => r.basis === "stated"), "the one proposed is the declared one, under the schema's own names");
+});
+
+test("every join the schema declares is measured on every run, once, whether the answer proposes it or not", { timeout: 60_000 }, async () => {
+  const verdicts = async (claims: object, count: number) => {
+    const { cwd, err } = await offline(claims);
+    // Counted here as well: a claim held twice has one id, and so one verdict in the snapshot.
+    assert.match(err.find((l) => l.startsWith("contextualize: "))!, new RegExp(` ${count} claims to test`));
+    const snapshot = readSnapshot(cwd, SNAPSHOT);
+    if (typeof snapshot === "string") assert.fail(snapshot);
+    return Object.entries(snapshot.verdicts).filter(([id]) => id.startsWith("relationship:"));
+  };
+  const left = await verdicts({}, 3);
+  assert.deepEqual(left.map(([id]) => id).sort(), DECLARED, "an answer with no claim at all");
+  assert.ok(left.every(([, v]) => v.status === "confirmed"));
+  // One of the three proposed, as inferred, and a join nothing declares.
+  const items = { from: { table: "order_items", column: "order_id" }, to: { table: "orders", column: "id" }, basis: "inferred", confidence: 0.4, reason: "named like it" };
+  const some = await verdicts({ relationships: [items, cannedClaims.relationships[0]] }, 4);
+  assert.deepEqual(some.map(([id]) => id).sort(), [...DECLARED, "relationship:orders.customer_id->customers.id"].sort());
+  // Of a part of its rows, a claim does not stand for the whole join.
+  const part = { from: { table: "vehicles", column: "customer_id" }, to: { table: "customers", column: "id" }, when: { column: "make", equals: "Ford" }, basis: "stated", confidence: 1, reason: "the Fords" };
+  assert.deepEqual((await verdicts({ relationships: [part] }, 4)).map(([id]) => id).sort(), [...DECLARED, "relationship:vehicles.customer_id->customers.id[make=Ford]"].sort());
 });
 
 test("the same claims give the same files, whether the API or the user's own agent wrote them", { timeout: 60_000 }, async () => {

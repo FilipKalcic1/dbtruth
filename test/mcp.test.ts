@@ -493,7 +493,7 @@ test("check through the server reports as the check command does, and without a 
   assert.equal(code, 0, err.join("\n"));
   const [lines, json] = texts(reply);
   assert.equal(lines, err.join("\n"));
-  assert.equal(lines, "check fixture: 13 unchanged");
+  assert.equal(lines, "check fixture: 15 unchanged");
   const report = JSON.parse(json!) as unknown;
   assert.deepEqual(report, JSON.parse(out.join("\n")));
   assert.deepEqual(CheckReportSchema.parse(report), report, "the report T3.3 describes");

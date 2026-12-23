@@ -5111,6 +5111,46 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     tell an agent to write. A search cut short by the budget is not reported: the
     README claims no column clean.
 
+- **T15.4: every declared join is measured on every run, and only the request is
+  trimmed to the model's input.** `fitToContext` still gives what is sent; what is
+  measured and written is the whole extract, and `withDeclared` puts the declared
+  joins an answer leaves out beside its claims.
+  - **Why.** Over the model's input limit `fitToContext` dropped tables from what is
+    sent, and since 0.1.6 the run went on with the trimmed extract: a dropped table
+    had no file, no size and no join, and was `not examined` in the snapshot though
+    its columns had just been sampled. The larger the database, the less of it was
+    in `context/`. And a run with an answer measured what the answer proposed. The
+    prompt tells the model to propose every declared join; when it forgets one, the
+    README said of a join the server enforces that it is not known to hold, while a
+    run without a key listed it.
+  - **Compared by pairs of columns**, not by the claim's name, since a claim may give a
+    key's columns in another order and is that key all the same. Crossed over, or
+    under a condition, it is another join, and the declared one is measured beside it.
+  - **Names and bases are read against every table**, sent or not. A model meets the
+    name of a table it was not sent in a foreign key or a view's definition, and may
+    propose a join from it.
+  - **`not examined` has one reason left, the time**, so its line in the README says so
+    and names the setting that gives more.
+  - **Tests changed.** `over the model's input limit too, a run writes the README, and
+    names in it what it did not examine` pinned the loss and gives way to `a relation
+    the model had no room for has its file, its size and its declared joins measured
+    like any other`; T2.2's `writer-not-sent` and T15.2's `A1-with-a-model` name that
+    one now. `every full run writes context/snapshot.json` expected only the
+    relations sent to be examined. Counts that rose by the fixture's declared joins,
+    two beside the canned claims and three beside those that name none: in
+    `test/eval.test.ts` the canned run's score and the missing key claimed of a view;
+    in `test/joins.test.ts` the summary's line, `keys are judged in the database` and
+    the count of `check`; in `test/mcp.test.ts` that count; in `test/remeasure.test.ts`
+    every `unchanged` and the reports beside them; in `test/sent.test.ts` the verdicts
+    of `--claims`. There, `a snapshot with no claims` drops the foreign keys of its
+    copy, `check profiles only the relations its claims name` compares with the
+    relations claimed, and `check --json prints the report alone` runs on an agent's
+    claims, so that the comment the documentation shows stays what it was.
+  - **Deliberately not done.** The prompt still asks for every declared join, though it
+    need not: they are 14% of the characters of an answer for the 418-table database
+    and 10% of the fixture's. A prompt is changed on runs with a key, which these
+    tasks had none of. `--dry-run` announces and writes the request as before.
+
 - **T15.5: the rows a join multiplies are counted without an index, said when they
   were not, and watched by `check`.**
   - **Why.** The README of `context/` lists the joins that hold, so what is not

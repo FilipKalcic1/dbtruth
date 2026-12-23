@@ -237,7 +237,7 @@ test("a claim whose condition names a column the database lost is stale", () => 
 });
 
 test("relations added and removed are stale; a relation not examined is still in the context", () => {
-  // customers and cars were listed but not examined: skipped over budget, or dropped to fit the model.
+  // customers and cars were listed but not examined: skipped over budget, or, up to 0.7.2, dropped to fit the model.
   const before = snapshotOf({}, {}, [...CATALOG, relation("cars", ["id"])], ["orders"]);
   const report = diff(before, { database: "shop", schema: schemaOf([...CATALOG, relation("added", ["id"])]), verdicts: {} }, config);
   assert.deepEqual(report.relations, [{ name: "added", in: "database" }, { name: "cars", in: "context" }]);

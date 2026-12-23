@@ -266,13 +266,13 @@ test("the canned run on the fixture scores as counted by hand, and no output car
   const { path } = await runWith(FIXTURE_URL, (await import("./canned.js")).cannedClaims);
   const r = evalCli(["--key", join(KEYS, "fixture.json"), "--url", FIXTURE_URL, path]);
   assert.equal(r.status, 0, r.stderr);
-  // Of seven problems the canned claims miss the view's; of six facts they claim one; all seven they state are right.
+  // Of seven problems the canned claims miss the view's; of six facts three are declared, which a run measures whatever is claimed; all nine it states are right.
   assert.match(r.stdout, /^key .*fixture\.json: database fixture, every problem listed, 17 proofs hold$/m);
   assert.match(r.stdout, /^ {2}problems found: 6 of 7 \(85\.7%\)$/m);
   assert.match(r.stdout, /^ {4}missed relationship:shipped_orders\.customer_id->customers\.id: not claimed$/m);
-  assert.match(r.stdout, /^ {2}facts found: 1 of 6 \(16\.7%\)$/m);
-  assert.match(r.stdout, /^ {2}stated as fact: 7, precision 100\.0%: 7 correct, 0 false, 0 unjudged$/m);
-  assert.match(r.stdout, /^over 1 run: problems found mean 85\.7%, lowest 85\.7%; facts found mean 16\.7%, lowest 16\.7%; precision mean 100\.0%, lowest 100\.0%$/m);
+  assert.match(r.stdout, /^ {2}facts found: 3 of 6 \(50\.0%\)$/m);
+  assert.match(r.stdout, /^ {2}stated as fact: 9, precision 100\.0%: 9 correct, 0 false, 0 unjudged$/m);
+  assert.match(r.stdout, /^over 1 run: problems found mean 85\.7%, lowest 85\.7%; facts found mean 50\.0%, lowest 50\.0%; precision mean 100\.0%, lowest 100\.0%$/m);
   assert.doesNotMatch(r.stdout + r.stderr, CANARY);
 
   const json = evalCli(["--key", join(KEYS, "fixture.json"), "--url", FIXTURE_URL, "--json", path, path]);
@@ -293,8 +293,8 @@ test("a missing key claimed of the fixture's view and materialized view is no fa
   );
   const r = evalCli(["--key", join(KEYS, "fixture.json"), "--url", FIXTURE_URL, path]);
   assert.equal(r.status, 0, r.stderr);
-  // The canned run's seven, all right, and neither claim of a view: a rejected suspicion is not stated as fact.
-  assert.match(r.stdout, /^ {2}stated as fact: 7, precision 100\.0%: 7 correct, 0 false, 0 unjudged$/m);
+  // The canned run's nine, all right, and neither claim of a view: a rejected suspicion is not stated as fact.
+  assert.match(r.stdout, /^ {2}stated as fact: 9, precision 100\.0%: 9 correct, 0 false, 0 unjudged$/m);
   assert.doesNotMatch(r.stdout, /^ {4}false /m, "the fixture's key lists every problem, so any finding it does not name would be false");
   assert.doesNotMatch(r.stdout + r.stderr, CANARY);
 });

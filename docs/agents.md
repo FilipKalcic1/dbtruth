@@ -151,7 +151,8 @@ with `ANTHROPIC_API_KEY` set. It writes `context/` as a run with a key does,
 the same files from the same claims: `context/README.md`, which an agent reads
 first, `context/tables/`, with what each table is for and every join and
 suspicion the agent proposed with its verdict and numbers, and
-`context/snapshot.json`, for `check`, the Action and the MCP server. It exits
+`context/snapshot.json`, for `check`, the Action and the MCP server. A join your
+schema declares is measured even if the agent left it out. It exits
 `2` when a measured join is broken, as any run does. `context/claims.json` is
 left as it is; it holds only what the agent wrote, and can be committed with
 the rest or deleted.

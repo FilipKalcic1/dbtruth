@@ -11,7 +11,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } from "./check.js";
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
-import { contextualize, declaredClaims } from "./contextualize.js";
+import { contextualize, declaredClaims, withDeclared } from "./contextualize.js";
 import { doctor } from "./doctor.js";
 import { leafIndex, extract, fitToContext, inconsistentColumns, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
@@ -96,20 +96,20 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     if (!version.ok) throw new Error(`could not read the server version: ${version.message}`);
     const serverVersionNum = Number(version.rows[0]!.num);
     const hide = opts.hide ?? [];
-    const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal), hide: new Set(hide) });
-    for (const miss of raw.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
-    for (const miss of raw.unmatchedHide ?? []) opts.err(unmatchedHide(miss));
-    // Trimmed to the model's input only where there is one to send it to.
-    const { extract: extracted, reduced } = keyless || answer !== undefined ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
-    const effort = effortFor(extracted.schemaTokens, cfg);
+    const extracted = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal), hide: new Set(hide) });
+    for (const miss of extracted.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
+    for (const miss of extracted.unmatchedHide ?? []) opts.err(unmatchedHide(miss));
+    // Trimmed to the model's input for the request alone: what there is no room to send is measured and written like the rest.
+    const { extract: sent, reduced } = fitToContext(extracted, cfg);
+    const effort = effortFor(sent.schemaTokens, cfg);
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
     if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare, and looks for values spelled in several ways");
     else if (opts.claims !== undefined) opts.err(`--claims ${opts.claims}: nothing is sent to a model; the run measures the claims in that file`);
     else opts.err(
-      `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
-        `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
-        (extracted.skipped.length ? ` (${extracted.skipped.length} skipped)` : "") +
+      `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${sent.schemaTokens} tokens)` : ""}: ` +
+        `${sent.tables.length} relations (${describeKinds(sent.tables)})` +
+        (sent.skipped.length ? ` (${sent.skipped.length} skipped)` : "") +
         (opts.samples
           ? `, schema, per-column statistics, the values of categorical columns and ${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--with-samples on, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
           : `, schema and per-column statistics; no sample rows and no lists of values (--with-samples off, --reveal ignored)`) +
@@ -117,12 +117,12 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
-    if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
+    if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", sent, effort));
 
     // 7. Contextualize. 8. Verify. 9. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
     let claims: Claims;
-    if (ai) claims = await contextualize(ai, extracted, { effort });
+    if (ai) claims = withDeclared(await contextualize(ai, sent, extracted.tables, { effort }), extracted);
     else if (answer !== undefined) {
       // Checked as the API's reply is, against this database's tables. Unlike the API, a file is not asked twice.
       const read = validate(answer, claimsSchema(extracted.tables));
@@ -130,7 +130,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         opts.err(`--claims ${opts.claims}: not an answer to the request --dry-run writes: ${read.error}`);
         return EXIT_FAILURE;
       }
-      claims = read.value;
+      claims = withDeclared(read.value, extracted);
     } else claims = declaredClaims(extracted);
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
