@@ -167,6 +167,37 @@ test("drift needs the hit rate to move, by at least the tolerance", () => {
   assert.deepEqual(items(one("suspicion", verdict("confirmed"), verdict("confirmed"))), ["unchanged"], "a suspicion has no hit rate to move");
 });
 
+test("a join whose key comes to hold several rows is a regression though every row still matches, and one that no longer does is improved", () => {
+  const rows = (status: Status, hit: number, maxRowsPerKey?: number, fanOut?: number, fanOutSkipped?: string): Verdict => ({
+    status,
+    measurement: { query: "SELECT 1", numbers: { hit, ...(maxRowsPerKey === undefined ? {} : { maxRowsPerKey }), ...(fanOut === undefined ? {} : { fanOut }) }, ...(fanOutSkipped ? { fanOutSkipped } : {}) },
+  });
+  const [once, twice] = [rows("confirmed", 1, 1, 1), rows("confirmed", 1, 2, 1.1)];
+  const cases: [string, Verdict, Verdict, CheckClass][] = [
+    ["one row for each key, then two for some", once, twice, "regression"],
+    ["the same of a broken join", rows("broken", 0.8, 1, 1), rows("broken", 0.8, 3, 1.5), "regression"],
+    ["the match improved, and the rows double", rows("broken", 0.8, 1, 1), twice, "regression"],
+    ["and the other way round", twice, once, "improved"],
+    ["a primary key since, which needs no count", twice, rows("confirmed", 1), "improved"],
+    ["several rows then as now", twice, rows("confirmed", 1, 9, 4), "unchanged"],
+    ["one row then as now", once, once, "unchanged"],
+    ["a snapshot that holds no count: none is called worse than it was", rows("confirmed", 1), twice, "changed"],
+    ["nor does an upgrade say anything of a key with one row", rows("confirmed", 1), once, "unchanged"],
+    ["a count that fails now says nothing about the data", twice, rows("confirmed", 1, undefined, undefined, "time budget exhausted"), "unchanged"],
+    ["nor where one row was counted then", once, rows("confirmed", 1, undefined, undefined, "time budget exhausted"), "unchanged"],
+    ["a join that does not hold is not measured by its rows", rows("rejected", 0.1, 1, 1), rows("rejected", 0.1, 5, 5), "unchanged"],
+    ["one that breaks is a regression for that", once, rows("broken", 0.8, 2, 1.1), "regression"],
+    ["a hit rate that moves beside the same rows is drift", twice, rows("confirmed", 0.97, 2, 1.1), "drift"],
+  ];
+  for (const [label, before, after, cls] of cases) assert.deepEqual(items(one("relationship", before, after)), [cls], label);
+  // Both sides say it, or the reader sees no difference between them.
+  assert.deepEqual(reportLines(one("relationship", once, twice)).slice(0, 1), [`regression ${JOIN_ID}: confirmed 100.0% -> confirmed 100.0%, fans out 1.1x`]);
+  assert.deepEqual(reportLines(one("relationship", twice, once)).slice(0, 1), [`improved ${JOIN_ID}: confirmed 100.0%, fans out 1.1x -> confirmed 100.0%`]);
+  assert.deepEqual(reportLines(one("relationship", rows("confirmed", 1, 1), rows("confirmed", 1, 2))).slice(0, 1), [`regression ${JOIN_ID}: confirmed 100.0% -> confirmed 100.0%, fans out, up to 2 rows a key`], "without the factor, by the most rows of a key");
+  assert.match(reportMarkdown(one("relationship", once, twice)), /\| confirmed 100\.0% \| confirmed 100\.0%, fans out 1\.1x \|/);
+  assert.deepEqual([fails(one("relationship", once, twice), "regression"), fails(one("relationship", rows("confirmed", 1), twice), "regression")], [true, false]);
+});
+
 test("a claim is stale when the database lost a name it uses, unless the snapshot lacked one too and could not measure it", () => {
   const unknown = (name: string) => verdict("unverifiable", undefined, `unknown table ${name}`);
   const classes = (report: CheckReport) => report.claims.map((c) => [c.class, c.missing]);

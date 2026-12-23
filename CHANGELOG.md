@@ -28,6 +28,17 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 - In a table's file a share is never rounded to none or to all: 4,999 of 5,000
   is `over 99.9%`, not `100.0%`. And the SQL a line gives to paste has the quotes
   that a name such as `orderStatus` needs.
+- **A join that multiplies rows is found on a large table without an index.** Up
+  to 0.7.2 the rows of each key were counted one key at a time, which there ran
+  into the timeout, and the join read `confirmed, 100.0%` with no word of it,
+  though every sum taken through it was several times too high. They are counted
+  in one read now: 0.2 seconds for a million rows, where it was over a minute.
+  When they still cannot be, the join's line and the README say that it may
+  multiply rows. So does the line of a join there was no time to compare with
+  other keys: its match may be chance.
+- **`check` sees a join that starts to multiply rows.** A key that held one row and
+  now holds several is a `regression` and fails the default build. Up to 0.7.2
+  `check` compared how many rows match, and they all still do.
 - A join that most rows fail is in the files of both its tables, with its
   numbers. Up to 0.7.2 it was left out, so an agent that joined on the names
   lost those rows without a word: on a real ERP database that was 52 joins,

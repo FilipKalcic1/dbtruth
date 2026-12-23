@@ -5071,6 +5071,46 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     measured. No setting for the 160 characters: a format, like the ten names in
     the summary.
 
+- **T15.5: the rows a join multiplies are counted without an index, said when they
+  were not, and watched by `check`.**
+  - **Why.** The README of `context/` lists the joins that hold, so what is not
+    known of a join on that list matters. T8.10 counted the rows of a key with a
+    lookup per sampled key, for the index an indexed target has. Where there is no
+    index each lookup reads the whole table. Measured on Postgres 16, 49,980
+    sampled rows with 46,133 keys against a million rows of five to a key: not
+    done after 60 seconds, and 0.25 joined and grouped. With an index, 0.13 and
+    0.22. The timeout is 10 seconds, and `measureFanOut` returned nothing when the
+    statement failed, so the join read as one that keeps its rows. A column no key
+    is declared on, in a large table, without an index: that is where values
+    repeat.
+  - **Only a `PERIOD` key is still looked up key by key.** Its ranges can overlap, so
+    the rows that match are not bounded by the target's, no hash finds an overlap,
+    and the index is there: the key it must point at is one. T12.6's `A7` checks by
+    which columns that index is read, on Postgres 18, and went red when that key
+    was joined at once too.
+  - **A reason, not a silence.** `fanOutSkipped` on the verdict, and `weighingSkipped`
+    beside it: a join confirmed on inference was compared with no other key once the
+    time was spent, which on a large database is every such join, since the
+    weighing comes last, and nothing said so. Both are in `--json`, the snapshot,
+    the table's file and the README, and no older reader breaks on them.
+  - **`check` compared the hit rate alone**, and the README names `check` for what has
+    changed since. A second row for one key in a lookup table doubles sums while
+    every row still matches. The test `A5 check reports a key that becomes
+    non-unique after the snapshot` measured again and never asked `check`; it does
+    now. One row for each key and now several is a regression. Where the snapshot
+    holds no count it is a change: the key was the primary key, or 0.7.2 could not
+    count and did not say so, and an upgrade alone must not fail a build.
+  - **Tests changed.** `A5 check reports a key that becomes non-unique after the
+    snapshot` in `test/fanout.test.ts`, above; `a target column that does not lead
+    the primary key` in `test/verify.test.ts` pinned a word of the old statement;
+    `out of budget, the weighing claims nothing either way` has the reason beside
+    it and in its name; `the mark on a PERIOD key` in `test/period.test.ts` reads a
+    line of `check` that now says how far the join fans out.
+  - **Deliberately not done.** No drift for a fan-out that moves, from 2.7 to 2.9
+    say: the advice stays the same. A rejected join's rows are not compared, since
+    it is not one to use as it is. A primary key gets no `maxRowsPerKey` of 1: that
+    would put a number no query returned into every declared join.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

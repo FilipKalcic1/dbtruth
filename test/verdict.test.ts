@@ -81,6 +81,14 @@ test("dead_table: a materialized view never refreshed is dead on the schema's wo
   assert.equal(decide(m("dead_table", { populated: 0 }), config).status, "confirmed", "populated 0 proves it dead: reading it raises an error, so there is no count to decide on");
 });
 
+test("a verdict carries why a join was not weighed or the rows of one key not counted, and nothing of it when they were", () => {
+  const numbers = { total: 10, hits: 10, orphans: 0, hit: 1, nulls: 0, exact: 1 };
+  const failed = decide({ ...m("relationship", numbers), fanOutSkipped: "time budget exhausted" }, config);
+  assert.deepEqual([failed.status, failed.skipped, failed.measurement.fanOutSkipped], ["confirmed", undefined, "time budget exhausted"], "it is no reason to doubt the match");
+  assert.equal(decide({ ...m("relationship", numbers), weighingSkipped: "time budget exhausted" }, config).measurement.weighingSkipped, "time budget exhausted");
+  assert.deepEqual(Object.keys(decide(m("relationship", { ...numbers, maxRowsPerKey: 1, fanOut: 1 }), config).measurement), ["query", "numbers"]);
+});
+
 test("a verdict names the table its numbers were measured over when its measurement does, and none otherwise", () => {
   const duplicate = decide({ ...m("duplicate_entity", { total: 80, matched: 70, sharedColumns: 5, overlap: 0.875 }), over: "products" }, config);
   assert.equal(duplicate.measurement.over, "products", "the writer is told by name whose rows the overlap is a share of");

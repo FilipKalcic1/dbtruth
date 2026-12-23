@@ -195,15 +195,18 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
   const period = overlapHint(r, n);
   const dropped = period ? "drops the orphans whose range overlaps none and keeps one covered in part" : "drops the orphans";
   const drops = `An inner join ${dropped}: use LEFT JOIN, or filter them on purpose.`;
-  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${counted} ${drops}${period}${nulls}${fanOut(n)}`;
+  const fans = fanOut(verdict.measurement);
+  if (verdict.status === "broken") return `**BROKEN** ${edge}: ${counted} ${drops}${period}${nulls}${fans}`;
   const match = `${percent(n.hit)} of ${n.total} sampled rows match`;
   const lost = n.orphans ? ` ${orphans}. ${drops}` : "";
   // A join confirmed on inference whose values other keys would hold too is not stated as a fact: the line leads with
   // the weak evidence, and the summary counts it apart.
   if (n.alsoFits) {
-    return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${plural(n.alsoFits, "other key")}, so the match alone does not prove this join (inferred).${lost}${nulls}${fanOut(n)}`;
+    return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${plural(n.alsoFits, "other key")}, so the match alone does not prove this join (inferred).${lost}${nulls}${fans}`;
   }
-  return `${edge}: confirmed, ${match}${inferred}.${lost}${period}${nulls}${fanOut(n)}`;
+  const { weighingSkipped } = verdict.measurement;
+  const unweighed = weighingSkipped === undefined ? "" : ` Whether the same values would match other keys too could not be counted (${inline(weighingSkipped)}), so the match alone does not prove this join.`;
+  return `${edge}: confirmed, ${match}${inferred}.${unweighed}${lost}${period}${nulls}${fans}`;
 }
 
 /**
@@ -233,7 +236,11 @@ function multiplies(n: Record<string, number>): boolean {
   return (n.maxRowsPerKey ?? 0) > 1;
 }
 
-function fanOut(n: Record<string, number>): string {
+/** How far a join multiplies its rows and what to do about it, or that it may, when nothing could count them. */
+function fanOut({ numbers: n, fanOutSkipped }: Verdict["measurement"]): string {
+  if (fanOutSkipped !== undefined) {
+    return ` How many rows one key holds there could not be counted (${inline(fanOutSkipped)}), so the join may multiply rows: count them before any sum, count or average is taken through it.`;
+  }
   if (!multiplies(n)) return "";
   const times = n.fanOut === undefined ? "" : ` ${n.fanOut}x`;
   return (
@@ -306,13 +313,20 @@ function readme(v: Verified, paths: string[], maxChars: number): string {
   type Join = (typeof joins)[number];
   const measured = joins.filter(({ n }) => n.hit !== undefined);
   const refuted = ({ verdict }: Join) => verdict.status === "rejected";
+  const uncounted = ({ verdict }: Join) => verdict.measurement.fanOutSkipped !== undefined;
   const holds = measured.filter((j) => !refuted(j) && j.n.orphans === 0 && !multiplies(j.n));
   const matching = (list: Join[]): Line[] => list.map(({ n, edge, inferred }) => ({ text: `${edge}: ${n.hits} of ${n.total} match${othersLie(n)}${inferred}`, weight: n.orphans }));
-  const nulls = ({ r, n }: Join) => {
-    const without = valueless(r, n);
-    return without ? [`${without.share} of the rows have ${without.missing}`] : [];
+  /** A join every row of which matches, with what an agent must know of it all the same. */
+  const detailed = (j: Join, first?: string): Line => {
+    const without = valueless(j.r, j.n);
+    const details = [
+      first,
+      j.verdict.measurement.weighingSkipped !== undefined && "may match by chance, since whether it fits other keys too could not be counted",
+      uncounted(j) && "may multiply rows, since how many one key holds there could not be counted",
+      without && `${without.share} of the rows have ${without.missing}`,
+    ].filter(Boolean);
+    return { text: `${j.edge}${details.length > 0 ? `: ${details.join("; ")}` : ""}${j.inferred}` };
   };
-  const detailed = (j: Join, details: string[]): Line => ({ text: `${j.edge}${details.length > 0 ? `: ${details.join("; ")}` : ""}${j.inferred}` });
   const itsTables = "in the files of its two tables";
 
   const losing: Section = {
@@ -366,13 +380,13 @@ function readme(v: Verified, paths: string[], maxChars: number): string {
   const holding: Section = {
     title: "Joins that hold",
     about: "Every sampled row that has a value finds its match. An inner join drops a row that has none.",
-    lines: holds.filter(({ n }) => !n.alsoFits).map((j) => detailed(j, [...(j.n.period ? ["a PERIOD key, so join on the ranges overlapping, as its file shows"] : []), ...nulls(j)])),
+    lines: holds.filter(({ n }) => !n.alsoFits).map((j) => detailed(j, j.n.period ? "a PERIOD key, so join on the ranges overlapping, as its file shows" : undefined)),
     where: itsTables,
   };
   const byChance: Section = {
     title: "Joins that match, perhaps by chance",
     about: "Every sampled row that has a value finds its match, but would find one in other keys too, so the match alone does not prove these: use one only where the names agree as well.",
-    lines: holds.filter(({ n }) => n.alsoFits).map((j) => detailed(j, [`fits ${plural(j.n.alsoFits!, "other key")} too`, ...nulls(j)])),
+    lines: holds.filter(({ n }) => n.alsoFits).map((j) => detailed(j, `fits ${plural(j.n.alsoFits!, "other key")} too`)),
     where: itsTables,
   };
   const suspected: Section = { title: "Suspected, not measured", about: "A model's words, which no measurement settled.", lines: unsettled(v), where: "in the file of its table" };
@@ -387,7 +401,7 @@ function readme(v: Verified, paths: string[], maxChars: number): string {
   const opening = introduction(v, {
     measured: measured.length,
     inferred: measured.some(({ r }) => r.basis === "inferred"),
-    clean: none(badJoins),
+    clean: none(badJoins) && !measured.some(uncounted),
     nothing: !unread && none([...findings, empties, suspected, unmeasured]),
   });
 

@@ -32,11 +32,11 @@ report there.
 
 | Class | When | Fails with `regression`, the default | Fails with `change` |
 |---|---|---|---|
-| regression | A relationship confirmed before is broken or rejected now, or broken before and rejected now. A suspicion rejected before is confirmed now. | yes | yes |
+| regression | A relationship confirmed before is broken or rejected now, or broken before and rejected now. A join whose every key held one row, and some hold several now: each row still finds a match, and every sum taken through the join is wrong. A suspicion rejected before is confirmed now. | yes | yes |
 | stale | A claim names a table or column the snapshot had and the database no longer has. A relation is in the database and not in the snapshot, or the other way round. | yes | yes |
 | drift | The same status, and a join's hit rate moved by at least `--check-hit-rate-tolerance`, 0.01 by default. | no | yes |
-| improved | A relationship broken before is confirmed now. A suspicion confirmed before is rejected now. | no | yes |
-| changed | Any other move between two measurements, such as from empty to confirmed. | no | yes |
+| improved | A relationship broken before is confirmed now. A join that multiplied rows no longer does. A suspicion confirmed before is rejected now. | no | yes |
+| changed | Any other move between two measurements, such as from empty to confirmed. A join multiplies rows, and the snapshot does not say that it did or did not: it was to a primary key, or 0.7.2 or older could not count them and did not say so. | no | yes |
 | not measured | Measured on one side only: a timeout or the time budget now, or a claim the full run could not measure. | no | no |
 | unchanged | The same status, and the hit rate moved less than the tolerance, or not at all. | no | no |
 

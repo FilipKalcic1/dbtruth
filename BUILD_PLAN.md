@@ -404,7 +404,8 @@ Overview:
 | T15.2 | `context/README.md` on every run, from the measurements | P0 |
 | T15.3 | Spellings counted on every run, with a model or without | P1 |
 | T15.4 | A relation the model has no room for is measured all the same | P1 |
-| T15.5 | Release 0.7.3 prepared | P0 |
+| T15.5 | The rows a join multiplies: counted without an index, said when not, watched by `check` | P0 |
+| T15.6 | Release 0.7.3 prepared | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3868,9 +3869,53 @@ larger than before, and the line that announces it still says what was dropped.
 
 **Docs.** `docs/setup.md`, NOTES, CHANGELOG.
 
-#### T15.5 Release 0.7.3 prepared (P0)
+#### T15.5 The rows a join multiplies: counted without an index, said when not, watched by `check` (P0)
 
-**Why.** T15.1 to T15.4 reach users only with a release.
+**Why.** Found while T15.2's list of the joins that hold was written. How many
+rows one key holds is counted by a lookup per sampled key. Where the target has
+no index on the column each lookup reads the whole table: on a million rows the
+statement runs into its timeout, the failure is dropped without a word, and the
+join reads `confirmed, 100.0% of 49980 sampled rows match`, though every sum
+taken through it is five times too high. A join on a column no index serves is
+where repeated values are most likely. And `check`, which the README of
+`context/` names for what has changed since, compares the hit rate alone: a
+duplicate that starts to double a join's sums is `unchanged`.
+
+**Build.**
+- The statement joins the sampled keys to the target and groups what it finds,
+  so the server reads the target once, or its index where that is cheaper.
+- When it still could not be counted the verdict carries the reason, and the
+  join's line and the README say that the join may multiply rows. No sentence
+  calls every join clean then.
+- `check`: a join whose every key held one row, and one now holds several, is a
+  regression, and the other way round improved; one the snapshot says nothing of
+  is a change, which fails no build unless it is asked to.
+
+**Edge cases.**
+- A target with an index, without one, with no matching row, with no row at all;
+  a key over two columns; a branch; a `PERIOD` key; both sides compared as text.
+- A snapshot of 0.7.2, which does not say that a count failed: an upgrade alone
+  fails no build.
+- A target that is its whole primary key: no statement, as before.
+
+**Tests.** A join to 200,000 rows without an index within a timeout of a few
+seconds; the same numbers as before on the `fanout` fixture; a failed count in
+the verdict, the table's file and the README; each move in `check`, with its exit
+code. Sabotage: the lookup per key; the reason dropped; the move not looked at.
+
+**Acceptance.**
+- A1 The fan-out of a join to a large table without an index is counted, and
+  every number on the fixtures is as it was.
+- A2 Where it was not counted the join's line and the README say so, and the
+  README calls no such join clean.
+- A3 A key that comes to hold several rows is a regression in `check` and fails
+  the default build; a snapshot of 0.7.2 on unchanged data fails none.
+
+**Docs.** `docs/how-it-works.md`, `docs/check-and-ci.md`, NOTES, CHANGELOG.
+
+#### T15.6 Release 0.7.3 prepared (P0)
+
+**Why.** T15.1 to T15.5 reach users only with a release.
 
 **Build.** Version 0.7.3, in the workflow steps the pages give too; the
 "Unreleased" sections of CHANGELOG and NOTES become 0.7.3, the CHANGELOG's with

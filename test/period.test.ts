@@ -317,5 +317,5 @@ test("the mark on a PERIOD key is sent to the model and moves no fingerprint, an
   // One that run could not measure says nothing of how, so the key's own rule holds.
   const unmeasured: Verdict = { status: "unverifiable", skipped: "time budget exhausted", measurement: { query: "", numbers: {} } };
   const again = await checked(copy.url, { ...snapshot, verdicts: { ...snapshot.verdicts, [BOOKINGS]: unmeasured } });
-  assert.equal(reportLines(again)[0], `not measured ${BOOKINGS}: unverifiable -> confirmed 100.0%`);
+  assert.equal(reportLines(again)[0], `not measured ${BOOKINGS}: unverifiable -> confirmed 100.0%, fans out 1.1x`);
 });

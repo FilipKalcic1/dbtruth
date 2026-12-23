@@ -143,7 +143,24 @@ test("a target column that does not lead the primary key is looked up by the sam
   assert.deepEqual(m?.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100, exact: 1, maxRowsPerKey: 1, fanOut: 1 });
   assert.match(db.queries[0]!, /NOT EXISTS \(SELECT 1 FROM "public"\."customers" t WHERE t\."id" = o\.v\)\) AS orphans\n/, "no ends: an index on (tenant_id, id) cannot give them by id alone");
   assert.doesNotMatch(db.queries[0]!, /TABLESAMPLE[^)]*"customers"|"customers" (LIMIT|TABLESAMPLE)/, "the target is never sampled");
-  assert.match(db.queries[1]!, /max\(r\.rc\) AS max_rows_per_key/, db.queries[1]!);
+  assert.match(db.queries[1]!, /\) l\n +JOIN "public"\."customers" t ON t\."id" = l\.k0 GROUP BY l\.k0, l\.lc\) r$/, "the target joined to the keys once and grouped by them, never counted for each on its own");
+});
+
+test("a join whose rows for one key could not be counted keeps its hit rate, and says why it has no count", async () => {
+  const counted = answer({ total: "400", nulls: "100", orphans: "48" });
+  const composite = table("customers", 250, { primaryKey: ["tenant_id", "id"] });
+  const canceled: QueryResult = { ok: false, reason: "timeout", message: "canceling statement due to statement timeout", sqlState: "57014" };
+  const measured = async (...replies: QueryResult[]) => (await verify(fakeDb(...replies), config, extractOf(table("orders", 500), composite), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves))[0]!;
+  const failed = await measured(counted, canceled);
+  assert.deepEqual(failed.numbers, { total: 400, hits: 352, orphans: 48, hit: 0.88, nulls: 100, exact: 1 });
+  assert.equal(failed.fanOutSkipped, "canceling statement due to statement timeout");
+  assert.equal(failed.skipped, undefined, "the join itself was measured");
+  assert.doesNotMatch(failed.query, /max_rows_per_key/, "a statement that gave no number is not kept as one that did");
+  // None where it was counted, and none where the schema answers.
+  const known = await measured(counted, answer({ matched_left: "352", output_rows: "352", max_rows_per_key: "1" }));
+  assert.ok(!("fanOutSkipped" in known), JSON.stringify(known));
+  const [keyed] = await verify(fakeDb(counted), config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
+  assert.ok(!("fanOutSkipped" in keyed!), JSON.stringify(keyed));
 });
 
 test("a datatype mismatch is compared as text once, on both sides of the NOT EXISTS", async () => {
@@ -497,7 +514,7 @@ test("the weighing leaves out the target, the from-column's own key, and a key t
   assert.deepEqual([twoOrders?.numbers.alsoFits, twoVehicles?.numbers.alsoFits], [1, undefined]);
 });
 
-test("out of budget, the weighing claims nothing either way", async () => {
+test("out of budget, the weighing claims nothing either way, and the measurement says why", async () => {
   const spent: QueryResult = { ok: false, reason: "budget", message: "time budget exhausted" };
   const keys = async () => [key("customers", 250), key("orders", 500)];
   const join = claims({ relationships: [relationship("orders", "customers")] });
@@ -509,12 +526,23 @@ test("out of budget, the weighing claims nothing either way", async () => {
   assert.deepEqual(m?.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, exact: 1 }, "the join's own numbers: an alsoFits of 0 would say that no other key holds its values");
   assert.equal(m?.query, db.queries[0]);
   assert.equal(m?.skipped, undefined, "the join itself was measured");
+  assert.equal(m?.weighingSkipped, "time budget exhausted", "or the join would read like one that fits no other key");
   assert.equal(decide(m!, config).status, "confirmed");
 
   const probes = fakeDb(allMatch(500), spent, spent);
   const [n] = await verify(probes, config, tables, join, keys, noLeaves);
   assert.equal(probes.queries.length, 3, "no key was found dense, so there is nothing to weigh against");
   assert.equal(n?.numbers.alsoFits, undefined);
+  assert.equal(n?.weighingSkipped, "time budget exhausted", "not because there is none");
+
+  // With a key that could not be probed beside one it was weighed against, it was weighed; and with no other key there
+  // is nothing it would fit.
+  const beside = fakeDb(allMatch(500), span(250), span(500), spent, weighed(1, 1));
+  const [w] = await verify(beside, config, tables, join, async () => [...(await keys()), key("products", 80)], noLeaves);
+  assert.deepEqual([w?.numbers.candidates, w?.weighingSkipped], [1, undefined]);
+  const alone = fakeDb(allMatch(500), span(250));
+  const [a] = await verify(alone, config, tables, join, async () => [key("customers", 250)], noLeaves);
+  assert.deepEqual([a?.numbers.candidates, a?.weighingSkipped], [undefined, undefined]);
 });
 
 /** vehicles, dated by one timestamp column, and the suspicion that it is dead. */

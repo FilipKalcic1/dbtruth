@@ -8660,3 +8660,27 @@ of each lost point, in the format of section 4.7 of the plan.
   549 tests, 535 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
   need PgBouncer; ci.yml runs those).
 - Commit: T15.2: `context/README.md` on every run, from the measurements (score 100)
+
+## T15.5 The rows a join multiplies: counted without an index, said when not, watched by `check`
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/verify.ts` and `src/check.ts`
+  whole; T8.10, T12.2 and T12.6 in NOTES.
+- Found while T15.2's "Joins that hold" was written: which of them could still be
+  wrong to use? A million rows, five to a key, no index: `confirmed, 100.0% of
+  49980 sampled rows match`, exit 0, and the ten seconds of the timeout in the
+  run's time. The statement alone was not done after sixty.
+- Tests first: seven red, each for that reason. The one that compares the counts
+  with SQL written another way was green before and after, as it should be.
+- Joined at once, a `PERIOD` key's ranges went to a hash join in one of the eight
+  pairs of types that T12.6's `A7` looks at. That test needs Postgres 18, which
+  was not here: 18.7 comes as an npm package (`@embedded-postgres/linux-x64`) and
+  runs beside the other two now. So a `PERIOD` key keeps its lookup.
+- While reading what else can fail in silence there: the weighing, which comes
+  last and so is the first to go without time. Its reason is kept too.
+- Against 0.7.2: fourteen runs, 2,303 verdicts, 34 with a count of the rows of a
+  key. The numbers are the same but for two joins that are weighed since T15.1.
+- Sabotage, thirteen, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  558 tests, 544 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those); on 18, 553 pass, 0 fail, 5 skipped.
+- Commit: T15.5: The rows a join multiplies are counted, said and watched (score 100)

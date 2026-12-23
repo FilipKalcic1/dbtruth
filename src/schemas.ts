@@ -301,6 +301,10 @@ export type Measurement = {
   numbers: Record<string, number>;
   /** the table the numbers were measured over, when there are numbers and the claim names more than one table */
   over?: string;
+  /** of a join that was measured itself: why the rows one key of its target holds could not be counted, when they were to be */
+  fanOutSkipped?: string;
+  /** and why it could not be weighed against other keys, when it was to be */
+  weighingSkipped?: string;
   /** set when the measurement could not be taken: timeout, budget, error, or no way to measure */
   skipped?: string;
   /** a relation the claim names held no rows to measure. Only ever set alongside `skipped`. */
@@ -309,8 +313,8 @@ export type Measurement = {
 
 const VerdictSchema = z.object({
   status: z.enum(["confirmed", "broken", "rejected", "unverifiable", "empty"]),
-  // A snapshot written before "over" existed has none, and is checked alike: check reads only status and hit rate.
-  measurement: z.object({ query: z.string(), numbers: z.record(z.string(), z.number()), over: z.string().optional() }),
+  // A snapshot written before the last three existed has none, and is checked alike: check reads none of them there.
+  measurement: z.object({ query: z.string(), numbers: z.record(z.string(), z.number()), over: z.string().optional(), fanOutSkipped: z.string().optional(), weighingSkipped: z.string().optional() }),
   skipped: z.string().optional(),
 });
 export type Verdict = z.infer<typeof VerdictSchema>;
@@ -420,6 +424,9 @@ export const CheckReportSchema = z.object({
       /** the snapshot's status: unverifiable when it holds no verdict for the claim */
       before: VerdictSchema.shape.status,
       hitBefore: z.number().optional(),
+      /** the most rows one key held, and how far the join multiplied its rows, where the snapshot holds a count */
+      maxRowsPerKeyBefore: z.number().optional(),
+      fanOutBefore: z.number().optional(),
       /** measured now, with the statement verify builds, never the one the snapshot stores */
       after: VerdictSchema,
       /** stale only: the "table" or "table.column" the database no longer has */

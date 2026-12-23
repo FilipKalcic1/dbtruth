@@ -36,6 +36,9 @@ Without these tools, read the files in `context/` directly.
   right key.
 - confirmed, but "the same values would also match" other keys: the match
   alone proves nothing; say the join is unproven.
+- **Fans out**, or "may multiply rows": one row finds several there, so sums,
+  counts and averages come out too high. Aggregate the other side first, or
+  join on a distinct set of its keys.
 - a join shown "when column = 'value'" holds only on those rows: put the same
   condition in the query, and give it to `measure_join` too.
 - rows with no value in the from-column: an inner join drops them too.

@@ -82,14 +82,23 @@ export function diff(before: Snapshot, now: Pick<Snapshot, "database" | "schema"
     // A claim the snapshot holds no verdict for was not measured then; verify measures every claim now.
     const was = before.verdicts[id];
     const status = was?.status ?? "unverifiable";
-    const hitBefore = was?.measurement.numbers.hit;
+    const { hit: hitBefore, maxRowsPerKey, fanOut } = was?.measurement.numbers ?? {};
     const after = now.verdicts[id]!;
     // A claim the snapshot could not measure on a name its schema lacked, such as a table the model invented, had
     // nothing to lose since; any other claim is stale once the database lacks a name it uses.
     const invented = status === "unverifiable" && missingName(before.schema.relations, names) !== undefined;
     const missing = invented ? undefined : missingName(now.schema.relations, names);
-    const cls = classify(kind, status, hitBefore, after, missing, cfg.checkHitRateTolerance);
-    return { id, class: cls, before: status, ...(hitBefore === undefined ? {} : { hitBefore }), after, ...(cls === "stale" ? { missing } : {}) };
+    const cls = classify(kind, { status, hit: hitBefore, maxRowsPerKey }, after, missing, cfg.checkHitRateTolerance);
+    return {
+      id,
+      class: cls,
+      before: status,
+      ...(hitBefore === undefined ? {} : { hitBefore }),
+      ...(maxRowsPerKey === undefined ? {} : { maxRowsPerKeyBefore: maxRowsPerKey }),
+      ...(fanOut === undefined ? {} : { fanOutBefore: fanOut }),
+      after,
+      ...(cls === "stale" ? { missing } : {}),
+    };
   });
   // By exact name, in code-unit order; a relation the full run listed without examining it is in the context all the same.
   const listed = new Set(before.schema.relations.map((r) => r.name));
@@ -152,14 +161,18 @@ export function reportMarkdown(report: CheckReport): string {
 }
 
 /**
- * The class of one claim, by the first rule that applies. A name the database lost makes it stale. The same status is
- * unchanged, or drift once the hit rate moved by the tolerance. Then a regression or an improvement, by the moves
- * above. A side that could not be measured says nothing about the data, so the claim is not measured and fails no
+ * The class of one claim, by the first rule that applies. A name the database lost makes it stale. A join whose keys come
+ * to hold several rows is a regression, whatever its hit rate does: every sum taken through it is wrong since. The same
+ * status is unchanged, or drift once the hit rate moved by the tolerance. Then a regression or an improvement, by the
+ * moves above. A side that could not be measured says nothing about the data, so the claim is not measured and fails no
  * build; any other move is a change.
  */
-function classify(kind: keyof typeof REGRESSIONS, before: Verdict["status"], hitBefore: number | undefined, after: Verdict, missing: string | undefined, tolerance: number): CheckClass {
+function classify(kind: keyof typeof REGRESSIONS, { status: before, hit: hitBefore, maxRowsPerKey }: { status: Verdict["status"]; hit?: number; maxRowsPerKey?: number }, after: Verdict, missing: string | undefined, tolerance: number): CheckClass {
   if (missing !== undefined) return "stale";
+  const rows = [before, after.status].every((s) => s === "confirmed" || s === "broken") ? moveOfRows(maxRowsPerKey, after.measurement) : undefined;
+  if (rows === "regression") return rows;
   if (before === after.status) {
+    if (rows !== undefined) return rows;
     const hit = after.measurement.numbers.hit;
     const moved = hit === undefined || hitBefore === undefined ? 0 : Math.abs(hit - hitBefore);
     // Each rate is rounded to a double, so a move of exactly the tolerance can come out a hair short: 0.82 - 0.81 < 0.01.
@@ -169,6 +182,16 @@ function classify(kind: keyof typeof REGRESSIONS, before: Verdict["status"], hit
   if (REGRESSIONS[kind].includes(move)) return "regression";
   if (IMPROVEMENTS[kind].includes(move)) return "improved";
   return before === "unverifiable" || after.status === "unverifiable" ? "not measured" : "changed";
+}
+
+/**
+ * What the most rows one key holds say of a join that holds, then and now. A snapshot with no count is of a key that was
+ * the primary key, or of a version that did not say that it could not count, so several rows now are a change and called
+ * no worse than they were. A count that fails now says nothing.
+ */
+function moveOfRows(was: number | undefined, now: Verdict["measurement"]): "regression" | "changed" | "improved" | undefined {
+  if ((now.numbers.maxRowsPerKey ?? 0) > 1) return was === undefined ? "changed" : was > 1 ? undefined : "regression";
+  return (was ?? 0) > 1 && now.fanOutSkipped === undefined ? "improved" : undefined;
 }
 
 /**
@@ -214,8 +237,9 @@ function rows({ claims, relations }: CheckReport, show = (text: string) => text)
   return CHECK_CLASSES.filter((c) => c !== "unchanged").flatMap((cls) => [
     ...claims
       .filter((c) => c.class === cls)
-      .map(({ id, before, hitBefore, after, missing }): ReportRow => {
-        const row: ReportRow = { cls, name: show(id), before: side(before, hitBefore), after: side(after.status, after.measurement.numbers.hit) };
+      .map(({ id, before, hitBefore, maxRowsPerKeyBefore, fanOutBefore, after, missing }): ReportRow => {
+        const { hit, maxRowsPerKey, fanOut } = after.measurement.numbers;
+        const row: ReportRow = { cls, name: show(id), before: side(before, hitBefore, maxRowsPerKeyBefore, fanOutBefore), after: side(after.status, hit, maxRowsPerKey, fanOut) };
         if (missing) row.after = `${show(missing)} is not in the database`;
         else if (after.skipped) row.reason = after.skipped;
         return row;
@@ -266,7 +290,8 @@ function code(text: string): string {
   return `${fence} ${inline} ${fence}`;
 }
 
-/** "broken 88.0%": the status, with the hit rate when there is one. */
-function side(status: Verdict["status"], hit: number | undefined): string {
-  return `${status}${hit === undefined ? "" : ` ${(hit * 100).toFixed(1)}%`}`;
+/** "confirmed 100.0%, fans out 1.1x": the status, with the hit rate when there is one, and how far the join multiplies rows when it does. */
+function side(status: Verdict["status"], hit: number | undefined, maxRowsPerKey = 0, fanOut?: number): string {
+  const fans = maxRowsPerKey > 1 ? `, fans out${fanOut === undefined ? `, up to ${maxRowsPerKey} rows a key` : ` ${fanOut}x`}` : "";
+  return `${status}${hit === undefined ? "" : ` ${(hit * 100).toFixed(1)}%`}${fans}`;
 }

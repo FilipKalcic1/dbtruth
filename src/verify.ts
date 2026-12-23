@@ -75,7 +75,7 @@ export async function verify(
     out.push(s.tables.length > 1 && Object.keys(m.numbers).length > 0 ? { ...m, over: s.tables[0]! } : m);
   }
   // The joins come first, in the order measured, so out[i] is the measurement of byConfidence[i].
-  let dense: IntegerKey[] | undefined;
+  let dense: DenseKeys | undefined;
   for (const [i, r] of byConfidence.entries()) {
     if (!worthWeighing(cfg, extract, r, out[i]!)) continue;
     dense ??= await denseKeys(db, cfg, await keys());
@@ -189,8 +189,9 @@ SELECT ${counts},
     claimId,
     kind,
     // The note, which gives $1 for every statement, stays last, where the weighing looks for it (T12.2).
-    query: statement + (fan?.query ? `;\n${fan.query}` : "") + note,
-    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan?.numbers ?? {}) },
+    query: statement + (fan && "query" in fan ? `;\n${fan.query}` : "") + note,
+    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan && "query" in fan ? fan.numbers : {}) },
+    ...(fan && "skipped" in fan ? { fanOutSkipped: fan.skipped } : {}),
   };
 }
 
@@ -222,9 +223,13 @@ function unique(to: Table, columns: string[]): boolean {
 
 /**
  * One statement more: the sampled left rows grouped by their key, and for each distinct key the rows the target holds
- * for it. One lookup per distinct key rather than per row, so an indexed target costs one index probe per key.
+ * for it. They are joined and then grouped, not counted for each key on its own: the server then reads the target once
+ * where no index serves the column, as it did to find the orphans, and looks each key up where one does. A row of the
+ * target matches one key at most, so no more rows come out of the join than it holds. Only a PERIOD key's are looked up
+ * one by one: its ranges can overlap, and the index that serves the lookup is there, since the key it points at is one.
  * Returns maxRowsPerKey, the most rows any one sampled key holds, and fanOut, the rows an inner join returns per
- * matched left row: 1 keeps the row count, 1.1 multiplies it by a tenth. A failure leaves the hit rate as it stands.
+ * matched left row: 1 keeps the row count, 1.1 multiplies it by a tenth. A failure leaves the hit rate as it stands,
+ * and gives its reason, since a join that may multiply rows must not read like one that does not.
  */
 async function measureFanOut(
   db: Db,
@@ -237,23 +242,27 @@ async function measureFanOut(
   cast: string,
   period: number | undefined,
   leaves: Leaf[] | undefined,
-): Promise<{ query: string; numbers: Record<string, number> } | undefined> {
+): Promise<{ query: string; numbers: Record<string, number> } | { skipped: string }> {
   const { rows, params } = claimRows(r);
   const typed = inTargetTypes(to, toColumns, fromColumns.map((_, i) => `k${i}`), cast, period, ", 0::bigint AS lc");
   const keys = fromColumns.map((c, i) => `${q(c)}${i === period ? "" : cast} AS k${i}`).join(", ");
   const notNull = fromColumns.map((c) => `${q(c)} IS NOT NULL`).join(" AND ");
   const match = matches(toColumns, cast, period, (i) => `l.k${i}`);
+  const [counted, joined] =
+    period === undefined
+      ? ["count(*)", `JOIN ${qualified(to)} t ON ${match} GROUP BY ${fromColumns.map((_, i) => `l.k${i}`).join(", ")}, l.lc`]
+      : ["c.rc", `CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) c`];
   const sql = (source: string) =>
-    `SELECT sum(l.lc) FILTER (WHERE r.rc > 0) AS matched_left, sum(l.lc * r.rc) AS output_rows, max(r.rc) AS max_rows_per_key
-  FROM (${typed}SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
-  CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) r`;
+    `SELECT coalesce(sum(r.lc) FILTER (WHERE r.rc > 0), 0) AS matched_left, coalesce(sum(r.lc * r.rc), 0) AS output_rows, coalesce(max(r.rc), 0) AS max_rows_per_key
+  FROM (SELECT l.lc, ${counted} AS rc
+          FROM (${typed}SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
+          ${joined}) r`;
   const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves);
-  if (!result.ok) return undefined;
+  if (!result.ok) return { skipped: result.message };
   const row = result.rows[0];
   const matchedLeft = Number(row?.matched_left);
   const outputRows = Number(row?.output_rows);
   const maxRowsPerKey = Number(row?.max_rows_per_key);
-  if (!Number.isFinite(maxRowsPerKey)) return undefined;
   const numbers: Record<string, number> = { maxRowsPerKey };
   // No matched row leaves fanOut without a denominator, and a number it cannot stand behind is worse than none.
   if (matchedLeft > 0) numbers.fanOut = Number((outputRows / matchedLeft).toPrecision(4));
@@ -278,18 +287,22 @@ function worthWeighing(cfg: Config, extract: Extract, r: Relationship, m: Measur
   return isIntegerColumn(from, columns[0]!) && !declares(from, columns, to, columnsOf(r.to));
 }
 
+/** The keys to weigh a join against, and why the first that could not be probed was not, when one could not. */
+type DenseKeys = { keys: IntegerKey[]; failed?: string };
+
 /**
  * The keys whose rows fill at least denseKeyShare of the values from their lowest to their highest. One probe each,
  * which returns the span, how many values that is, and never an end; the span is taken in numeric, which holds any
  * bigint key's, and the share is applied here, so no setting becomes SQL text. A key that is empty, cannot be read or
  * is past the budget has no span, and is left out.
  */
-async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<IntegerKey[]> {
-  const dense: IntegerKey[] = [];
+async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<DenseKeys> {
+  const dense: DenseKeys = { keys: [] };
   for (const k of keys) {
     const probe = await db.query(`SELECT max(${q(k.column)})::numeric - min(${q(k.column)}) + 1 AS span FROM ${qualified(k)}`);
+    if (!probe.ok) dense.failed ??= probe.message;
     const span = probe.ok ? probe.rows[0]?.span : null;
-    if (span !== null && span !== undefined && k.rowEstimate >= cfg.denseKeyShare * Number(span)) dense.push(k);
+    if (span !== null && span !== undefined && k.rowEstimate >= cfg.denseKeyShare * Number(span)) dense.keys.push(k);
   }
   return dense;
 }
@@ -298,16 +311,16 @@ async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<Integ
  * The join's measurement with two numbers more: how many dense keys it was compared with, all but its target and its
  * from-column's own key (candidates), and how many of those have its rows' lowest and highest value within their range
  * (alsoFits). One statement over the rows the join was measured on, which compares the ends in the database; the query
- * kept is the join's statement, then this one. With no key to compare, or a statement that did not run, the
- * measurement is as it was: nothing is claimed either way.
+ * kept is the join's statement, then this one. With no key to compare the measurement is as it was. Where one could not
+ * be probed, or the statement did not run, nothing is claimed either way, and the measurement says why.
  */
-async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: IntegerKey[], leaves: LeafLookup): Promise<Measurement> {
+async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: DenseKeys, leaves: LeafLookup): Promise<Measurement> {
   const from = findTable(extract.tables, r.from.table)!;
   const to = findTable(extract.tables, r.to.table)!;
   // Only a join over one column is weighed (worthWeighing), so the column is that one.
   const column = columnsOf(r.from)[0]!;
-  const others = dense.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === column));
-  if (others.length === 0) return m;
+  const others = dense.keys.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === column));
+  if (others.length === 0) return dense.failed === undefined ? m : { ...m, weighingSkipped: dense.failed };
   const { rows, params, note } = claimRows(r);
   const col = `f.${q(column)}`;
   const arms = others.map((k) => `SELECT min(${q(k.column)}) AS lo, max(${q(k.column)}) AS hi FROM ${qualified(k)}`);
@@ -315,7 +328,7 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,
        (${arms.join("\n        UNION ALL ")}) k`;
   const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves(from));
-  if (!result.ok) return m;
+  if (!result.ok) return { ...m, weighingSkipped: result.message };
   const row = result.rows[0];
   // The note, which gives $1 for both statements, stays last.
   const join = m.query.slice(0, m.query.length - note.length);

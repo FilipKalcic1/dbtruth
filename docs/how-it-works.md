@@ -82,7 +82,9 @@ that too: `maxRowsPerKey`, the most rows any one matched key holds, and
 keeps the row count; 1.1 multiplies it by a tenth, so every sum, count and
 average taken through that join reads a tenth too high, with no orphan and no
 broken join to show for it. Where the target is its whole primary key, one row
-per key is a fact of the schema and no statement is sent. Each measurement also
+per key is a fact of the schema and no statement is sent. When the rows could
+not be counted, for the time or a timeout, the join's line says that it may
+multiply rows, and why nothing counted them. Each measurement also
 says whether it was `exact`, over the whole relation, or taken on a sample.
 A join confirmed on inference from an integer column is compared with the
 other integer keys that fill most of their range (`--dense-key-share`),
@@ -91,7 +93,7 @@ values would also fit one or more of them, as a quantity from 1 to 5 fits
 every table's id, it keeps its verdict and says how many, and that the match
 alone does not prove it: its line in `context/tables/` leads with "confirmed
 on weak evidence", and the summary counts such joins apart from the confirmed
-ones.
+ones. A join there was no time to compare says so on its line.
 Every file in `context/` is rendered from those measurements, so a number in
 it is the measured number, `README.md` and a table's own file cannot disagree,
 and the same measurements give the same bytes. `README.md` is what an agent

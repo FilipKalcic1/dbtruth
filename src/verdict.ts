@@ -7,7 +7,13 @@ import type { Config } from "./config.js";
 import type { Claims, Extract, Measurement, Verdict, Verified } from "./schemas.js";
 
 export function decide(m: Measurement, cfg: Config): Verdict {
-  const measurement = { query: m.query, numbers: m.numbers, ...(m.over ? { over: m.over } : {}) };
+  const measurement = {
+    query: m.query,
+    numbers: m.numbers,
+    ...(m.over ? { over: m.over } : {}),
+    ...(m.fanOutSkipped ? { fanOutSkipped: m.fanOutSkipped } : {}),
+    ...(m.weighingSkipped ? { weighingSkipped: m.weighingSkipped } : {}),
+  };
   const n = m.numbers;
   const verdict = (status: Verdict["status"], skipped?: string): Verdict => ({ status, measurement, ...(skipped ? { skipped } : {}) });
 

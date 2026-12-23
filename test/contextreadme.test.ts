@@ -253,6 +253,24 @@ test("without a model the README says which joins were looked at, and with none 
   assert.doesNotMatch(unmeasured, /inferred/);
 });
 
+test("a join whose rows for one key could not be counted is never called clean: its line says that it may multiply rows, and so does no sentence on them all", () => {
+  const held = verdict("confirmed", counted(90, 90, { nulls: 10 }));
+  const uncounted: Verdict = { ...held, measurement: { ...held.measurement, fanOutSkipped: "time budget exhausted" } };
+  const [first, second] = [join("sales", "sku", "prices", "sku"), join("sales", "shop_id", "shops", "id")];
+  const text = readme(measured([facts("sales"), facts("prices"), facts("shops")], [[first, uncounted], [second, verdict("confirmed", counted(90, 90))]]));
+  assert.deepEqual(sections(text)[HOLD]!.lines, ["sales.shop_id -> shops.id", "sales.sku -> prices.sku: may multiply rows, since how many one key holds there could not be counted; 10.0% of the rows have no sku"]);
+  assert.match(text, /\n\nOnly joins the schema declares were measured\.\n/, "and not that each finds one match for every value");
+  const weak: Verdict = { ...uncounted, measurement: { ...uncounted.measurement, numbers: counted(90, 90, { candidates: 9, alsoFits: 1 }) } };
+  assert.deepEqual(sections(readme(measured([facts("sales")], [[first, weak]])))[CHANCE]!.lines, ["sales.sku -> prices.sku: fits 1 other key too; may multiply rows, since how many one key holds there could not be counted"]);
+});
+
+test("a join that could not be weighed against other keys is not listed like one that was", () => {
+  const held = verdict("confirmed", counted(90, 90));
+  const guess = join("sales", "shop_id", "shops", "id", "inferred");
+  const unweighed: Verdict = { ...held, measurement: { ...held.measurement, weighingSkipped: "time budget exhausted" } };
+  assert.deepEqual(sections(readme(measured([facts("sales")], [[guess, unweighed]])))[HOLD]!.lines, ["sales.shop_id -> shops.id: may match by chance, since whether it fits other keys too could not be counted (inferred)"]);
+});
+
 test("what was not measured is counted by its reason, and the relations left out are named", () => {
   const empty = verdict("empty", {}, "no non-null rows to test");
   const joins: [Relationship, Verdict][] = [

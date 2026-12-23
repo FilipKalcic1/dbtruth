@@ -236,6 +236,27 @@ test("a share that is neither none nor all is never rounded to either, and one r
   assert.match(says("confirmed", 1000, 999, 0), /: confirmed, 99\.9% of 1000 sampled rows match\. 1 orphan\. /);
 });
 
+test("a join whose rows for one key could not be counted says so, and that it may multiply rows", () => {
+  const said = (status: Verdict["status"], numbers: Record<string, number>) => {
+    const { measurement, ...rest } = verdict(status, numbers);
+    return joinLine(shop.claims.relationships[1]!, { ...rest, measurement: { ...measurement, fanOutSkipped: "canceling statement due to statement timeout" } });
+  };
+  const uncounted = " How many rows one key holds there could not be counted (canceling statement due to statement timeout), so the join may multiply rows: count them before any sum, count or average is taken through it.";
+  assert.equal(said("confirmed", { total: 9, hits: 9, orphans: 0, hit: 1, nulls: 0 }), `order_items.order_id -> orders.id: confirmed, 100.0% of 9 sampled rows match.${uncounted}`);
+  assert.ok(said("broken", { total: 9, hits: 7, orphans: 2, hit: 7 / 9, nulls: 0 }).endsWith(`on purpose.${uncounted}`));
+  assert.ok(said("confirmed", { total: 9, hits: 9, orphans: 0, hit: 1, nulls: 0, candidates: 9, alsoFits: 2 }).endsWith(uncounted), "on weak evidence too");
+  assert.doesNotMatch(said("rejected", { total: 9, hits: 1, orphans: 8, hit: 1 / 9, nulls: 0 }), /counted \(/, "one that does not hold is not to be joined on as it is");
+});
+
+test("a join that could not be weighed against other keys says that its match may be chance", () => {
+  const guess = shop.claims.relationships[0]!;
+  const { measurement, ...rest } = verdict("confirmed", { total: 9, hits: 9, orphans: 0, hit: 1, nulls: 0 });
+  assert.equal(
+    joinLine(guess, { ...rest, measurement: { ...measurement, weighingSkipped: "time budget exhausted" } }),
+    "orders.customer_id -> customers.id: confirmed, 100.0% of 9 sampled rows match (inferred). Whether the same values would match other keys too could not be counted (time budget exhausted), so the match alone does not prove this join.",
+  );
+});
+
 test("a rejected suspicion stays out of its table's file: there is no such problem", () => {
   const v = { ...shop, verdicts: { ...shop.verdicts, "suspicion:inconsistent_values:orders.status": verdict("rejected", { distinctValues: 3, canonicalForms: 3, collisions: 0 }) } };
   assert.doesNotMatch(tableFile(v, shop.tables[0]!), /Known problems|inconsistent_values/);
