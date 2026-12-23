@@ -153,7 +153,7 @@ It is one step of a workflow:
 - uses: FilipKalcic1/dbtruth-action@v1
   with:
     database-url: ${{ secrets.DBTRUTH_DATABASE_URL }}
-    dbtruth-version: 0.7.1
+    dbtruth-version: 0.7.2
 ```
 
 The whole workflow, and which database to give it: [CI](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/check-and-ci.md#ci). `npx dbtruth check` measures them the same way on your own machine. The Action is free on public repositories, and on private ones until the [Team tier](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/check-and-ci.md#team-tier) opens; the command line stays free.

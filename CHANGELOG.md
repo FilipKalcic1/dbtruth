@@ -3,7 +3,11 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
-## Unreleased
+## 0.7.2 (2026-12-23)
+
+**Upgrading.** Only the README is new, for its page on npm. There is nothing to
+measure again: `context/` stays as it is, and `check` reads what 0.7.0 and 0.7.1
+wrote. In a workflow, set `dbtruth-version` to 0.7.2 or leave it.
 
 - The README links the GitHub Action where it first names it.
 - The README says in plain words what dbtruth is for, shows six pictures instead
