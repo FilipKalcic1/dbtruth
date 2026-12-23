@@ -264,6 +264,15 @@ test("a join whose rows for one key could not be counted is never called clean: 
   assert.deepEqual(sections(readme(measured([facts("sales")], [[first, weak]])))[CHANCE]!.lines, ["sales.sku -> prices.sku: fits 1 other key too; may multiply rows, since how many one key holds there could not be counted"]);
 });
 
+test("a join sampled by whole pages says so in the README too", () => {
+  const joins: [Relationship, Verdict][] = [
+    [join("events", "shop_id", "shops", "id"), verdict("confirmed", counted(500, 500, { exact: 0, byPage: 1 }))],
+    [join("orders", "shop_id", "shops", "id"), verdict("confirmed", counted(500, 500, { exact: 0 }))],
+  ];
+  const { [HOLD]: hold } = sections(readme(measured([facts("events"), facts("orders"), facts("shops")], joins)));
+  assert.deepEqual(hold!.lines, ["events.shop_id -> shops.id: sampled by whole pages, so rows without a match that were written together may have been missed", "orders.shop_id -> shops.id"]);
+});
+
 test("a join that could not be weighed against other keys is not listed like one that was", () => {
   const held = verdict("confirmed", counted(90, 90));
   const guess = join("sales", "shop_id", "shops", "id", "inferred");

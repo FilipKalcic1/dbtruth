@@ -189,10 +189,11 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
   const inferred = r.basis === "stated" ? "" : " (inferred)";
   const rows = (count: number) => (n.firstRows ? `${plural(count, "row")} read` : plural(count, "sampled row"));
   const first = n.firstRows ? ` Only the first rows ${r.from.table} gives were read, since it cannot be sampled: later ones may differ, so count them before you rely on this.` : "";
+  const pages = n.byPage ? ` ${r.from.table} was sampled by whole pages, since reading its rows one by one took too long: rows written together are in the sample together or not at all, so the share may be further off.` : "";
   const without = valueless(r, n);
   const nulls = without ? ` ${rows(n.nulls!)} (${without.share}) ${n.nulls === 1 ? "has" : "have"} ${without.missing}; an inner join drops ${n.nulls === 1 ? "it" : "them"} too.` : "";
   const orphans = `${plural(n.orphans!, "orphan")}${orphanShape(n, sideOf(r.to))}`;
-  const counted = `${percent(n.hit)} match (${n.hits} of ${n.total} ${n.firstRows ? "read" : "sampled"}), ${orphans}${inferred}.${first}`;
+  const counted = `${percent(n.hit)} match (${n.hits} of ${n.total} ${n.firstRows ? "read" : "sampled"}), ${orphans}${inferred}.${first}${pages}`;
   // The names suggested it and the rows refute it, but not why: a key that holds 0 for none reads like a wrong one.
   if (verdict.status === "rejected") {
     return `${edge}: rejected, ${counted} Too few rows match for the join to hold: either it is the wrong key, or the column often holds a value that stands for none, such as 0. An inner join drops the orphans.${nulls}`;
@@ -207,11 +208,11 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
   // A join confirmed on inference whose values other keys would hold too is not stated as a fact: the line leads with
   // the weak evidence, and the summary counts it apart.
   if (n.alsoFits) {
-    return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${plural(n.alsoFits, "other key")}, so the match alone does not prove this join (inferred).${first}${lost}${nulls}${fans}`;
+    return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${plural(n.alsoFits, "other key")}, so the match alone does not prove this join (inferred).${first}${pages}${lost}${nulls}${fans}`;
   }
   const { weighingSkipped } = verdict.measurement;
   const unweighed = weighingSkipped === undefined ? "" : ` Whether the same values would match other keys too could not be counted (${inline(weighingSkipped)}), so the match alone does not prove this join.`;
-  return `${edge}: confirmed, ${match}${inferred}.${first}${unweighed}${lost}${period}${nulls}${fans}`;
+  return `${edge}: confirmed, ${match}${inferred}.${first}${pages}${unweighed}${lost}${period}${nulls}${fans}`;
 }
 
 /**
@@ -331,6 +332,7 @@ function readme(v: Verified, paths: string[], maxChars: number, confirmed: numbe
     const details = [
       first,
       j.n.firstRows && `only the first rows ${j.r.from.table} gives were read, so later ones may differ`,
+      j.n.byPage && "sampled by whole pages, so rows without a match that were written together may have been missed",
       few(j) && `tested on ${plural(j.n.total!, "row")} only`,
       j.verdict.measurement.weighingSkipped !== undefined && "may match by chance, since whether it fits other keys too could not be counted",
       uncounted(j) && "may multiply rows, since how many one key holds there could not be counted",

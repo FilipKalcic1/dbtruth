@@ -407,6 +407,7 @@ Overview:
 | T15.5 | The rows a join multiplies: counted without an index, said when not, watched by `check` | P0 |
 | T15.6 | Release 0.7.3 prepared | P0 |
 | T15.7 | A sample reaches every part of a table, or says that it does not | P0 |
+| T15.8 | A join out of a table too large to read whole is measured on pages of it | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3984,9 +3985,43 @@ mark left out of each file.
 **Docs.** `docs/how-it-works.md`, `docs/setup.md`, NOTES, CHANGELOG (a `check` can
 report a join that was never right as a regression).
 
+#### T15.8 A join out of a table too large to read whole is measured on pages of it (P1)
+
+**Why.** Since T11.3 the rows of a join are sampled one by one, which reads every
+page of the table, "within the same statement timeout and budget, which still
+skip it when it is too slow". What is skipped then is every join out of the
+largest tables, the ones a query is most often about, ten seconds each. A table
+of 12 million rows is 4.3 GB: a second here, where it is in memory, and twenty at
+the 200 MB/s of a small hosted database. The README gave these as `not measured:
+canceling statement due to statement timeout`. By pages the same sample takes 14
+milliseconds, and up to 0.5.1 that is how it was taken.
+
+**Build.** A join whose rows cannot be read one by one within the timeout is
+measured again on a sample of whole pages, and says so. Every later join out of a
+table of as many rows goes straight to pages, so the timeout is paid once. `check`
+measures each join by the way its snapshot was measured.
+
+**Edge cases.** The target is what takes too long, so by pages it does too: the
+join is not measured, as before, and nothing is concluded of its table. A table
+small enough to be read whole. The statements that count a join's fan-out and
+weigh it, which read the same rows.
+
+**Tests.** `test/verify.test.ts`, on answers from a script, and `test/remeasure.test.ts`
+for `check`. Sabotage: no second attempt; the first attempt made for every join;
+the target's fault put on the table; the fan-out read row by row again; the mark
+left out; `check` trying row by row first.
+
+**Acceptance.**
+- A1 A join whose rows could not be read one by one in time has a verdict, from
+  pages, marked in its numbers and its line.
+- A2 The time is lost once for the tables of a size, not once for each join.
+- A3 `check` measures such a join by pages, and one read row by row that way.
+
+**Docs.** `docs/how-it-works.md`, `docs/setup.md`, NOTES, CHANGELOG.
+
 #### T15.6 Release 0.7.3 prepared (P0)
 
-**Why.** T15.1 to T15.7 reach users only with a release.
+**Why.** T15.1 to T15.8 reach users only with a release.
 
 **Build.** Version 0.7.3, in the workflow steps the pages give too; the
 "Unreleased" sections of CHANGELOG and NOTES become 0.7.3, the CHANGELOG's with

@@ -4,7 +4,8 @@ import { config } from "../src/config.js";
 import { decide } from "../src/verdict.js";
 import { verify, verifyFound } from "../src/verify.js";
 import type { Db, QueryResult, Row } from "../src/safety.js";
-import type { Claims, Extract, IntegerKey, Table } from "../src/schemas.js";
+import { relationshipId, type Claims, type Extract, type IntegerKey, type Table } from "../src/schemas.js";
+import { joinLine } from "../src/write.js";
 
 const table = (name: string, rowEstimate: number, extra: Partial<Table> = {}): Table => ({
   name,
@@ -463,6 +464,63 @@ test("a branch is weighed on its own rows with its value bound, and its query en
   assert.deepEqual(db.params, [["post"], [], [], [], ["post"]], "the value is bound to both statements, and to no probe");
   assert.equal(m?.query, `${db.queries[0]};\n${db.queries[4]}\n-- $1 = 'post'`);
   assert.deepEqual([m?.numbers.candidates, m?.numbers.alsoFits], [2, 1]);
+});
+
+const timeout: QueryResult = { ok: false, reason: "timeout", message: "canceling statement due to statement timeout", sqlState: "57014" };
+/** How each statement picks the rows of its source: one by one, by whole pages, or all of them up to a limit. */
+const picked = (queries: string[]) => queries.map((sql) => /TABLESAMPLE (\w+)/.exec(sql)?.[1] ?? (/ LIMIT /.test(sql) ? "LIMIT" : "none"));
+
+test("A1 a join whose rows cannot be read one by one in time is measured on whole pages, with its fan-out and its weighing, and says so", async () => {
+  const fanned = answer({ matched_left: "500", output_rows: "1000", max_rows_per_key: "2" });
+  const db = fakeDb(timeout, allMatch(500), fanned, span(250), weighed(1, 1));
+  const tables = extractOf(table("events", 12_000_000), table("customers", 250, { primaryKey: ["tenant"] }), table("products", 80));
+  const join = relationship("events", "customers");
+  const [m] = await verify(db, config, tables, claims({ relationships: [join] }), async () => [key("products", 250)], noLeaves);
+  assert.deepEqual(picked(db.queries), ["BERNOULLI", "SYSTEM", "SYSTEM", "none", "SYSTEM"], "the join, then again, its fan-out, the probe of a key and the weighing");
+  assert.equal(m!.skipped, undefined);
+  assert.deepEqual(m!.numbers, { total: 500, hits: 500, orphans: 0, hit: 1, nulls: 0, exact: 0, byPage: 1, maxRowsPerKey: 2, fanOut: 2, candidates: 1, alsoFits: 1 });
+  assert.doesNotMatch(m!.query, /BERNOULLI/, "the query kept is the one that gave the numbers");
+  assert.match(joinLine(join, { status: "confirmed", measurement: m! }), /events was sampled by whole pages, since reading its rows one by one took too long: rows written together are in the sample together or not at all, so the share may be further off\./);
+});
+
+test("A2 the time is lost once: a later join out of as many rows goes straight to pages, one out of fewer does not", async () => {
+  const db = fakeDb(timeout, allMatch(500), allMatch(500), allMatch(500), allMatch(500));
+  const tables = extractOf(table("events", 12_000_000), table("visits", 30_000_000), table("orders", 400_000), table("customers", 250), table("products", 80));
+  const joins = ["events", "visits", "orders"].map((from) => relationship(from, "customers"));
+  const measurements = await verify(db, config, tables, claims({ relationships: [...joins, relationship("events", "products")] }), noKeys, noLeaves);
+  assert.deepEqual(picked(db.queries), ["BERNOULLI", "SYSTEM", "SYSTEM", "BERNOULLI", "SYSTEM"], "events, twice; visits; orders; events again");
+  assert.deepEqual(measurements.map((m) => m.numbers.byPage), [1, 1, undefined, 1]);
+});
+
+test("A2 where pages take too long too the target is what does: the join is not measured, and the next one out of the table is read row by row", async () => {
+  const db = fakeDb(timeout, timeout, allMatch(500));
+  const tables = extractOf(table("events", 12_000_000), table("logs", 90_000_000, { primaryKey: null }), table("customers", 250));
+  const [first, second] = await verify(db, config, tables, claims({ relationships: [relationship("events", "logs"), relationship("events", "customers")] }), noKeys, noLeaves);
+  assert.deepEqual(picked(db.queries), ["BERNOULLI", "SYSTEM", "BERNOULLI"]);
+  assert.deepEqual([first!.skipped, second!.numbers.hit, second!.numbers.byPage], ["canceling statement due to statement timeout", 1, undefined]);
+  // Nor is a table read whole tried a second time: there is no other way to pick its rows.
+  const small = fakeDb(timeout);
+  const [m] = await verify(small, config, extractOf(table("orders", 500), table("customers", 250)), claims({ relationships: [relationship("orders", "customers")] }), noKeys, noLeaves);
+  assert.deepEqual([picked(small.queries), m!.skipped], [["LIMIT"], "canceling statement due to statement timeout"]);
+  // And a join that failed for another reason than the time its statement had would fail by pages too.
+  const spent = fakeDb({ ok: false, reason: "budget", message: "time budget exhausted" });
+  const [none] = await verify(spent, config, tables, claims({ relationships: [relationship("events", "customers")] }), noKeys, noLeaves);
+  assert.deepEqual([picked(spent.queries), none!.skipped], [["BERNOULLI"], "time budget exhausted"]);
+});
+
+test("A3 check measures a join by the way its snapshot was measured: by pages where the run had to, and row by row where it did not", async () => {
+  const join = relationship("events", "customers");
+  const tables = extractOf(table("events", 12_000_000), table("customers", 250));
+  const earlier = (numbers: Record<string, number>) => ({ [relationshipId(join)]: { status: "confirmed" as const, measurement: { claimId: relationshipId(join), kind: "relationship" as const, query: "", numbers } } });
+  for (const [numbers, way] of [[{ hit: 1, byPage: 1 }, "SYSTEM"], [{ hit: 1 }, "BERNOULLI"]] as const) {
+    const db = fakeDb(allMatch(500));
+    const [m] = await verify(db, config, tables, claims({ relationships: [join] }), noKeys, noLeaves, earlier(numbers));
+    assert.deepEqual([picked(db.queries), m!.numbers.byPage], [[way], way === "SYSTEM" ? 1 : undefined]);
+  }
+  // A snapshot of before 0.5.2 sampled every join by pages, and so does check of it: nothing took too long there.
+  const old = fakeDb(allMatch(500));
+  const [m] = await verify(old, { ...config, joinSampleMethod: "system" }, tables, claims({ relationships: [join] }), noKeys, noLeaves, earlier({ hit: 1 }));
+  assert.deepEqual([picked(old.queries), m!.numbers.byPage], [["SYSTEM"], undefined]);
 });
 
 test("a join stated, declared, broken, empty or unmeasured, or from a column that is not an integer, is not weighed", async () => {

@@ -5201,6 +5201,31 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     of a sample would give a better one: it would move the sizes of every table a little
     on every run.
 
+- **T15.8: a join out of a table too large to read whole is measured on pages of it.**
+  When `BERNOULLI` runs into the statement timeout `measureRelationship` takes the
+  sample by `SYSTEM`, marks it `byPage`, and tells the joins that follow.
+  - **Why.** T11.3 chose the row-by-row sample for the share it gives, and let the
+    timeout skip a join that is too slow. That skips every join out of the largest
+    tables, ten seconds each, out of a budget of 90 for the whole run. A table of 12
+    million rows, 4.3 GB: a second where it is in memory, twenty at 200 MB/s. By
+    pages the same sample takes 14 milliseconds. With the timeout at half a second,
+    to have a slow disk: before, both joins out of it `not measured`; now 95.0 and
+    0.7%, where row by row they are 95.1 and 0.8%.
+  - **Which joins.** Any out of a table of as many rows as one that took too long. Rows
+    and not bytes, since a relation's estimate is what `verify` has. Where pages take
+    too long as well, what does is the lookup in the target, and the next join out of
+    the table starts row by row.
+  - **`byPage` is in the numbers**, so `check` measures such a join by pages from the
+    start, and any other row by row: two shares taken in different ways could differ by
+    more than the data has changed. A snapshot of before 0.5.2, all of whose joins were
+    sampled by pages, has no mark, and gets none.
+  - **Tests changed.** None.
+  - **Deliberately not done.** The time a join takes is not weighed against the budget
+    that is left, so a run over many large tables can still spend it on the first of
+    them; `--budget-seconds` is for that, and what was not measured is listed. A
+    fan-out that takes too long row by row where the join did not is told as not
+    counted, as since T15.5. No setting for the way back: the timeout is one.
+
 - **T15.5: the rows a join multiplies are counted without an index, said when they
   were not, and watched by `check`.**
   - **Why.** The README of `context/` lists the joins that hold, so what is not

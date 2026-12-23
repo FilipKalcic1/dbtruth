@@ -26,7 +26,11 @@ looked up in the whole to-table with a plain `NOT EXISTS`, so an orphan is a
 value the target does not hold at all, never one a sample of it happened to
 miss. A row-by-row sample reads every page of a large table, as a full scan
 does, but orphans that sit together on disk, such as one bad import's, no
-longer come into it all together or not at all. At or above 95% it is stated
+longer come into it all together or not at all. Where reading them all takes
+longer than a statement may (`--statement-timeout-seconds`, 10 by default), as in
+a table of many gigabytes, the join is measured on whole pages instead, which
+takes a moment, and its line says so; every later join out of a table of as many
+rows is measured that way from the start. At or above 95% it is stated
 as fact with its hit rate, and with how many rows match nothing, if any.
 Between 50% and 95% it is **broken**, and the output leads with it and the
 numbers. Below 50% it is rejected, and its line says so with the same numbers,

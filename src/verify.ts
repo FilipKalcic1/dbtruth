@@ -63,9 +63,10 @@ export async function verify(
 ): Promise<Measurement[]> {
   const out: Measurement[] = [];
   const byConfidence = [...claims.relationships].sort((a, b) => b.confidence - a.confidence);
+  const picking = pickingOf(cfg);
   for (const r of byConfidence) {
     const id = relationshipId(r);
-    out.push(await measureRelationship(db, cfg, extract, id, r, leaves, earlier[id]?.measurement.numbers));
+    out.push(await measureRelationship(db, cfg, extract, id, r, leaves, earlier[id]?.measurement.numbers, picking));
   }
   // A suspicion is measured over the first table it names. One that names more says which beside its numbers, so that no
   // reader has to tell it from the order of the names.
@@ -98,6 +99,23 @@ export async function verifyFound(db: Db, cfg: Config, extract: Extract, claims:
 
 // ---------- relationship: hit rate of from.column in to.column on a sample ----------
 
+/** How the rows of the joins of one run are picked: cfg.joinSampleMethod, until a table proves too large for it. */
+type Picking = {
+  method(from: Table): SampleMethod;
+  /** Reading this table's rows one by one took longer than a statement may: it, and any of as many rows, goes by pages from here on. */
+  tooLarge(from: Table): void;
+};
+
+function pickingOf(cfg: Config): Picking {
+  let most = Infinity;
+  return {
+    method: (from) => (from.rowEstimate >= most ? "system" : cfg.joinSampleMethod),
+    tooLarge: (from) => {
+      most = Math.min(most, from.rowEstimate);
+    },
+  };
+}
+
 async function measureRelationship(
   db: Db,
   cfg: Config,
@@ -106,6 +124,7 @@ async function measureRelationship(
   r: Relationship,
   leaves: LeafLookup,
   earlier: Record<string, number> | undefined,
+  picking: Picking,
 ): Promise<Measurement> {
   const kind = "relationship";
   const from = findTable(extract.tables, r.from.table);
@@ -175,7 +194,18 @@ async function measureRelationship(
 SELECT ${counts},
        (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${matches(toColumns, cast, period, (i) => `o.${vs[i]}${i === period ? "" : cast}`)}${covered})) AS orphans${ends(cast)}
   FROM f`;
-  const { query: statement, source, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod, leaves(from));
+  // Row by row reads every page of the source, as a full scan does, which of a table of many gigabytes takes longer than
+  // a statement may. Whole pages take a moment, and a share that may be further off is worth more than none. One that
+  // the run an earlier snapshot is from measured by pages is measured so again, for the numbers to be of one kind.
+  let method = earlier?.byPage ? "system" : picking.method(from);
+  let read = await runWithTextFallback(db, cfg, from, sql, params, "", method, leaves(from));
+  if (method === "bernoulli" && !read.result.ok && read.result.reason === "timeout" && from.rowEstimate > cfg.sampleRows) {
+    method = "system";
+    read = await runWithTextFallback(db, cfg, from, sql, params, "", method, leaves(from));
+    // Where that takes too long as well it is the target that does, and nothing is learned of this table.
+    if (read.result.ok) picking.tooLarge(from);
+  }
+  const { query: statement, source, result, cast } = read;
   const query = statement + note;
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
@@ -198,13 +228,13 @@ SELECT ${counts},
   // join double-counts with no orphan to show for it. Where the target columns ARE its whole primary key, one row per
   // key is a fact of the schema and no statement is sent (T8.10).
   // A key with a PERIOD is joined on the overlap, and a range can overlap several rows of a key that is unique.
-  const fan = period === undefined && unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, period, leaves(from));
+  const fan = period === undefined && unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, period, leaves(from), method);
   return {
     claimId,
     kind,
     // The note, which gives $1 for every statement, stays last, where the weighing looks for it (T12.2).
     query: statement + (fan && "query" in fan ? `;\n${fan.query}` : "") + note,
-    numbers: { total, hits, orphans, hit: hits / total, nulls, exact: exact ? 1 : 0, ...(plain && !exact ? { firstRows: 1 } : {}), ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan && "query" in fan ? fan.numbers : {}) },
+    numbers: { total, hits, orphans, hit: hits / total, nulls, exact: exact ? 1 : 0, ...(plain && !exact ? { firstRows: 1 } : {}), ...(!plain && method !== cfg.joinSampleMethod ? { byPage: 1 } : {}), ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan && "query" in fan ? fan.numbers : {}) },
     ...(fan && "skipped" in fan ? { fanOutSkipped: fan.skipped } : {}),
   };
 }
@@ -256,6 +286,7 @@ async function measureFanOut(
   cast: string,
   period: number | undefined,
   leaves: Leaf[] | undefined,
+  method: SampleMethod,
 ): Promise<{ query: string; numbers: Record<string, number> } | { skipped: string }> {
   const { rows, params } = claimRows(r);
   const typed = inTargetTypes(to, toColumns, fromColumns.map((_, i) => `k${i}`), cast, period, ", 0::bigint AS lc");
@@ -271,7 +302,7 @@ async function measureFanOut(
   FROM (SELECT l.lc, ${counted} AS rc
           FROM (${typed}SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
           ${joined}) r`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves);
+  const { source, result } = await querySampled(db, from, cfg, sql, params, method, leaves);
   if (!result.ok) return { skipped: result.message };
   const row = result.rows[0];
   const matchedLeft = Number(row?.matched_left);
@@ -341,7 +372,7 @@ async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: 
   const sql = (source: string) => `SELECT count(*) AS candidates, count(*) FILTER (WHERE k.lo <= v.lo AND k.hi >= v.hi) AS also_fits
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,
        (${arms.join("\n        UNION ALL ")}) k`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves(from));
+  const { source, result } = await querySampled(db, from, cfg, sql, params, m.numbers.byPage ? "system" : cfg.joinSampleMethod, leaves(from));
   if (!result.ok) return { ...m, weighingSkipped: result.message };
   const row = result.rows[0];
   // The note, which gives $1 for both statements, stays last.

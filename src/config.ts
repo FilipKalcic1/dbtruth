@@ -171,7 +171,8 @@ export const config: Config = {
   // How a join's rows are sampled before each is looked up in the whole target: "bernoulli" keeps each row on its own,
   // "system" keeps whole pages. Not a number, so no flag sets it; a snapshot records it, and check measures with the
   // snapshot's. "system": orphans that sit together on disk, such as one bad import's, are all in a sample or none
-  // are, so the hit rate swings with the seed. "bernoulli" reads every page of the table, as a full scan does.
+  // are, so the hit rate swings with the seed. "bernoulli" reads every page of the table, as a full scan does, and a
+  // join it takes too long for is measured by "system" all the same (verify), and marked.
   joinSampleMethod: "bernoulli",
 
   // Pages a pilot sample reads, spread over the file, to count the rows of a relation the catalog has no estimate for.

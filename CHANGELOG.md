@@ -49,6 +49,11 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   `context/` is right too.
 - A view cannot be sampled, so of a large one the first rows are read. Every line on
   a join from it says so now.
+- **A join out of a very large table is measured where it was given up.** Its rows
+  are sampled one by one, which reads the whole table, and on one of several
+  gigabytes that can take longer than the 10 seconds a statement has. Up to 0.7.2
+  every join out of such a table read `not measured`, ten seconds each. It is
+  measured on whole pages of the table now, which takes a moment, and says so.
 - `context/README.md` says so when a join was tested on so few rows that a broken one
   could have passed, and a table's list of values says when it is from a sample.
 - **A join that multiplies rows is found on a large table without an index.** Up

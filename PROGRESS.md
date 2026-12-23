@@ -8748,3 +8748,20 @@ of each lost point, in the format of section 4.7 of the plan.
   581 tests, 567 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
   PgBouncer; ci.yml runs those); on 18, 576 pass, 0 fail, 5 skipped.
 - Commit: T15.7: A sample reaches every part of a table, or says that it does not (score 100)
+
+## T15.8 A join out of a table too large to read whole is measured on pages of it
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `measureRelationship`, `measureFanOut`
+  and `weigh`; T11.3 in NOTES and the plan.
+- Found while T15.7 looked for what else a README can keep quiet about: "within the
+  same statement timeout and budget, which still skip it when it is too slow".
+- A table of 12 million rows, 4.3 GB, on this machine's disk: 1.06 seconds row by
+  row, 14 milliseconds by pages. The timeout at half a second stands for a disk a
+  twentieth as fast.
+- Tests first: five, each red with the join not measured or measured the old way.
+- Sabotage, fourteen, each red: see `acceptance/manual.json`. One was green at first,
+  any failure taken for a timeout: a test looks at one that is not, now.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  586 tests, 572 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
+  PgBouncer; ci.yml runs those); on 18, 581 pass, 0 fail, 5 skipped.
+- Commit: T15.8: A join out of a table too large to read whole is measured on pages of it (score 100)
