@@ -8748,6 +8748,12 @@ of each lost point, in the format of section 4.7 of the plan.
   581 tests, 567 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
   PgBouncer; ci.yml runs those); on 18, 576 pass, 0 fail, 5 skipped.
 - Commit: T15.7: A sample reaches every part of a table, or says that it does not (score 100)
+### Iteration 2: 100/100
+- CI, on Postgres 12, 14, 16 and 18: one test of 586 red on each, `a list of values
+  taken from a sample says so`. It wanted `"App", "app"`, the order of the C collation
+  this machine's servers have; CI's have en_US, which puts `app` first. The file is right
+  either way, since the values come in the server's order, so the test takes both.
+- Commit: T15.7: A test took one collation's order for the only one (score 100)
 
 ## T15.8 A join out of a table too large to read whole is measured on pages of it
 ### Iteration 1: 100/100

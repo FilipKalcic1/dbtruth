@@ -211,7 +211,8 @@ test("A4 a join the README lists as holding says how many rows it was tested on 
 
 test("a list of values taken from a sample says so, since a rare one may be missing, and one of a table read whole does not", LIMIT, async (t) => {
   const { file } = await measured(t, VISITS, [], { samples: true });
-  assert.match(file("tables/visits.md"), /\n## Values\n\nSeen in a sample of the rows: a rare value may be missing\.\n\n(?:- .*\n)*- channel: "App", "app"\n$/);
+  // In the order of the server's collation, which puts either of the two first.
+  assert.match(file("tables/visits.md"), /\n## Values\n\nSeen in a sample of the rows: a rare value may be missing\.\n\n(?:- .*\n)*- channel: (?:"App", "app"|"app", "App")\n$/);
   assert.match(file("tables/orders.md"), /\n## Values\n\n- status: /);
 });
 
