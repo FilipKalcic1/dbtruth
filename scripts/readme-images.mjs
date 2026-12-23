@@ -1,8 +1,8 @@
-// Draws the README's two pictures into docs/images/, each in light and dark and for a wide and a narrow screen.
+// Draws the README's pictures into docs/images/, each in light and dark and for a wide and a narrow screen.
 //
-// The first one's words and numbers are the README's own: it reads the line of the broken join under "What you get",
-// which test/shown.test.ts compares with what a run writes. So the picture is changed by changing the README, and
-// test/readme.test.ts fails while the files are not what this script draws.
+// Their numbers are the README's own: the line of the broken join under "What you get", the table of the three questions,
+// and the comment on a pull request, which tests compare with what a run writes. So a picture is changed by changing the
+// README, and test/readme.test.ts fails while the files are not what this script draws.
 //
 // Each picture has a background of its own: npm's page is light whatever the reader's system is, and would show the dark
 // one on white. The text is set in the reader's fonts, so every line leaves room for the widest of them.
@@ -225,13 +225,194 @@ function flowNarrow(/** @type {Theme} */ c) {
   ]);
 }
 
+/** @typedef {(c: Theme, x: number, y: number, w: number, h: number) => string[]} Draw */
+
+/** Three panels under their titles, an arrow from each to the next: side by side, as the first picture's are. */
+function threeWide(/** @type {Theme} */ c, /** @type {string[]} */ titles, /** @type {Draw[]} */ panels, /** @type {number} */ h, arrows = true) {
+  const [w, gap, top] = [264, 32, 50];
+  const at = (/** @type {number} */ i) => 20 + i * (w + gap);
+  return svg(c, 896, top + h + 20, [
+    ...titles.map((title, i) => text(at(i), 34, title, { fill: c.ink, size: 15, weight: 600 })),
+    ...panels.flatMap((draw, i) => draw(c, at(i), top, w, h)),
+    ...(arrows ? [1, 2].map((i) => arrow(c.muted, at(i) - gap + 7, top + h / 2, at(i) - 7, top + h / 2)) : []),
+  ]);
+}
+
+/** The same three, one under the other. */
+function threeNarrow(/** @type {Theme} */ c, /** @type {string[]} */ titles, /** @type {Draw[]} */ panels, /** @type {number} */ h, arrows = true) {
+  const [x, w, between] = [16, 368, arrows ? 60 : 46];
+  const at = (/** @type {number} */ i) => 46 + i * (h + between);
+  return svg(c, 400, at(2) + h + 16, [
+    ...titles.map((title, i) => text(x, at(i) - 14, title, { fill: c.ink, size: 15, weight: 600 })),
+    ...panels.flatMap((draw, i) => draw(c, x, at(i), w, h)),
+    ...(arrows ? [1, 2].map((i) => arrow(c.muted, 200, at(i) - 50, 200, at(i) - 12)) : []),
+  ]);
+}
+
+/** The questions of the README's comparison, each with the number both sides of the table give in bold. */
+export function answers(/** @type {string} */ readme) {
+  const rows = [...readme.matchAll(/^\| (How many (\w+) [^|]*\?) \| ([^|]*) \| ([^|]*) \|$/gm)].map(([, question = "", things = "", without = "", withIt = ""]) => {
+    const [guessed, measured] = [without, withIt].map((cell) => Number(/\*\*(\d+)\*\*/.exec(cell)?.[1] ?? NaN));
+    return { question, things, guessed: guessed ?? NaN, measured: measured ?? NaN };
+  });
+  if (rows.length !== 3 || rows.some(({ guessed, measured }) => !(guessed < measured))) throw new Error("README.md's comparison is not three questions with a smaller and a larger number in bold");
+  return rows;
+}
+
+/** One question, and how much of the answer each side finds: what is missing is an empty, dashed part of the bar. */
+const answerPanel = (/** @type {ReturnType<typeof answers>[number]} */ { things, guessed, measured }) => /** @type {Draw} */ ((c, x, y, w, h) => {
+  const [left, bar] = [x + 14, x + 90];
+  const width = w - 14 - 90;
+  const found = Math.round(width * (guessed / measured));
+  const start = found === 0 ? bar : bar + found + 2;
+  return [
+    panel(c, x, y, w, h),
+    text(left, y + 25, "Guessed from the names", { fill: c.muted }),
+    text(left, y + 60, String(guessed), { fill: c.ink, size: 32, weight: 600 }),
+    ...(found === 0 ? [] : [rect(bar, y + 42, found, 14, `rx="3" fill="${c.blue}"`)]),
+    rect(start + 0.75, y + 42.75, bar + width - start - 1.5, 12.5, `rx="3" fill="none" stroke="${c.red}" stroke-width="1.5" stroke-dasharray="4 3"`),
+    text(left, y + 84, `${measured - guessed} ${things} missing, and no error`, { fill: c.ink, weight: 600 }),
+    `<path d="M${x + 0.5} ${y + 100.5}h${w - 1}" stroke="${c.border}"/>`,
+    text(left, y + 125, "After reading context/", { fill: c.muted }),
+    text(left, y + 160, String(measured), { fill: c.ink, size: 32, weight: 600 }),
+    rect(bar, y + 142, width, 14, `rx="3" fill="${c.blue}"`),
+  ];
+});
+
+const ASKED = ["Orders, by country?", "Orders still pending?", "Cars in the fleet?"];
+
+/** A round mark, blue with a tick or red with a cross. */
+const mark = (/** @type {Theme} */ c, /** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ good) =>
+  `<circle cx="${x}" cy="${y}" r="8" fill="${good ? c.blue : c.red}"/><path d="${good ? `M${x - 3.5} ${y}l2.5 3l4.5 -5.5` : `M${x - 3} ${y - 3}l6 6m0 -6l-6 6`}" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+/** Lines standing for writing, each as long as given. */
+const scribble = (/** @type {string} */ color, /** @type {number} */ x, /** @type {number} */ y, /** @type {number[]} */ lengths) =>
+  `<path d="${lengths.map((length, i) => `M${x} ${y + 11 * i}h${length}`).join("")}" stroke="${color}" stroke-width="3" stroke-linecap="round"/>`;
+
+/** A step: a drawing, what happens, and the words that do it. */
+const step = (/** @type {(c: Theme, x: number, y: number) => string[]} */ drawing, /** @type {string[]} */ lines, /** @type {string} */ command) => /** @type {Draw} */ ((c, x, y, w, h) => [
+  panel(c, x, y, w, h),
+  ...drawing(c, x + w / 2, y + 16),
+  ...lines.map((line, i) => text(x + 14, y + 112 + 19 * i, line, { fill: c.muted })),
+  rect(x + 14.5, y + h - 41.5, w - 29, 27, `rx="6" fill="${c.card}" stroke="${c.border}"`),
+  text(x + 24, y + h - 23.5, command, { fill: c.ink, size: 11.5, mono: true }),
+]);
+
+/** Each drawing is 72 high, around the middle of its panel. */
+const drawnTables = (/** @type {Theme} */ c, /** @type {number} */ x, /** @type {number} */ y) => [
+  ...[x - 92, x + 28].flatMap((at) => [rect(at + 0.5, y + 4.5, 63, 63, `rx="6" fill="${c.card}" stroke="${c.border}"`), scribble(c.border, at + 12, y + 20, [40, 28, 40, 22])]),
+  `<path d="M${x - 28} ${y + 31}H${x + 28}" stroke="${c.blue}" stroke-width="2"/>`,
+  mark(c, x, y + 31, true),
+];
+const drawnFile = (/** @type {Theme} */ c, /** @type {number} */ x, /** @type {number} */ y) => [
+  rect(x - 91.5, y + 0.5, 55, 71, `rx="6" fill="${c.card}" stroke="${c.border}"`),
+  scribble(c.blue, x - 80, y + 16, [22]),
+  scribble(c.border, x - 80, y + 27, [33, 26, 33, 18]),
+  arrow(c.muted, x - 26, y + 36, x - 2, y + 36),
+  rect(x + 8.5, y + 8.5, 83, 55, `rx="6" fill="${c.card}" stroke="${c.border}"`),
+  text(x + 20, y + 41, "SQL", { fill: c.ink, size: 15, weight: 700, mono: true }),
+  mark(c, x + 74, y + 36, true),
+];
+const drawnChecks = (/** @type {Theme} */ c, /** @type {number} */ x, /** @type {number} */ y) => [
+  rect(x - 91.5, y + 0.5, 183, 71, `rx="6" fill="${c.card}" stroke="${c.border}"`),
+  mark(c, x - 72, y + 21, true),
+  scribble(c.border, x - 52, y + 21, [96]),
+  mark(c, x - 72, y + 50, false),
+  text(x - 54, y + 54.5, "dbtruth check", { fill: c.ink, size: 12.5, weight: 600, mono: true }),
+];
+
+const STEPS = ["1. Measure", "2. Give it to your agent", "3. Keep it true"];
+const STEP_PANELS = [
+  step(drawnTables, ["Runs the joins of your database", "on your own rows, read-only, and", "writes which ones hold: context/"], "npx dbtruth"),
+  step(drawnFile, ["Your agent reads context/ before", "it writes SQL, and stops guessing", "from the names of columns."], "npx dbtruth init --skill"),
+  step(drawnChecks, ["Data changes. The GitHub Action", "measures again on every pull", "request, and says what broke."], "FilipKalcic1/dbtruth-action@v1"),
+];
+
+const READS = ["*First: reads context/", "What was measured, for the tables", "you ask about. No database needed."];
+const MEASURES = ["*Not sure of a join: measures it", "The MCP server runs the join on", "your rows. No API key."];
+const words = (/** @type {string[]} */ [title = "", ...lines]) => /** @type {[string, string[]]} */ ([title.replace(/^\*/, ""), lines]);
+
+function agentWide(/** @type {Theme} */ c, /** @type {number} */ orders) {
+  return svg(c, 896, 282, [
+    ...card(c, "You ask", ["How many orders came", "from each country?"], 20, 20, 220, 88),
+    ...card(c, "Your agent", ["Claude Code, Cursor", "or any other."], 338, 20, 220, 88),
+    ...card(c, "SQL that fits your rows", ["LEFT JOIN customers", `*All ${orders} orders counted.`], 656, 20, 220, 88),
+    arrow(c.muted, 250, 64, 328, 64),
+    arrow(c.muted, 568, 64, 646, 64),
+    ...card(c, ...words(READS), 160, 172, 280, 90),
+    ...card(c, ...words(MEASURES), 456, 172, 280, 90),
+    arrow(c.muted, 389, 162, 389, 118),
+    both(c.muted, 507, 118, 507, 162),
+  ]);
+}
+
+function agentNarrow(/** @type {Theme} */ c, /** @type {number} */ orders) {
+  /** @type {[string, string[]][]} */
+  const cards = [["You ask your agent", ["How many orders came from each country?"]], words(READS), words(MEASURES), ["SQL that fits your rows", ["LEFT JOIN customers", `*All ${orders} orders counted.`]]];
+  const at = (/** @type {number} */ i) => (i === 0 ? 16 : 16 + 64 + 36 + (i - 1) * (82 + 36));
+  return svg(c, 400, at(3) + 82 + 16, cards.flatMap(([title, lines], i) => [...card(c, title, lines, 16, at(i), 368, i === 0 ? 64 : 82), ...(i === 0 ? [] : [arrow(c.muted, 200, at(i) - 29, 200, at(i) - 7)])]));
+}
+
+/** The comment the README quotes: its first line, and the join it names, before and after. */
+export function comment(/** @type {string} */ readme) {
+  const first = /^> (dbtruth: \d+ regression.*)$/m.exec(readme)?.[1];
+  const parts = /^> \| regression \| ` relationship:(\w+)\.\w+->(\w+)\.\w+ ` \| confirmed ([\d.]+)% \| broken ([\d.]+)% \|$/m.exec(readme);
+  if (first === undefined || parts === null) throw new Error("README.md's comment on a pull request is not one this script can draw");
+  const [, from = "", to = "", before = "", after = ""] = parts;
+  return { first, from, to, before, after };
+}
+
+/** The share of rows that match, as a number and a bar, over two lines about it. */
+const sharePanel = (/** @type {string} */ rate, /** @type {string[]} */ lines) => /** @type {Draw} */ ((c, x, y, w, h) => {
+  const width = w - 28;
+  const matching = Math.round(width * (Number(rate) / 100));
+  return [
+    panel(c, x, y, w, h),
+    text(x + 12, y + 56, `${rate}%`, { fill: c.ink, size: 44, weight: 600 }),
+    rect(x + 14, y + 78, matching === width ? width : matching - 1, 10, `rx="3" fill="${c.blue}"`),
+    ...(matching === width ? [] : [rect(x + 14 + matching + 1, y + 78, width - matching - 1, 10, `rx="3" fill="${c.red}"`)]),
+    ...lines.map((line, i) => text(x + 14, y + 118 + 19 * i, line, { fill: c.muted })),
+  ];
+});
+
+const commentPanel = (/** @type {ReturnType<typeof comment>} */ { first, from, to, before, after }) => /** @type {Draw} */ ((c, x, y, w, h) => [
+  panel(c, x, y, w, h),
+  text(x + 14, y + 24, first, { fill: c.ink, weight: 600 }),
+  `<path d="M${x + 0.5} ${y + 38.5}h${w - 1}" stroke="${c.border}"/>`,
+  text(x + 14, y + 60, `${from} -> ${to}`, { fill: c.ink, size: 12, mono: true }),
+  text(x + 14, y + 80, `confirmed ${before}%`, { fill: c.muted }),
+  arrow(c.muted, x + 132, y + 76, x + 150, y + 76),
+  text(x + 158, y + 80, `broken ${after}%`, { fill: c.ink, weight: 600 }),
+  mark(c, x + 22, y + 113, false),
+  text(x + 38, y + 118, "The check fails, so you see it", { fill: c.muted }),
+  text(x + 38, y + 137, "before you merge.", { fill: c.muted }),
+]);
+
+const CHECKED = ["When you commit context/", "Then the data changes", "The next pull request"];
+const checkPanels = (/** @type {ReturnType<typeof comment>} */ said) => [
+  sharePanel(said.before, [`Every row of ${said.from}`, `finds its row in ${said.to}.`]),
+  sharePanel(said.after, ["The others point at rows of", `${said.to} that are not there.`]),
+  commentPanel(said),
+];
+
 /** Every picture by the path it is written to. */
 export function pictures(/** @type {string} */ readme) {
   const join = brokenJoin(readme);
+  const asked = answers(readme);
+  const said = comment(readme);
+  const orders = asked[0]?.measured ?? 0;
   return Object.fromEntries(
     Object.entries(THEMES).flatMap(([theme, c]) => [
       [`docs/images/join-wide-${theme}.svg`, joinWide(c, join)],
       [`docs/images/join-narrow-${theme}.svg`, joinNarrow(c, join)],
+      [`docs/images/answers-wide-${theme}.svg`, threeWide(c, ASKED, asked.map(answerPanel), 176, false)],
+      [`docs/images/answers-narrow-${theme}.svg`, threeNarrow(c, ASKED, asked.map(answerPanel), 176, false)],
+      [`docs/images/steps-wide-${theme}.svg`, threeWide(c, STEPS, STEP_PANELS, 212)],
+      [`docs/images/steps-narrow-${theme}.svg`, threeNarrow(c, STEPS, STEP_PANELS, 212)],
+      [`docs/images/agent-wide-${theme}.svg`, agentWide(c, orders)],
+      [`docs/images/agent-narrow-${theme}.svg`, agentNarrow(c, orders)],
+      [`docs/images/check-wide-${theme}.svg`, threeWide(c, CHECKED, checkPanels(said), 154)],
+      [`docs/images/check-narrow-${theme}.svg`, threeNarrow(c, CHECKED, checkPanels(said), 154)],
       [`docs/images/flow-wide-${theme}.svg`, flowWide(c)],
       [`docs/images/flow-narrow-${theme}.svg`, flowNarrow(c)],
     ]),

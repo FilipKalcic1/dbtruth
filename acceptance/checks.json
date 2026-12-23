@@ -1020,5 +1020,13 @@
   { "task": "T14.1", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 900 },
   { "task": "T14.1", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T14\\.1: the README links the Action\\.\\*\\*" },
   { "task": "T14.1", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^- The README links the GitHub Action where it first names it\\.$" },
-  { "task": "T14.1", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120 }
+  { "task": "T14.1", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120 },
+  { "task": "T14.2", "id": "A1", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/readme.test.ts", "expectStdout": "^ok \\d+ - the README says in plain words, before its first section, what goes wrong and what dbtruth does about it$", "timeoutSeconds": 120 },
+  { "task": "T14.2", "id": "A2", "part": "acceptance", "cmd": "node --import tsx --test --test-reporter=tap test/readme.test.ts", "expectStdout": "^ok \\d+ - the README's other pictures show the numbers of the table and of the comment beside them$", "timeoutSeconds": 120 },
+  { "task": "T14.2", "id": "pictures", "part": "tests", "cmd": "node --import tsx --test --test-reporter=tap test/readme.test.ts", "expectStdout": "^ok \\d+ - the pictures are what scripts/readme-images\\.mjs draws from the README, and docs/images/ holds no others$", "timeoutSeconds": 120 },
+  { "task": "T14.2", "id": "verify", "part": "gates", "cmd": "npm run verify", "timeoutSeconds": 900 },
+  { "task": "T14.2", "id": "notes", "part": "docs", "file": "NOTES.md", "expectFile": "^- \\*\\*T14\\.2: the README for a reader who writes no SQL\\.\\*\\*[\\s\\S]*^  - \\*\\*Tests changed\\.\\*\\*" },
+  { "task": "T14.2", "id": "changelog", "part": "docs", "file": "CHANGELOG.md", "expectFile": "^- The README says in plain words what dbtruth is for, shows six pictures" },
+  { "task": "T14.2", "id": "steps", "part": "docs", "file": "README.md", "expectFile": "^\\*\\*1\\. Set it up\\*\\*[\\s\\S]*^\\*\\*2\\. Check it\\.\\*\\*[\\s\\S]*^\\*\\*3\\. Measure\\*\\*" },
+  { "task": "T14.2", "id": "structure", "part": "invariants", "cmd": "node --import tsx --test --test-reporter=tap test/structure.test.ts", "expectStdout": "^ok \\d+ - only safety\\.ts imports pg and only model\\.ts imports the Anthropic SDK$", "timeoutSeconds": 120 }
 ]

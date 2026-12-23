@@ -4915,6 +4915,22 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
   - **Deliberately not done.** No release for it: GitHub shows the link once this
     is merged, npm with the next version.
 
+- **T14.2: the README for a reader who writes no SQL.** A paragraph in plain
+  words at its head, four more pictures, and a quick start in numbered steps.
+  - **Why.** Its head spoke of schemas, joins and orphans, and its two pictures
+    showed the broken join and what leaves the machine. What goes wrong without
+    dbtruth, how the parts fit, and what a pull request shows were text alone.
+  - **The pictures' numbers are the page's.** `scripts/readme-images.mjs` reads
+    them from the comparison's table and from the quoted comment, which tests
+    compare with a run, and stops when it finds none.
+  - **Tests changed.** "The README is the short version" counted every line and
+    allowed fewer than 200; it still does, but for the six lines of markup each
+    picture takes, which nobody reads. The test on the pictures named two, and
+    now names six in their order.
+  - **Deliberately not done.** Nothing was cut or folded away. The example of an
+    agent's question is not a claim about how often agents guess wrong: that was
+    not measured.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

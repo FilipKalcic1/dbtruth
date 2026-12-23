@@ -8571,3 +8571,22 @@ of each lost point, in the format of section 4.7 of the plan.
 - Gates as a non-root user: `npm run verify` on Postgres 16, 524 tests, 513
   pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
 - Commit: T14.1: The README links the Action (score 100)
+
+## T14.2 The README for a reader who writes no SQL
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; the README whole, its tests and the
+  checks on it; `scripts/readme-images.mjs`.
+- The tests first: four red, on the lines, the links, the pictures and their
+  numbers. With the pictures drawn, only the lines were red: 203 beside the
+  pictures. Two sentences that only led to the next block went, both new.
+- A3: a script split the README of `abaf2ce` into sentences and looked for each
+  in the new one. Four connecting sentences are worded anew: the anchor
+  `in-three-steps` moved one paragraph down, and "In your project", "then
+  checks" and "Now measure" became the numbered steps. No other sentence, no
+  link and no picture is missing. The two old pictures are the same files.
+- Looked at: the page at 1012 pixels, light, and the pictures for a narrow
+  screen, dark. Nothing overflows at 430.
+- Sabotage, three, each red, then restored: see `acceptance/manual.json`.
+- Gates as a non-root user: `npm run verify` on Postgres 16, 526 tests, 515
+  pass, 0 fail, 11 skipped (2 are live, 9 need Postgres 18).
+- Commit: T14.2: The README for a reader who writes no SQL (score 100)

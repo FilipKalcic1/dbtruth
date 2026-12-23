@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="896" height="282" viewBox="0 0 896 282" role="img">
+<rect x="0.5" y="0.5" width="895" height="281" rx="12" fill="#151b23" stroke="#3d444d"/>
+<rect x="20.5" y="20.5" width="219" height="87" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="34" y="45" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">You ask</text>
+<text x="34" y="67" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">How many orders came</text>
+<text x="34" y="85" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">from each country?</text>
+<rect x="338.5" y="20.5" width="219" height="87" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="352" y="45" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">Your agent</text>
+<text x="352" y="67" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">Claude Code, Cursor</text>
+<text x="352" y="85" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">or any other.</text>
+<rect x="656.5" y="20.5" width="219" height="87" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="670" y="45" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">SQL that fits your rows</text>
+<text x="670" y="67" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">LEFT JOIN customers</text>
+<text x="670" y="85" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="600" text-anchor="start">All 500 orders counted.</text>
+<path d="M250 64L328 64M322 69L328 64L322 59" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M568 64L646 64M640 69L646 64L640 59" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="160.5" y="172.5" width="279" height="89" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="174" y="197" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">First: reads context/</text>
+<text x="174" y="219" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">What was measured, for the tables</text>
+<text x="174" y="237" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">you ask about. No database needed.</text>
+<rect x="456.5" y="172.5" width="279" height="89" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<text x="470" y="197" fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start">Not sure of a join: measures it</text>
+<text x="470" y="219" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">The MCP server runs the join on</text>
+<text x="470" y="237" fill="#9198a1" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" text-anchor="start">your rows. No API key.</text>
+<path d="M389 162L389 118M384 124L389 118L394 124" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M500 118L500 162M505 156L500 162L495 156" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M514 162L514 118M509 124L514 118L519 124" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
