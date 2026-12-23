@@ -3,6 +3,95 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## 0.7.3 (2026-12-23)
+
+**Upgrading.** Run `npx dbtruth` once more and commit `context/`: it has a
+`README.md` now, whoever runs it, with an API key or without. `check` reads what
+0.7.0 to 0.7.2 wrote, and measures better than they did: it can report as
+`regression` a join that they called good on a table's oldest rows alone, and
+once as `changed` one whose rows per key they could not count. Neither is a
+change in your data, and the run you commit has the right numbers. A run without
+an API key can exit `2` where it exited `0`, for a column that spells one value
+in several ways; a script may have to expect that. If you installed the skill,
+`npx dbtruth init --skill --force` replaces it with this version's. In a
+workflow, set `dbtruth-version` to 0.7.3.
+
+- **Every run writes `context/README.md`**, the file an agent reads first, with
+  an API key, with `--claims` or with neither, and on a database of any size.
+  Up to 0.7.2 the model wrote it in a second request, so without a key there was
+  none, and the line `init` gives for `CLAUDE.md` pointed at nothing. dbtruth
+  writes it now, from what was measured: the joins that lose rows, that do not
+  hold and that multiply rows; the other problems found; every table with its
+  size; the joins that hold; and what was not measured. It cannot say other
+  numbers than the tables' own files do.
+- It is kept short enough for an agent's tool to read whole, about 10,000
+  tokens (`--readme-max-tokens`, new): in a large database a list that does not
+  fit keeps the lines that count most, and says how many it left out and where
+  they are.
+- **A run makes one request to the model, not two**, so it costs less, takes
+  about 40% less time, and `--dry-run` shows everything it sends. What was
+  measured is no longer sent. The model's advice across tables, in its own
+  words, is gone with it.
+- **A schema too large for the model loses nothing but the model's words.** Up to
+  0.7.2 the tables dropped from the request to fit the model's input were dropped
+  from `context/` too, with no file, no size and no join. They are read, measured
+  and written like the rest now. And every join a foreign key declares is
+  measured on every run: before, one that the model, or your agent with
+  `--claims`, left out of its answer was in no file.
+- `context/ENTITIES.md` is there when a model or your agent said what the
+  database is about, with `--claims` too, and is written from what it said.
+- The relations' count reads `9 tables, 1 of them partitioned, 1 view`, where
+  `9 tables, 1 view, 1 partitioned` read as one relation more.
+- In a table's file a share is never rounded to none or to all: 4,999 of 5,000
+  is `over 99.9%`, not `100.0%`. And the SQL a line gives to paste has the quotes
+  that a name such as `orderStatus` needs.
+- **Every run finds the columns that spell one value in several ways**, such as
+  `shipped` and `SHIPPED`, with no model to suspect them. Up to 0.7.2 only a model
+  could propose one, and it is shown no values by default. So a run without a key
+  can now exit `2` where it exited `0`: it found something your agent must know.
+- **A join is no longer called good on a table's oldest rows alone.** A sample is
+  read up to a limit, and rows come in the order they were written. Where the limit
+  cut it, on a table that has grown since Postgres last analyzed it, or one of many
+  small partitions, only the oldest rows were read and nothing said so: a join that
+  loses 30% of its rows read `confirmed, 100.0% of 150000 sampled rows match`.
+  dbtruth sees now that the size it went by is wrong, takes it from the files as
+  they are, and samples the whole table. A `check` with a snapshot of an older
+  version can call such a join a regression: it was never right. Its size in
+  `context/` is right too.
+- A view cannot be sampled, so of a large one the first rows are read. Every line on
+  a join from it says so now.
+- **A join out of a very large table is measured where it was given up.** Its rows
+  are sampled one by one, which reads the whole table, and on one of several
+  gigabytes that can take longer than the 10 seconds a statement has. Up to 0.7.2
+  every join out of such a table read `not measured`, ten seconds each. It is
+  measured on whole pages of the table now, which takes a moment, and says so.
+- `context/README.md` says so when a join was tested on so few rows that a broken one
+  could have passed, and a table's list of values says when it is from a sample.
+- **A join that multiplies rows is found on a large table without an index.** Up
+  to 0.7.2 the rows of each key were counted one key at a time, which there ran
+  into the timeout, and the join read `confirmed, 100.0%` with no word of it,
+  though every sum taken through it was several times too high. They are counted
+  in one read now: 0.2 seconds for a million rows, where it was over a minute.
+  When they still cannot be, the join's line and the README say that it may
+  multiply rows. So does the line of a join there was no time to compare with
+  other keys: its match may be chance.
+- **`check` sees a join that starts to multiply rows.** A key that held one row and
+  now holds several is a `regression` and fails the default build. Up to 0.7.2
+  `check` compared how many rows match, and they all still do.
+- A join that most rows fail is in the files of both its tables, with its
+  numbers. Up to 0.7.2 it was left out, so an agent that joined on the names
+  lost those rows without a word: on a real ERP database that was 52 joins,
+  nearly all of them real, with 0 for "none". Its line, `measure_join`'s answer
+  too, no longer says that the columns do not relate, which the numbers cannot
+  show.
+- A confirmed join that loses rows all the same says how many, where they lie,
+  and what an inner join does.
+- A table that row level security filters no longer reads `no rows`, and one
+  the role may not read says so beside its size.
+- A table's comment is in its file, in quotes.
+- `(inferred)` is on every join no foreign key declares, whatever the model
+  called it, and on every sentence on what a table is for.
+
 ## 0.7.2 (2026-12-23)
 
 **Upgrading.** Only the README is new, for its page on npm. There is nothing to

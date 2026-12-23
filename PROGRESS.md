@@ -8612,3 +8612,191 @@ of each lost point, in the format of section 4.7 of the plan.
   repeated: no code changed.
 - Not done here: publishing.
 - Commit: T14.3: Release 0.7.2 prepared (score 100)
+
+## T15.1 What was measured and not said
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/write.ts`, `src/verify.ts`,
+  `src/verdict.ts` and `src/schemas.ts` whole; 0.4.0's "Known limits" in NOTES.
+- Looked for on a real database, before any test: Dolibarr's demo (418 tables)
+  with the claims of the session of 2026-12-23. 52 joins rejected, 45 of them
+  with every orphan below the lowest key, 35 with no match at all; ten confirmed
+  joins that lose rows; three joins the model called stated and the catalog
+  declares nowhere. As `tenant_blind` on `rls`: `tickets`, 300 rows, `no rows`.
+- Tests first: twelve red, each for that reason. One new test, on a rejected
+  suspicion, was green before and stays so: it holds the line there.
+- Sabotage, eleven, each red: see `acceptance/manual.json`. The first time every
+  one was red because no file loaded, the packages being linked from a folder
+  not called `node_modules`. The script now runs the same tests on an unchanged
+  copy first, and that run is green.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  536 tests, 522 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those).
+- Commit: T15.1: What was measured and not said (score 100)
+
+## T15.2 `context/README.md` on every run, from the measurements
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/write.ts`, `src/cli.ts`,
+  `src/model.ts`, `src/config.ts` and both prompts whole; every test that names
+  the second request; 0.4.0's "Known limits" in NOTES, all of them on what it wrote.
+- What agents' tools do with a long answer: the documentation of Claude Code and
+  of Cursor and Codex's issue 7867, read in December 2026. The limit is from
+  there. Characters to tokens: the outputs of six databases through a tokenizer.
+- Tests first: `test/contextreadme.test.ts`, fifteen, all red with nothing to
+  read. With the code in place one was still red: "you probably don't need this
+  tool" stood beside a relation the role may not read. The code was wrong there.
+- Found while reading its output: "none loses rows" beside a join with 10% of
+  its rows without a value, which an inner join drops too. It says now that each
+  finds one match for every value.
+- Compared with the snapshot and the tables' files by a script that shares no
+  code with `write.ts`: sixteen runs, 1,450 lines, all agree. The list of the
+  databases is in `acceptance/manual.json`.
+- Read once more before the commit: the SQL a line gives to paste named a column
+  such as `orderStatus` without the quotes it needs; the paths in it left
+  `context/` out; and one inferred join on an empty table hid that only declared
+  ones were measured. A test for each, then the code.
+- Sabotage, twenty, each red, and the same tests green with nothing changed:
+  see `acceptance/manual.json`.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  549 tests, 535 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those).
+- Commit: T15.2: `context/README.md` on every run, from the measurements (score 100)
+
+## T15.5 The rows a join multiplies: counted without an index, said when not, watched by `check`
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/verify.ts` and `src/check.ts`
+  whole; T8.10, T12.2 and T12.6 in NOTES.
+- Found while T15.2's "Joins that hold" was written: which of them could still be
+  wrong to use? A million rows, five to a key, no index: `confirmed, 100.0% of
+  49980 sampled rows match`, exit 0, and the ten seconds of the timeout in the
+  run's time. The statement alone was not done after sixty.
+- Tests first: seven red, each for that reason. The one that compares the counts
+  with SQL written another way was green before and after, as it should be.
+- Joined at once, a `PERIOD` key's ranges went to a hash join in one of the eight
+  pairs of types that T12.6's `A7` looks at. That test needs Postgres 18, which
+  was not here: 18.7 comes as an npm package (`@embedded-postgres/linux-x64`) and
+  runs beside the other two now. So a `PERIOD` key keeps its lookup.
+- While reading what else can fail in silence there: the weighing, which comes
+  last and so is the first to go without time. Its reason is kept too.
+- Against 0.7.2: fourteen runs, 2,303 verdicts, 34 with a count of the rows of a
+  key. The numbers are the same but for two joins that are weighed since T15.1.
+- Sabotage, thirteen, each red: see `acceptance/manual.json`.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  558 tests, 544 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those); on 18, 553 pass, 0 fail, 5 skipped.
+- Commit: T15.5: The rows a join multiplies are counted, said and watched (score 100)
+
+## T15.3 Spellings counted on every run, with a model or without
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/extract.ts` whole;
+  `measureInconsistentValues` and the visibility rule (T4.1, T10.1 in NOTES).
+- Before any test: the same count in SQL of its own over every column that can
+  hold text on four databases, to see what a search would claim. Every planted
+  one on two of them, two real ones on Dolibarr's 418 tables, and nothing false
+  among the columns a condition may name; six labels outside that bound.
+- Tests first: `test/spellings.test.ts`, red with no such function. The search
+  with a run around it then turned twelve others red, each because it ran on the
+  fixture and allowed only the claims given; NOTES names them.
+- Found by a test of it, and older than it: a partition tree whose small leaves
+  hold more rows than a sample may is cut at the end, so its last leaves are not
+  read at all. T15.7 is for that.
+- Sabotage, eleven. Two were green, the table that fails and the partitions read
+  through their parent: both tests were made to notice, and both are red now.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  566 tests, 552 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those); on 18, 561 pass, 0 fail, 5 skipped.
+- Commit: T15.3: Values spelled in several ways are found on every run (score 100)
+
+## T15.4 Every declared join is measured, whatever a model had room for or left out
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `run()` in `src/cli.ts` from the
+  extract to the summary; `fitToContext`; `claimsSchema`; every test that counts
+  the claims of a run on the fixture.
+- Found while T15.2's README was tested over the input limit: two of eleven
+  relations had a file. The nine others had just been sampled.
+- Tests first, two, both red: one finds two files where eleven are due, the other
+  no declared join for an answer without claims. With the code in place 27 more
+  were red, each for a count that the fixture's declared joins raise; NOTES names
+  them. None was changed for another reason.
+- Sabotage, ten, each red: see `acceptance/manual.json`. Two were green at first:
+  names read against the tables sent, and a join under a condition taken for the
+  declared one. Both tests were made to notice.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  568 tests, 554 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those); on 18, 563 pass, 0 fail, 5 skipped.
+- Commit: T15.4: Every declared join is measured, whatever a model had room for (score 100)
+
+## T15.7 A sample reaches every part of a table, or says that it does not
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `sampleSource`, `extract()`, `profile`,
+  `statistics` and `sizeAfterScan`; T8.8 and T11.3 in NOTES and the plan; "Known
+  limits".
+- Found by a test of T15.3's, on a tree of small partitions, and then looked for
+  wherever else a limit cuts. One scratch database holds the four shapes, each
+  with the truth counted in SQL beside it: 91.7, 70.0, 70.0 and 70.0% of the rows
+  match, and each join read 100.0% and stood in the README under "Joins that hold".
+- Tests first: `test/cut.test.ts`, eleven, nine red, each for that reason; two pin
+  what must not move. One of them found more: a partition grown since it was
+  analyzed made a join of 75% read 50%. A twelfth, tables that inherit from
+  another, was red with the code in place, and the size counts their files now.
+- On that database now: 92.5, 69.9 and 70.1%, and the view's line says what was read.
+- On every other database, the last commit beside the working tree: 18 runs, 14
+  databases, 2,810 verdicts, every number and size the same.
+- Sabotage, twenty-one, each red: see `acceptance/manual.json`. Three were green at
+  first. Two tests were made to notice. The third break took out a rule for
+  relations that row level security filters, and no output changed: so the rule went.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  581 tests, 567 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
+  PgBouncer; ci.yml runs those); on 18, 576 pass, 0 fail, 5 skipped.
+- Commit: T15.7: A sample reaches every part of a table, or says that it does not (score 100)
+### Iteration 2: 100/100
+- CI, on Postgres 12, 14, 16 and 18: one test of 586 red on each, `a list of values
+  taken from a sample says so`. It wanted `"App", "app"`, the order of the C collation
+  this machine's servers have; CI's have en_US, which puts `app` first. The file is right
+  either way, since the values come in the server's order, so the test takes both.
+- Commit: T15.7: A test took one collation's order for the only one (score 100)
+
+## T15.8 A join out of a table too large to read whole is measured on pages of it
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `measureRelationship`, `measureFanOut`
+  and `weigh`; T11.3 in NOTES and the plan.
+- Found while T15.7 looked for what else a README can keep quiet about: "within the
+  same statement timeout and budget, which still skip it when it is too slow".
+- A table of 12 million rows, 4.3 GB, on this machine's disk: 1.06 seconds row by
+  row, 14 milliseconds by pages. The timeout at half a second stands for a disk a
+  twentieth as fast.
+- Tests first: five, each red with the join not measured or measured the old way.
+- Sabotage, fourteen, each red: see `acceptance/manual.json`. One was green at first,
+  any failure taken for a timeout: a test looks at one that is not, now.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  586 tests, 572 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
+  PgBouncer; ci.yml runs those); on 18, 581 pass, 0 fail, 5 skipped.
+- Commit: T15.8: A join out of a table too large to read whole is measured on pages of it (score 100)
+
+## T15.6 Release 0.7.3 prepared
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; T14.3 in NOTES and its checks.
+- `check` of this version on the snapshots 0.7.2 wrote: ten, of eight databases, 2,303
+  claims, all unchanged; two more held four claims 0.7.2 could not measure.
+- Tried with agents, on Sonnet. The protocol was written before each test and the
+  answers encrypted while it ran; the server was stopped, so no agent could query.
+  - 418 tables of a system the model knows, 24 questions of an earlier test, 8 to an
+    agent. Schema alone, 3 agents: 22 of 24. 0.7.2's `context/`, 6 agents: 45 of 48.
+    This version's, 6 agents: 46 of 48. No difference shown. Two breakdowns were judged
+    by hand, before it was known whose they were.
+  - A made-up shop of 15 tables, `context/` made with no key, 30 questions of an earlier
+    test, one agent for all of them, three runs of each kind. Schema alone: 15 of 30 on
+    what dbtruth measures and 60 of 60 on the rest. 0.7.2's: 19 and 60. This version's:
+    30 and 60.
+  - The files' access times say who opened what: each of the nine agents that had a
+    README opened it before any table's file.
+- Sabotage: a workflow step left at 0.7.2, and a page that promises something for a
+  release already out, each red in `test/readme.test.ts` and green once restored.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  586 tests, 572 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
+  PgBouncer; ci.yml runs those); on 18, 581 pass, 0 fail, 5 skipped.
+- `npm run acceptance`, every task: 1,260 checks passed. It found one that this
+  phase had left behind, T10.2's `help`, which quoted `--help`'s old words; it is
+  moved, and NOTES says so under T15.2. The fourteen others that failed need what the
+  run did not have: nine of T12.6 pass on Postgres 18, and T8.1's four and T12.4's one
+  need PgBouncer, which ci.yml has.
+- Commit: T15.6: Release 0.7.3 prepared (score 100)

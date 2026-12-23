@@ -13,8 +13,9 @@ measured, with their numbers. A table's purpose, and anything marked
 
 ## Before writing SQL
 
-1. Read `context/README.md` once per task, or call the `context` tool. Broken
-   relationships come first because they matter most. If there is no
+1. Read `context/README.md` once per task, or call the `context` tool. The
+   joins that lose or multiply rows come first, then every table. Where a list
+   says "and 172 more", search `context/tables/` for the rest. If there is no
    `context/`, ask the user to run `npx dbtruth`.
 2. For every table the query touches, read `context/tables/<table>.md`, or
    call `context` with the table's name.
@@ -30,9 +31,17 @@ Without these tools, read the files in `context/` directly.
 - **BROKEN**: do not use an inner join without a reason. Use LEFT JOIN, or
   filter the orphans on purpose, and tell the user how many rows are
   affected.
-- rejected: the columns do not relate; find the right key.
+- rejected: too few rows match. If the rest hold a value for none, such as 0,
+  the join is right for those that match: use LEFT JOIN. Otherwise find the
+  right key.
 - confirmed, but "the same values would also match" other keys: the match
   alone proves nothing; say the join is unproven.
+- **Fans out**, or "may multiply rows": one row finds several there, so sums,
+  counts and averages come out too high. Aggregate the other side first, or
+  join on a distinct set of its keys.
+- "only the first rows", "sampled by whole pages" or "tested on 12 rows only":
+  the rest of the table was not looked at. Use LEFT JOIN, or count the rows
+  without a match where it matters.
 - a join shown "when column = 'value'" holds only on those rows: put the same
   condition in the query, and give it to `measure_join` too.
 - rows with no value in the from-column: an inner join drops them too.
@@ -56,7 +65,7 @@ this only when the user asks you to build or refresh `context/`:
 3. Follow the instructions, and write only the JSON they ask for to
    `context/claims.json`.
 4. Run `npx dbtruth --claims context/claims.json`. dbtruth measures every
-   claim on the data and writes `context/tables/` and the snapshot.
+   claim on the data and writes `context/`.
 
 What you wrote are proposals until step 4 measures them: never present one
 as fact before that.

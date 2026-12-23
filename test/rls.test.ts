@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { remeasure } from "../src/check.js";
@@ -79,7 +79,7 @@ test("A1 doctor names the relations row level security filters for this role", L
 });
 
 test("A2 a measurement over a filtered relation is unverifiable with the reason, in a full run", LIMIT, async () => {
-  const { verified, err, code } = await offline(FILTERED);
+  const { verified, err, cwd, code } = await offline(FILTERED);
   const dead = verified.verdicts["suspicion:dead_table:tickets"]!;
   const joined = verified.verdicts["relationship:tickets.agent_id->agents.id"]!;
 
@@ -88,6 +88,10 @@ test("A2 a measurement over a filtered relation is unverifiable with the reason,
   assert.equal(joined.status, "unverifiable", `a join out of a filtered table is not rejected: ${JSON.stringify(joined)}`);
   assert.match(joined.skipped!, /row level security/, joined.skipped!);
   assert.equal(code, 0, "nothing was confirmed, so there is no finding to exit 2 for");
+  // Up to 0.7.2 the file of either read "no rows": the rows a policy hides are not no rows.
+  for (const name of ["tickets", "forced"]) {
+    assert.match(readFileSync(join(cwd, "context", "tables", `${name}.md`), "utf8"), /^table, size unknown \(row level security hides rows from the role that measured\), primary key: id$/m, name);
+  }
   assert.ok(
     err.some((l) => /row level security filters 2 relations/.test(l)),
     `the summary says how many were filtered:\n${err.join("\n")}`,

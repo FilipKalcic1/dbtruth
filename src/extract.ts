@@ -26,11 +26,12 @@
 // readCatalog makes the three catalog reads (relations, columns, keys) outside the time
 // budget, so a tiny budget still yields a complete schema. extract profiles the relations
 // of the catalog it is given, and stops at its share of the budget so that verifying
-// claims keeps the rest.
+// claims keeps the rest. Once the claims are measured, inconsistentColumns looks for the
+// one problem that needs nobody to suspect it: a column that spells a value in several ways.
 
 import type { Config } from "./config.js";
-import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, displayName, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
-import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Table } from "./schemas.js";
+import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, displayName, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isCaselessType, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
+import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Suspicion, type Table } from "./schemas.js";
 
 
 export type ExtractOptions = {
@@ -52,7 +53,7 @@ export const HIDDEN = "[hidden]";
  * and with the columns whose collation is nondeterministic and those whose type can hold no text, if it has any:
  * extract's own, in nothing it returns.
  */
-export type Catalog = (CatalogRelation & { size: Size & { leaves?: LeafSize[] }; nondeterministic?: string[]; nonText?: string[] })[];
+export type Catalog = (CatalogRelation & { size: RelationSize; nondeterministic?: string[]; nonText?: string[] })[];
 
 /**
  * The leaves of each partitioned relation, by the display name a Table carries. A tree is sampled leaf by leaf (T8.8),
@@ -92,7 +93,7 @@ export async function readCatalog(db: Db): Promise<Catalog> {
         foreignKeys: keysByOid.get(rel.oid)?.foreignKeys ?? [],
         ...(partitionForeignKeys ? { partitionForeignKeys } : {}),
         columns: columns.map(({ attnum: _attnum, nondeterministic: _nondeterministic, nonText: _nonText, ...c }) => c),
-        size: { estimate: rel.estimate, pages: rel.pages, ...(rel.leaves ? { leaves: rel.leaves } : {}) },
+        size: { oid: rel.oid, estimate: rel.estimate, pages: rel.pages, ...(rel.leaves ? { leaves: rel.leaves } : {}) },
         ...(nondeterministic.length > 0 ? { nondeterministic } : {}),
         ...(nonText.length > 0 ? { nonText } : {}),
       };
@@ -117,7 +118,10 @@ export async function extract(db: Db, cfg: Config, catalog: Catalog, opts: Extra
       samples: [],
     };
     const marked = { nondeterministic: new Set(nondeterministic), nonText: new Set(nonText) };
-    profiled.set(entry, await profile(db, cfg, opts, base, { reveal: matchedReveal, hide: matchedHide }, marked, size.leaves));
+    const read = await profile(db, cfg, opts, base, { reveal: matchedReveal, hide: matchedHide }, marked, size);
+    profiled.set(entry, read.table);
+    // What verify samples the leaves by, and sizes a key by.
+    if (read.size) entry.size = read.size;
   }
 
   // In catalog order, whatever order they were read in: the model, the files and the snapshot see the one order.
@@ -199,7 +203,10 @@ export function fitToContext(extract: Extract, cfg: Config): { extract: Extract;
 export type Size = { estimate: number; pages: number };
 
 /** A leaf of a partition tree: its size, and the name T8.8 samples it by. Catalog only: no leaf reaches a Table. */
-export type LeafSize = Size & { schema: string; name: string };
+export type LeafSize = Size & { oid: number; schema: string; name: string };
+
+/** What the catalog says of a relation's size, and of its leaves' when it is partitioned: a scan can show it to be old, and extract then puts the size it found in its place. */
+export type RelationSize = Size & { oid: number; leaves?: LeafSize[] };
 
 type Relation = Size & {
   oid: number;
@@ -235,7 +242,7 @@ async function listRelations(db: Db): Promise<Relation[]> {
             CASE WHEN c.relkind = 'p' AND NOT EXISTS (
               SELECT FROM pg_partition_tree(c.oid) t JOIN pg_class f ON f.oid = t.relid WHERE f.relkind = 'f'
             ) THEN (
-              SELECT coalesce(json_agg(json_build_object('schema', ln.nspname, 'name', l.relname,
+              SELECT coalesce(json_agg(json_build_object('oid', l.oid::bigint, 'schema', ln.nspname, 'name', l.relname,
                        'estimate', l.reltuples::float8, 'pages',
                        CASE WHEN l.reltuples <= 0 THEN pg_relation_size(l.oid) / current_setting('block_size')::int
                             ELSE l.relpages END) ORDER BY ln.nspname, l.relname), '[]')
@@ -317,12 +324,75 @@ function isUnknown(s: Size): boolean {
   return s.estimate < 0 || (s.estimate === 0 && s.pages > 0);
 }
 
+/**
+ * Whether the n rows a scan gave contradict the estimate it was made from. As many as its LIMIT allows are the oldest of
+ * more, since rows come in the order of the file; and of a sample, fewer than one part in sampleOversample of what it
+ * asked for means that there are far fewer than the estimate says.
+ */
+function contradicts(table: Table, cfg: Config, source: string, n: number): boolean {
+  if (source === sampleSource(table, cfg, false)) return n >= cfg.sampleRows && table.rowEstimate < n;
+  return n >= cfg.sampleRows * cfg.sampleOversample || n * cfg.sampleOversample < cfg.sampleRows;
+}
+
+/**
+ * The size of a relation whose catalog numbers a scan has contradicted: the pages its file, or each leaf's, holds now, and
+ * a pilot over them, as for one never analyzed. The files of the tables that inherit from it count too: a scan of it reads
+ * their rows, and the catalog's estimate leaves them out. Its lock is free, or the scan would have waited. Undefined for a
+ * view, which has no file, for a tree with a foreign partition, which has no leaves here, and where nothing came of it.
+ */
+async function sizeAgain(db: Db, cfg: Config, table: Table, old: RelationSize): Promise<{ estimate: Pick<Table, "rowEstimate" | "estimateSource">; size: RelationSize } | undefined> {
+  if (table.kind === "view" || (table.partitions && !old.leaves)) return undefined;
+  const oids = (old.leaves ?? [old]).map(({ oid }) => oid);
+  const read = await db.query(
+    `WITH RECURSIVE f AS (
+       SELECT u.oid, u.i FROM unnest('{${oids.join(",")}}'::oid[]) WITH ORDINALITY AS u(oid, i)
+       UNION ALL SELECT h.inhrelid, f.i FROM f JOIN pg_inherits h ON h.inhparent = f.oid)
+     SELECT sum(pg_relation_size(f.oid)) / current_setting('block_size')::int AS pages FROM f GROUP BY f.i ORDER BY f.i`,
+  );
+  if (!read.ok) return undefined;
+  const pages = read.rows.map((row) => Number(row.pages));
+  const leaves = old.leaves?.map((leaf, i) => ({ ...leaf, estimate: -1, pages: pages[i]! }));
+  const now = { oid: old.oid, estimate: -1, pages: pages.reduce((sum, p) => sum + p, 0), ...(leaves ? { leaves } : {}) };
+  const estimate = await estimateRows(now, cfg.pilotPages, pilot(db, cfg, table));
+  return estimate.rowEstimate > 0 ? { estimate, size: { ...now, estimate: estimate.rowEstimate } } : undefined;
+}
+
 /** estimateRows' pilot: a measurement like any other, inside the budget, and any failure leaves the size unknown. */
 function pilot(db: Db, cfg: Config, relation: { schema: string; name: string }): (percent: number) => Promise<number | undefined> {
   return async (percent) => {
     const counted = await db.query(`SELECT count(*) AS n FROM ${qualified(relation)} TABLESAMPLE SYSTEM (${percent}) REPEATABLE (${cfg.sampleSeed})`);
     return counted.ok ? Number(counted.rows[0]!.n) : undefined;
   };
+}
+
+/**
+ * The columns that hold fewer values once case and outer spaces are set aside, each as the suspicion a model would make
+ * of it, for verify to measure. A model is shown no values by default, and a run without one has nobody to ask, but the
+ * rows tell. Only the columns a condition is measured on are searched: those that look like a list of kinds, of a type
+ * that can hold text and tells cases apart, and never one --hide names. One statement for each relation, over the sample
+ * its statistics came from: it groups by all the columns in one pass, so that only their few values are normalized, and
+ * returns counts alone. The most joined relations come first, and once the budget is spent the search is over.
+ */
+export async function inconsistentColumns(db: Db, cfg: Config, catalog: Catalog, tables: Table[]): Promise<Suspicion[]> {
+  const leaves = leafIndex(catalog);
+  const noText = new Map(catalog.map((r) => [r.name, new Set(r.nonText)]));
+  const found: Suspicion[] = [];
+  for (const t of mostJoinedFirst(tables)) {
+    if (t.rowSecurity) continue;
+    const columns = t.columns.filter(
+      (c) => c.visible && c.distinct > 1 && c.distinct <= cfg.categoricalMaxDistinct && c.maxLength <= cfg.categoricalMaxValueLength && !noText.get(t.name)?.has(c.name) && !isCaselessType(c.type),
+    );
+    if (columns.length === 0) continue;
+    const counts = columns.map((_, i) => `count(c${i}) AS d${i}, count(DISTINCT lower(btrim(c${i}))) AS f${i}`).join(", ");
+    const values = columns.map((c, i) => `${q(c.name)}::text AS c${i}`).join(", ");
+    const each = columns.map((_, i) => `(${i + 1})`).join(", ");
+    const { result } = await querySampled(db, t, cfg, (source) => `SELECT ${counts} FROM (SELECT ${values} FROM ${source} s GROUP BY GROUPING SETS (${each})) v`, [], "system", leaves(t));
+    if (!result.ok && result.reason === "budget") break;
+    if (!result.ok) continue;
+    const row = result.rows[0] ?? {};
+    for (const [i, c] of columns.entries()) if (Number(row[`f${i}`]) < Number(row[`d${i}`])) found.push({ kind: "inconsistent_values", tables: [t.name], column: c.name, detail: "" });
+  }
+  return found;
 }
 
 /**
@@ -521,28 +591,28 @@ async function profile(
   table: Table,
   matched: { reveal: Set<string>; hide: Set<string> },
   marked: { nondeterministic: Set<string>; nonText: Set<string> },
-  leaves?: Leaf[],
-): Promise<Table> {
+  catalogSize: RelationSize,
+): Promise<{ table: Table; size?: RelationSize }> {
   const hidden = named(table, opts.hide ?? new Set(), matched.hide);
   const cols = table.columns.map((c) => (hidden.has(c.name) ? { ...c, hidden: true as const } : c));
-  if (cols.length === 0) return table;
+  if (cols.length === 0) return { table };
   const shownRegardless = shownWhateverTheValues({ ...table, columns: cols }, marked.nonText, opts.reveal, matched.reveal);
   const keysOnly = () => ({ ...table, columns: cols.map((c) => ({ ...c, visible: shownRegardless(c) })) });
 
   // A materialized view that was never refreshed cannot be read at all: schema only, nothing shown.
-  if (table.populated === false) return { ...keysOnly(), rowEstimate: 0, unmeasured: "a materialized view that has never been refreshed cannot be read" };
+  if (table.populated === false) return { table: { ...keysOnly(), rowEstimate: 0, unmeasured: "a materialized view that has never been refreshed cannot be read" } };
 
-  const { source, stats } = await statistics(db, cfg, { ...table, columns: cols }, marked.nondeterministic, leaves);
+  const { source, stats, sized, again } = await statistics(db, cfg, { ...table, columns: cols }, marked.nondeterministic, catalogSize);
   // Statistics unavailable: keep the schema, show only declared keys, sample nothing, and say why. The estimate stands,
   // except a 0 that nothing confirmed, which becomes unknown and so has no source.
   if (!stats.ok) {
     const unread = { ...keysOnly(), unmeasured: stats.message };
-    return table.rowEstimate === 0 ? { ...unread, rowEstimate: -1, estimateSource: undefined } : unread;
+    return { table: table.rowEstimate === 0 ? { ...unread, rowEstimate: -1, estimateSource: undefined } : unread };
   }
 
   const row = stats.rows[0] as Row;
   const n = Number(row.n);
-  const size = sizeAfterScan(table, cfg, source, n);
+  const size = sizeAfterScan(sized, cfg, source, n);
   const measured: ColumnStats[] = cols.map((_, i) => ({ nonNull: Number(row[`nn${i}`]), distinct: Number(row[`d${i}`]), maxLength: Number(row[`l${i}`] ?? 0) }));
   const columns: Column[] = cols.map((c, i) => {
     const s = measured[i]!;
@@ -553,9 +623,8 @@ async function profile(
     return { ...c, nullRate: n === 0 ? 0 : 1 - s.nonNull / n, distinct: s.distinct, maxLength: s.maxLength, visible, ...(years ? { years: [y0, y1] as [number, number] } : {}) };
   });
 
-  if (!opts.samples || n === 0) return { ...table, ...size, columns };
-  const samples = await valuesAndRows(db, cfg, source, columns, measured);
-  return { ...table, ...size, columns, samples };
+  const samples = !opts.samples || n === 0 ? [] : await valuesAndRows(db, cfg, source, columns, measured);
+  return { table: { ...table, ...size, columns, samples }, ...(again ? { size: again } : {}) };
 }
 
 /**
@@ -586,15 +655,22 @@ function named(table: Table, entries: Set<string>, matched: Set<string>): Set<st
 
 /**
  * Null rate, distinct count, longest value, and for dates the year range, inside the database over the bounded sample:
- * one statement, and the source it ran over. A random page sample can come back empty on a table whose estimate is
- * stale; the plain form then settles it.
+ * one statement, the source it ran over, and the relation as it was sized for it. A scan that contradicts the size is
+ * made once more, by the size the files give now, which is handed back; and a random page sample that still comes back
+ * empty is settled by the plain form.
  *
  * Counting distinct values sorts them, and is most of the statement's time; under the database's collation the sort
  * compares by a language's rules, under "C" by bytes, a third faster on a large table. The count is the same: a
  * deterministic collation calls two values equal only when their bytes are. A column whose own collation is
  * nondeterministic keeps it, since there the collation decides what is one value, and its value list is drawn so too.
  */
-async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: Set<string>, leaves?: Leaf[]): Promise<{ source: string; stats: QueryResult }> {
+async function statistics(
+  db: Db,
+  cfg: Config,
+  table: Table,
+  nondeterministic: Set<string>,
+  size: RelationSize,
+): Promise<{ source: string; stats: QueryResult; sized: Table; again?: RelationSize }> {
   const aggregates = table.columns
     .map((c, i) => {
       const byBytes = nondeterministic.has(c.name) ? "" : ' COLLATE "C"';
@@ -607,23 +683,29 @@ async function statistics(db: Db, cfg: Config, table: Table, nondeterministic: S
   const statsQuery = (source: string) => `SELECT count(*) AS n, ${aggregates} FROM ${source} s`;
   // Whole pages: a column's statistics are taken over the sample the value list is drawn from, and reading every page
   // to take them would cost what the sample exists to avoid. The leaves carry what SYSTEM alone would lose.
-  let { source, result: stats } = await querySampled(db, table, cfg, statsQuery, [], "system", leaves);
-  if (stats.ok && Number(stats.rows[0]?.n) === 0 && source !== sampleSource(table, cfg, false)) {
-    source = sampleSource(table, cfg, false);
+  let sized = table;
+  let { source, result: stats } = await querySampled(db, sized, cfg, statsQuery, [], "system", size.leaves);
+  const again = stats.ok && contradicts(sized, cfg, source, Number(stats.rows[0]?.n)) ? await sizeAgain(db, cfg, table, size) : undefined;
+  if (again) {
+    sized = { ...table, ...again.estimate };
+    ({ source, result: stats } = await querySampled(db, sized, cfg, statsQuery, [], "system", again.size.leaves));
+  }
+  if (stats.ok && Number(stats.rows[0]?.n) === 0 && source !== sampleSource(sized, cfg, false)) {
+    source = sampleSource(sized, cfg, false);
     stats = await db.query(statsQuery(source));
   }
-  return { source, stats };
+  return { source, stats, sized, ...(again ? { again: again.size } : {}) };
 }
 
 /**
- * The size once the sample of n rows was read from source. A random sample keeps the estimate. A plain LIMIT that came
- * back short counted the whole relation; one that filled up proves at least n rows, so an estimate below that (stale, or
- * unknown) is "at least the sample size". Only an estimate that stands keeps its source: a count is not an estimate, even
- * one that agrees with it.
+ * The size once the sample of n rows was read from source. A random sample keeps the estimate, unless its LIMIT cut it. A
+ * plain LIMIT that came back short counted the whole relation; one that filled up proves at least n rows, so an estimate
+ * below that (stale, or unknown) is "at least the sample size". Only an estimate that stands keeps its source: a count is
+ * not an estimate, even one that agrees with it.
  */
 function sizeAfterScan(table: Table, cfg: Config, source: string, n: number): Pick<Table, "rowEstimate" | "estimateSource"> {
   const plain = source === sampleSource(table, cfg, false);
-  const stands = !plain || (n >= cfg.sampleRows && table.rowEstimate >= n);
+  const stands = plain ? n >= cfg.sampleRows && table.rowEstimate >= n : n < cfg.sampleRows * cfg.sampleOversample;
   if (stands) return { rowEstimate: table.rowEstimate, estimateSource: table.estimateSource };
   if (n < cfg.sampleRows) return { rowEstimate: n, estimateSource: undefined };
   return { rowEstimate: -1, estimateSource: undefined };

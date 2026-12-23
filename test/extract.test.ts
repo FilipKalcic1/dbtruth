@@ -337,6 +337,25 @@ test("a pilot that finds no rows leaves the size to the plain scan, which counts
   assert.match(asked[1]!, plainForm, "an estimate of 0 reads the plain form, which counts the relation");
 });
 
+test("a scan that fills its limit has the table sized again and read again, once: a second one that fills it too leaves no size to go by", async () => {
+  const limit = config.sampleRows * config.sampleOversample;
+  const isPages = (sql: string) => /pg_relation_size/.test(sql);
+  // Analyzed at 1,000 rows. The 5,000 pages it has now hold 2,000 rows on the 100 the pilot reads: 100,000 in all.
+  const answers = (second: number) => (sql: string) =>
+    isPages(sql) ? { ok: true as const, rows: [{ pages: "5000" }] } : isPilot(sql) ? { ok: true as const, rows: [{ n: 2_000 }] } : counted(plainForm.test(sql) ? config.sampleRows : second);
+  const { db, asked } = listing([relation(7, "t", 1_000, 10)], answers(50_000));
+  const [t] = await tablesOf(db);
+  assert.deepEqual([t!.rowEstimate, t!.estimateSource], [100_000, "pilot"]);
+  assert.deepEqual(asked.map((sql) => (isPages(sql) ? "pages" : isPilot(sql) ? "pilot" : plainForm.test(sql) ? "plain" : "sample")), ["plain", "pages", "pilot", "sample"]);
+  assert.match(asked[1]!, /unnest\('\{7\}'::oid\[\]\)/);
+  assert.match(asked[3]!, /TABLESAMPLE SYSTEM \(50\)/);
+
+  const again = listing([relation(7, "t", 1_000, 10)], answers(limit));
+  const [cut] = await tablesOf(again.db);
+  assert.deepEqual([cut!.rowEstimate, cut!.estimateSource], [-1, undefined], "the pilot's pages were not like the rest: what is read of it is its first rows, and nothing says how many there are");
+  assert.equal(again.asked.length, 4, "and it is not sized a third time");
+});
+
 test("when the sampled form is refused, the plain form measures the table, and an estimate the scan fills up under keeps its source", async () => {
   const leaves = [
     { schema: "public", name: "p_1", estimate: 40_000, pages: 200 },
@@ -366,7 +385,7 @@ test("a dead-table count taken from the row estimate says where the estimate cam
 test("readCatalog reads three catalog statements and nothing inside the budget", async () => {
   const statements: string[] = [];
   const replies: Row[][] = [
-    [relation(1, "events", 300, 0, { relkind: "p", leaves: [{ schema: "public", name: "leaf1", estimate: 300, pages: 3 }] }), relation(2, "events_2025", 300, 3, { is_partition: true, parent: 1 })],
+    [relation(1, "events", 300, 0, { relkind: "p", leaves: [{ oid: 2, schema: "public", name: "leaf1", estimate: 300, pages: 3 }] }), relation(2, "events_2025", 300, 3, { is_partition: true, parent: 1 })],
     [1, 2].map((oid) => ({ oid, attnum: 1, name: "id", type: "integer", nullable: false, comment: null })),
     [{ oid: 1, contype: "p", conkey: [1], refoid: 0, confkey: null, local: true }],
   ];
@@ -392,7 +411,7 @@ test("readCatalog reads three catalog statements and nothing inside the budget",
         primaryKey: ["id"],
         foreignKeys: [],
         columns: [{ name: "id", type: "integer", nullable: false }],
-        size: { estimate: 300, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 300, pages: 3 }] },
+        size: { oid: 1, estimate: 300, pages: 0, leaves: [{ oid: 2, schema: "public", name: "leaf1", estimate: 300, pages: 3 }] },
       },
     ],
     "the partition folded into its parent, the columns and keys as the catalog has them, and the size not yet estimated",
@@ -447,22 +466,22 @@ test("integerKeys takes, up to the cap and in catalog order, the relations keyed
     size,
   });
   const catalog: Catalog = [
-    keyed("ints", "integer", { estimate: 100, pages: 1 }),
-    keyed("bigs", "bigint", { estimate: 50, pages: 1 }),
-    keyed("smalls", "smallint", { estimate: 5, pages: 1 }),
-    keyed("composite", "integer", { estimate: 100, pages: 1 }, ["tenant", "id"]),
-    keyed("texts", "text", { estimate: 100, pages: 1 }),
-    keyed("numerics", "numeric", { estimate: 100, pages: 1 }),
-    keyed("never_analyzed", "integer", { estimate: -1, pages: 10 }),
-    keyed("loaded_since", "integer", { estimate: 0, pages: 3 }),
-    keyed("unreadable", "integer", { estimate: -1, pages: 2 }),
-    keyed("empty", "integer", { estimate: 0, pages: 0 }),
-    keyed("partitioned", "integer", { estimate: -1, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 30, pages: 1 }, { schema: "public", name: "leaf2", estimate: 20, pages: 1 }] }),
-    keyed("half_known", "integer", { estimate: -1, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 30, pages: 1 }, { schema: "public", name: "leaf2", estimate: -1, pages: 4 }] }),
+    keyed("ints", "integer", { oid: 1, estimate: 100, pages: 1 }),
+    keyed("bigs", "bigint", { oid: 1, estimate: 50, pages: 1 }),
+    keyed("smalls", "smallint", { oid: 1, estimate: 5, pages: 1 }),
+    keyed("composite", "integer", { oid: 1, estimate: 100, pages: 1 }, ["tenant", "id"]),
+    keyed("texts", "text", { oid: 1, estimate: 100, pages: 1 }),
+    keyed("numerics", "numeric", { oid: 1, estimate: 100, pages: 1 }),
+    keyed("never_analyzed", "integer", { oid: 1, estimate: -1, pages: 10 }),
+    keyed("loaded_since", "integer", { oid: 1, estimate: 0, pages: 3 }),
+    keyed("unreadable", "integer", { oid: 1, estimate: -1, pages: 2 }),
+    keyed("empty", "integer", { oid: 1, estimate: 0, pages: 0 }),
+    keyed("partitioned", "integer", { oid: 1, estimate: -1, pages: 0, leaves: [{ oid: 11, schema: "public", name: "leaf1", estimate: 30, pages: 1 }, { oid: 12, schema: "public", name: "leaf2", estimate: 20, pages: 1 }] }),
+    keyed("half_known", "integer", { oid: 1, estimate: -1, pages: 0, leaves: [{ oid: 11, schema: "public", name: "leaf1", estimate: 30, pages: 1 }, { oid: 12, schema: "public", name: "leaf2", estimate: -1, pages: 4 }] }),
     // On Postgres 14 and later a partition never analyzed reads -1 even when empty; no pages means it holds nothing.
-    keyed("empty_leaf", "integer", { estimate: -1, pages: 0, leaves: [{ schema: "public", name: "leaf1", estimate: 1000, pages: 5 }, { schema: "public", name: "leaf2", estimate: -1, pages: 0 }] }),
-    keyed("no_partitions", "integer", { estimate: -1, pages: 0, leaves: [] }),
-    { ...keyed("a_view", "integer", { estimate: -1, pages: 0 }, null), kind: "view" },
+    keyed("empty_leaf", "integer", { oid: 1, estimate: -1, pages: 0, leaves: [{ oid: 11, schema: "public", name: "leaf1", estimate: 1000, pages: 5 }, { oid: 12, schema: "public", name: "leaf2", estimate: -1, pages: 0 }] }),
+    keyed("no_partitions", "integer", { oid: 1, estimate: -1, pages: 0, leaves: [] }),
+    { ...keyed("a_view", "integer", { oid: 1, estimate: -1, pages: 0 }, null), kind: "view" },
   ];
   // Each pilot reads every page of so small a table; it counts 40 rows of never_analyzed and 12 of loaded_since, and cannot read unreadable.
   const piloted: string[] = [];

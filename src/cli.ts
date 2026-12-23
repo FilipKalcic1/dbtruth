@@ -11,16 +11,16 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } from "./check.js";
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
-import { contextualize, declaredClaims } from "./contextualize.js";
+import { contextualize, declaredClaims, withDeclared } from "./contextualize.js";
 import { doctor } from "./doctor.js";
-import { leafIndex, extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
+import { leafIndex, extract, fitToContext, inconsistentColumns, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
 import { createModel, DEFAULT_MODEL, requestBody, validate, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
 import { claimsSchema, type Claims, type Verified } from "./schemas.js";
 import { readInputFile, readSnapshot, serialize, toSnapshot } from "./snapshot.js";
 import { assemble, describeKinds, EXIT_FAILURE, EXIT_FINDINGS, EXIT_OK, exitCode } from "./verdict.js";
-import { verify } from "./verify.js";
+import { verify, verifyFound } from "./verify.js";
 import { OUTPUT_DIR, persist, SNAPSHOT_FILE, write } from "./write.js";
 
 // package.json is one level up from both src/ under tsx and dist/ once installed.
@@ -96,20 +96,20 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     if (!version.ok) throw new Error(`could not read the server version: ${version.message}`);
     const serverVersionNum = Number(version.rows[0]!.num);
     const hide = opts.hide ?? [];
-    const raw = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal), hide: new Set(hide) });
-    for (const miss of raw.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
-    for (const miss of raw.unmatchedHide ?? []) opts.err(unmatchedHide(miss));
-    // Trimmed to the model's input only where there is one to send it to.
-    const { extract: extracted, reduced } = keyless || answer !== undefined ? { extract: raw, reduced: undefined } : fitToContext(raw, cfg);
-    const effort = effortFor(extracted.schemaTokens, cfg);
+    const extracted = await extract(db, cfg, catalog, { samples: opts.samples, reveal: new Set(opts.reveal), hide: new Set(hide) });
+    for (const miss of extracted.unmatchedReveal) opts.err(`--reveal ${miss}: no such column, nothing revealed`);
+    for (const miss of extracted.unmatchedHide ?? []) opts.err(unmatchedHide(miss));
+    // Trimmed to the model's input for the request alone: what there is no room to send is measured and written like the rest.
+    const { extract: sent, reduced } = fitToContext(extracted, cfg);
+    const effort = effortFor(sent.schemaTokens, cfg);
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
-    if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare");
+    if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare, and looks for values spelled in several ways");
     else if (opts.claims !== undefined) opts.err(`--claims ${opts.claims}: nothing is sent to a model; the run measures the claims in that file`);
     else opts.err(
-      `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
-        `${extracted.tables.length} relations (${describeKinds(extracted.tables)})` +
-        (extracted.skipped.length ? ` (${extracted.skipped.length} skipped)` : "") +
+      `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${sent.schemaTokens} tokens)` : ""}: ` +
+        `${sent.tables.length} relations (${describeKinds(sent.tables)})` +
+        (sent.skipped.length ? ` (${sent.skipped.length} skipped)` : "") +
         (opts.samples
           ? `, schema, per-column statistics, the values of categorical columns and ${cfg.sampleRowsShown} sample rows per table with high-cardinality columns hidden (--with-samples on, --reveal: ${opts.reveal.length ? opts.reveal.join(", ") : "none"})`
           : `, schema and per-column statistics; no sample rows and no lists of values (--with-samples off, --reveal ignored)`) +
@@ -117,12 +117,12 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         (reduced ? `; ${reduced}` : "") +
         `. Nothing else leaves this machine.`,
     );
-    if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", extracted, effort));
+    if (opts.dryRun !== undefined) return dryRun(opts, opts.dryRun, requestBody(model, cfg.modelMaxOutputTokens, "contextualize", sent, effort));
 
     // 7. Contextualize. 8. Verify. 9. Write. One progress line each, so a person can see it working.
     const t0 = performance.now();
     let claims: Claims;
-    if (ai) claims = await contextualize(ai, extracted, { effort });
+    if (ai) claims = withDeclared(await contextualize(ai, sent, extracted.tables, { effort }), extracted);
     else if (answer !== undefined) {
       // Checked as the API's reply is, against this database's tables. Unlike the API, a file is not asked twice.
       const read = validate(answer, claimsSchema(extracted.tables));
@@ -130,29 +130,32 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
         opts.err(`--claims ${opts.claims}: not an answer to the request --dry-run writes: ${read.error}`);
         return EXIT_FAILURE;
       }
-      claims = read.value;
+      claims = withDeclared(read.value, extracted);
     } else claims = declaredClaims(extracted);
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
     const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog), leafIndex(catalog));
+    // Then, with the time that is left, what no one had to suspect.
+    const found = await verifyFound(db, cfg, extracted, claims, await inconsistentColumns(db, cfg, catalog, extracted.tables), leafIndex(catalog));
+    claims = { ...claims, suspicions: [...claims.suspicions, ...found.suspicions] };
+    measurements.push(...found.measurements);
     const verified = assemble(extracted, claims, measurements, cfg);
     const t2 = performance.now();
     opts.err(`verify: ${measurements.length} measurements, ${seconds(t2 - t1)}`);
-    const { files, reduced: withheld } = await write(ai, verified, cfg, { effort });
-    const modelMs = { contextualize: t1 - t0, write: performance.now() - t2 };
-    opts.err(`write: ${Object.keys(files).length} files, ${seconds(modelMs.write)}${withheld ? `; ${withheld}` : ""}`);
+    const files = write(verified, cfg);
+    opts.err(`write: ${Object.keys(files).length} files, ${seconds(performance.now() - t2)}`);
 
     // 9. Write the files and the snapshot, print the summary, exit. The snapshot lists every relation of the catalog.
     const snapshot = serialize(toSnapshot(verified, catalog, cfg, { toolVersion: VERSION, serverVersionNum }, hide));
     const saved = persist(opts.cwd, { ...files, [SNAPSHOT]: snapshot });
     for (const f of saved.failed) opts.err(`could not write ${f.path}: ${f.error}`);
     if (opts.json) opts.out(JSON.stringify(verified, null, 2));
-    for (const line of summary(verified, saved.written.length, db.budget().spentMs, modelMs, extracted.skipped, extracted.tables.filter((t) => t.rowSecurity).length)) opts.err(line);
+    for (const line of summary(verified, saved.written.length, db.budget().spentMs, ai ? t1 - t0 : 0, extracted.skipped, extracted.tables.filter((t) => t.rowSecurity).length)) opts.err(line);
     const used = ai?.usage();
-    if (used && used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} calls`);
+    if (used && used.inputTokens > 0) opts.err(`tokens: ${used.inputTokens} in, ${used.outputTokens} out, ${used.calls} call${used.calls === 1 ? "" : "s"}`);
     if (used?.effortDropped) opts.err(`note: ${model} did not accept the effort parameter; the calls ran at its default effort`);
     if (keyless) for (const line of withoutModel(claims.relationships.length)) opts.err(line);
-    if (opts.claims !== undefined) for (const line of fromAgent(opts.claims)) opts.err(line);
+    if (opts.claims !== undefined) opts.err(`from ${opts.claims}: context/ written, every claim in that file measured on the database`);
     return exitCode(verified);
   } finally {
     await db.close();
@@ -164,11 +167,11 @@ function unmatchedHide(entry: string): string {
   return `WARNING: --hide ${entry}: no such column, nothing hidden; name it as table.column, or schema.table.column outside public`;
 }
 
-/** What a run without a key wrote, what it did not and why, and how to get the rest. */
+/** What a run without a key wrote, what is not in it and why, and how to get the rest. */
 function withoutModel(joins: number): string[] {
   return [
-    `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
-    "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+    `without a model: context/ written, with the ${joins} joins the schema's foreign keys declare measured`,
+    "not in it: what each table is for, the joins the schema does not declare, and which tables look dead or doubled; each needs a model",
     "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
     `or with no key: have your coding agent answer the request npx dbtruth --dry-run writes, and run npx dbtruth --claims <file> with its answer; see ${AGENT_AS_MODEL}`,
   ];
@@ -177,15 +180,7 @@ function withoutModel(joins: number): string[] {
 /** Where the docs say how a user's own coding agent answers prompt A in place of the API. */
 const AGENT_AS_MODEL = "https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model";
 
-/** What a run with --claims wrote, and what it did not and why. */
-function fromAgent(file: string): string[] {
-  return [
-    `from ${file}: context/tables/ and context/snapshot.json written, every claim in it measured on the database`,
-    "not written: context/README.md and context/ENTITIES.md, which a run writes from a second request to the model; the per-table files hold what each table is for",
-  ];
-}
-
-/** Writes the body of the request a run sends first to file, relative to cwd, and says so: 0, or 1 when it cannot be written. */
+/** Writes the body of the request a run sends to file, relative to cwd, and says so: 0, or 1 when it cannot be written. */
 function dryRun(opts: Pick<RunOptions, "cwd" | "err">, file: string, body: object): number {
   try {
     const path = resolve(opts.cwd, file);
@@ -195,7 +190,7 @@ function dryRun(opts: Pick<RunOptions, "cwd" | "err">, file: string, body: objec
     opts.err(`could not write ${file}: ${errorMessage(e)}`);
     return EXIT_FAILURE;
   }
-  opts.err(`dry run: nothing was sent; ${file} holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.`);
+  opts.err(`dry run: nothing was sent; ${file} holds the request a run sends`);
   return EXIT_OK;
 }
 
@@ -438,7 +433,7 @@ function notExamined(skipped: string[]): string[] {
   return [`not examined: ${skipped.slice(0, NOT_EXAMINED_NAMED).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`];
 }
 
-function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { contextualize: number; write: number }, skipped: string[], filtered: number): string[] {
+function summary(v: Verified, fileCount: number, spentMs: number, modelMs: number, skipped: string[], filtered: number): string[] {
   const count = (prefix: string, status: string) => Object.entries(v.verdicts).filter(([id, x]) => id.startsWith(prefix) && x.status === status).length;
   const rel = (s: string) => count("relationship:", s);
   const sus = (s: string) => count("suspicion:", s);
@@ -463,7 +458,7 @@ function summary(v: Verified, fileCount: number, spentMs: number, modelMs: { con
     ...emptyClaims(v),
     `entities: ${v.claims.entities.length}, questions for a human: ${v.claims.questions.length}`,
     `files written: ${fileCount} under ./${OUTPUT_DIR}/`,
-    `database time: ${seconds(spentMs)}, model time: ${seconds(modelMs.contextualize + modelMs.write)} (contextualize ${seconds(modelMs.contextualize)}, write ${seconds(modelMs.write)})`,
+    `database time: ${seconds(spentMs)}, model time: ${seconds(modelMs)}`,
   ];
 }
 
@@ -500,7 +495,7 @@ export async function main(argv: string[]): Promise<number> {
     .addOption(new Option("--with-samples", "also send the values of categorical columns and a few sample rows, other columns hidden").conflicts("samples"))
     .option("--no-samples", "the default since 0.5.0, kept so that scripts using it still run: schema and statistics only")
     .option("--json", "print the Verified object as JSON to stdout")
-    .option("--dry-run [file]", `write the request a run sends first to this file (default ${DRY_RUN}) and send nothing; no API key needed`)
+    .option("--dry-run [file]", `write the request a run sends to this file (default ${DRY_RUN}) and send nothing; no API key needed`)
     .addOption(
       new Option("--claims <file>", "measure the answer to that request that your own coding agent wrote to this file, in place of asking the API; no API key needed").conflicts("dryRun"),
     )

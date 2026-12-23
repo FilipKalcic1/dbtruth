@@ -537,6 +537,11 @@ export function isTimeColumn(c: { type: string; dated?: true }): boolean {
   return c.dated === true || isTimeType(c.type);
 }
 
+/** Whether a type compares its values without regard to case: citext, in whatever schema the extension is. */
+export function isCaselessType(type: string): boolean {
+  return /(?:^|\.)citext$/.test(type);
+}
+
 /** smallint, integer or bigint, as the catalog writes a column's type; an array of them, or a domain over one, is not. */
 export function isIntegerType(type: string): boolean {
   return ["smallint", "integer", "bigint"].includes(type.trim().toLowerCase());
@@ -601,6 +606,7 @@ export type SampleConfig = {
   sampleSeed: number;
   sampleWholeLeafMaxPages: number;
   sampleMaxLeafBranches: number;
+  join: { confirmed: number };
 };
 
 /** One leaf of a partition tree: an ordinary table that holds rows, named so it can be sampled on its own. */
@@ -621,18 +627,20 @@ const SAMPLE_METHOD_SQL: Record<SampleMethod, string> = { system: "SYSTEM", bern
  * the sample or when random is false, otherwise TABLESAMPLE by method, SYSTEM unless given, sized from
  * the row estimate to yield about sampleRows rows, repeatable so two statements see the same rows, and
  * cut only when the estimate was low by more than sampleOversample (rows come in file order, so a cut
- * keeps the oldest).
+ * keeps the oldest, and the extract sizes such a relation again).
  *
  * Given the leaves of a partitioned parent, each is read on its own instead of the parent once. Naming the
  * parent pushes one percentage, derived from the whole tree, down to every leaf, and SYSTEM picks whole
  * pages: over a leaf of a few pages that returns all of its rows or none of them, never a share, so an
- * anomaly that lives only there is lost on a page lottery the fixed seed reproduces. A leaf of at most
- * sampleWholeLeafMaxPages pages is therefore read whole, which is a few pages and cannot be lost, and the
- * rest are sampled by the same method and percentage as before. The whole ones come first, so a LIMIT that
- * cuts takes from the sampled share, which is robust, and not from them. A tree of more leaves than
+ * anomaly that lives only there is lost on a page lottery the fixed seed reproduces. So the small leaves,
+ * those of at most sampleWholeLeafMaxPages pages, are read whole, which is a few pages and cannot be lost,
+ * the smallest first, while together they hold no more rows than a join may lose of a sample and still be
+ * confirmed: read whole they count for more than their share, and up to there what is wrong in them alone
+ * is seen and turns no join over. The other small ones are sampled row by row, which reads their few pages
+ * and draws no lots, and the rest by the method given, all at the parent's percentage. The whole ones come
+ * first, so a LIMIT that cuts takes from the sampled share, and not from them. A tree of more leaves than
  * sampleMaxLeafBranches is sampled over the parent as before: the statement would cost more to plan than
- * the sample costs to read. BERNOULLI narrows the same gap by reading every page, at a cost that grows as
- * the share shrinks; reading the small leaves whole costs a few pages whatever the method.
+ * the sample costs to read.
  */
 export function sampleSource(
   t: { schema: string; name: string; rowEstimate: number },
@@ -643,16 +651,26 @@ export function sampleSource(
 ): string {
   if (!random || t.rowEstimate <= cfg.sampleRows) return `(SELECT * FROM ${qualified(t)} LIMIT ${cfg.sampleRows})`;
   const percent = Number(((cfg.sampleRows / t.rowEstimate) * 100).toPrecision(4));
-  const sampled = (of: { schema: string; name: string }) =>
-    `SELECT * FROM ${qualified(of)} TABLESAMPLE ${SAMPLE_METHOD_SQL[method]} (${percent}) REPEATABLE (${cfg.sampleSeed})`;
+  const sampled = (of: { schema: string; name: string }, by = method) =>
+    `SELECT * FROM ${qualified(of)} TABLESAMPLE ${SAMPLE_METHOD_SQL[by]} (${percent}) REPEATABLE (${cfg.sampleSeed})`;
   const limit = `LIMIT ${cfg.sampleRows * cfg.sampleOversample}`;
   if (!leaves || leaves.length === 0 || leaves.length > cfg.sampleMaxLeafBranches) {
     return `(${sampled(t)} ${limit})`;
   }
+  const isSmall = (l: Leaf) => l.pages <= cfg.sampleWholeLeafMaxPages;
+  const whole = new Set<Leaf>();
+  // In pages, at as many rows to a page as the tree has on the whole.
+  let room = ((cfg.sampleRows * (1 - cfg.join.confirmed)) / t.rowEstimate) * leaves.reduce((sum, l) => sum + l.pages, 0);
+  for (const l of leaves.filter(isSmall).sort((a, b) => a.pages - b.pages)) {
+    if (l.pages > room) break;
+    whole.add(l);
+    room -= l.pages;
+  }
   // Whole first, then sampled; within each group the catalog's order is kept, so the statement is the same on a rerun.
-  const whole = leaves.filter((l) => l.pages <= cfg.sampleWholeLeafMaxPages);
-  const big = leaves.filter((l) => l.pages > cfg.sampleWholeLeafMaxPages);
-  const branches = [...whole.map((l) => `SELECT * FROM ${qualified(l)}`), ...big.map(sampled)];
+  const branches = [
+    ...leaves.filter((l) => whole.has(l)).map((l) => `SELECT * FROM ${qualified(l)}`),
+    ...leaves.filter((l) => !whole.has(l)).map((l) => sampled(l, isSmall(l) ? "bernoulli" : method)),
+  ];
   return `(SELECT * FROM (${branches.join("\n       UNION ALL ")}) s ${limit})`;
 }
 

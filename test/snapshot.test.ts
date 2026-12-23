@@ -198,12 +198,15 @@ test("the table a verdict's numbers were measured over survives serialize and pa
   const numbers = { total: 80, matched: 70, sharedColumns: 5, overlap: 0.875 };
   assert.deepEqual(written({ query: "SELECT 1", numbers, over: "products" }), { query: "SELECT 1", numbers, over: "products" }, "the snapshot keeps whose rows the overlap is a share of");
   assert.deepEqual(written({ query: "SELECT 1", numbers }), { query: "SELECT 1", numbers }, "one written before the field existed parses, without it");
+  // And why a part of a join's measurement is not there, so that whoever reads the file does not take it for clean.
+  const partly = { query: "SELECT 1", numbers: { hit: 1 }, fanOutSkipped: "canceling statement due to statement timeout", weighingSkipped: "time budget exhausted" };
+  assert.deepEqual(written(partly), partly);
 });
 
 test("the fingerprint is sha256 of the schema only", () => {
   const catalog: Catalog = [
-    { ...relation("orders", [["id", "integer"], ["customer_id", "integer"]]), size: { estimate: 500, pages: 4 } },
-    { ...relation("customers"), comment: "people", size: { estimate: 250, pages: 2 } },
+    { ...relation("orders", [["id", "integer"], ["customer_id", "integer"]]), size: { oid: 1, estimate: 500, pages: 4 } },
+    { ...relation("customers"), comment: "people", size: { oid: 2, estimate: 250, pages: 2 } },
   ];
   const { fingerprint } = schemaOf(catalog);
   assert.match(fingerprint, /^sha256:[0-9a-f]{64}$/);

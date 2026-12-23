@@ -16,7 +16,7 @@
 // costs a claim its own measurement.
 
 import type { Config } from "./config.js";
-import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, isTimeColumn, q, qualified, querySampled, type Db, type QueryResult, type Row, type SampleMethod } from "./safety.js";
+import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row, type SampleMethod } from "./safety.js";
 import {
   columnsOf,
   declares,
@@ -63,9 +63,10 @@ export async function verify(
 ): Promise<Measurement[]> {
   const out: Measurement[] = [];
   const byConfidence = [...claims.relationships].sort((a, b) => b.confidence - a.confidence);
+  const picking = pickingOf(cfg);
   for (const r of byConfidence) {
     const id = relationshipId(r);
-    out.push(await measureRelationship(db, cfg, extract, id, r, leaves, earlier[id]?.measurement.numbers));
+    out.push(await measureRelationship(db, cfg, extract, id, r, leaves, earlier[id]?.measurement.numbers, picking));
   }
   // A suspicion is measured over the first table it names. One that names more says which beside its numbers, so that no
   // reader has to tell it from the order of the names.
@@ -75,7 +76,7 @@ export async function verify(
     out.push(s.tables.length > 1 && Object.keys(m.numbers).length > 0 ? { ...m, over: s.tables[0]! } : m);
   }
   // The joins come first, in the order measured, so out[i] is the measurement of byConfidence[i].
-  let dense: IntegerKey[] | undefined;
+  let dense: DenseKeys | undefined;
   for (const [i, r] of byConfidence.entries()) {
     if (!worthWeighing(cfg, extract, r, out[i]!)) continue;
     dense ??= await denseKeys(db, cfg, await keys());
@@ -84,7 +85,36 @@ export async function verify(
   return out;
 }
 
+/**
+ * What a run found with no one to claim it, measured as a claim is and kept beside the claims, so that check measures it
+ * again. One that was claimed is measured already, and one whose own measurement could not be taken is nobody's word.
+ */
+export async function verifyFound(db: Db, cfg: Config, extract: Extract, claims: Claims, found: Suspicion[], leaves: LeafLookup): Promise<{ suspicions: Suspicion[]; measurements: Measurement[] }> {
+  const claimed = new Set(claims.suspicions.map(suspicionId));
+  const suspicions = found.filter((s) => !claimed.has(suspicionId(s)));
+  const all = await verify(db, cfg, extract, { entities: [], tables: [], relationships: [], suspicions, questions: [] }, async () => [], leaves);
+  const taken = (i: number) => all[i]!.skipped === undefined;
+  return { suspicions: suspicions.filter((_, i) => taken(i)), measurements: all.filter((_, i) => taken(i)) };
+}
+
 // ---------- relationship: hit rate of from.column in to.column on a sample ----------
+
+/** How the rows of the joins of one run are picked: cfg.joinSampleMethod, until a table proves too large for it. */
+type Picking = {
+  method(from: Table): SampleMethod;
+  /** Reading this table's rows one by one took longer than a statement may: it, and any of as many rows, goes by pages from here on. */
+  tooLarge(from: Table): void;
+};
+
+function pickingOf(cfg: Config): Picking {
+  let most = Infinity;
+  return {
+    method: (from) => (from.rowEstimate >= most ? "system" : cfg.joinSampleMethod),
+    tooLarge: (from) => {
+      most = Math.min(most, from.rowEstimate);
+    },
+  };
+}
 
 async function measureRelationship(
   db: Db,
@@ -94,6 +124,7 @@ async function measureRelationship(
   r: Relationship,
   leaves: LeafLookup,
   earlier: Record<string, number> | undefined,
+  picking: Picking,
 ): Promise<Measurement> {
   const kind = "relationship";
   const from = findTable(extract.tables, r.from.table);
@@ -163,7 +194,18 @@ async function measureRelationship(
 SELECT ${counts},
        (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${matches(toColumns, cast, period, (i) => `o.${vs[i]}${i === period ? "" : cast}`)}${covered})) AS orphans${ends(cast)}
   FROM f`;
-  const { query: statement, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod, leaves(from));
+  // Row by row reads every page of the source, as a full scan does, which of a table of many gigabytes takes longer than
+  // a statement may. Whole pages take a moment, and a share that may be further off is worth more than none. One that
+  // the run an earlier snapshot is from measured by pages is measured so again, for the numbers to be of one kind.
+  let method = earlier?.byPage ? "system" : picking.method(from);
+  let read = await runWithTextFallback(db, cfg, from, sql, params, "", method, leaves(from));
+  if (method === "bernoulli" && !read.result.ok && read.result.reason === "timeout" && from.rowEstimate > cfg.sampleRows) {
+    method = "system";
+    read = await runWithTextFallback(db, cfg, from, sql, params, "", method, leaves(from));
+    // Where that takes too long as well it is the target that does, and nothing is learned of this table.
+    if (read.result.ok) picking.tooLarge(from);
+  }
+  const { query: statement, source, result, cast } = read;
   const query = statement + note;
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
@@ -171,26 +213,29 @@ SELECT ${counts},
   const orphans = Number(row?.orphans);
   const hits = total - orphans;
   const nulls = Number(row?.nulls);
-  if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, statement + note, { total, nulls });
-  // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
-  const split: Record<string, number> = row && "orphans_above" in row ? { orphansAbove: Number(row.orphans_above), orphansBelow: Number(row.orphans_below) } : {};
   // Whether the rows tested are all the rows there are: the sampled source is the plain whole-relation read exactly
   // when the estimate is at or under the sample, so an agent can tell a clean check on a small table from a sampled
-  // one on a large table without reading the statement.
-  const exact = from.rowEstimate >= 0 && from.rowEstimate <= cfg.sampleRows ? 1 : 0;
+  // one on a large table without reading the statement. And whether they are only the first it gives, read to a limit
+  // because it could not be sampled, as a view cannot: those that came later are in no number here.
+  const plain = source === sampleSource(from, cfg, false);
+  const exact = plain && ((from.rowEstimate >= 0 && from.rowEstimate <= cfg.sampleRows) || (!when && total + nulls < cfg.sampleRows));
+  if (total === 0) return skipEmpty(claimId, kind, exact ? EMPTY_SOURCE : EMPTY_SAMPLE, statement + note, { total, nulls });
+  // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
+  const split: Record<string, number> = row && "orphans_above" in row ? { orphansAbove: Number(row.orphans_above), orphansBelow: Number(row.orphans_below) } : {};
 
   // How far the join fans out, where it can. The hit rate answers "does every value find a match" and never "how
   // many": a target whose key is not unique matches every row and still multiplies them, so an aggregate through the
   // join double-counts with no orphan to show for it. Where the target columns ARE its whole primary key, one row per
   // key is a fact of the schema and no statement is sent (T8.10).
   // A key with a PERIOD is joined on the overlap, and a range can overlap several rows of a key that is unique.
-  const fan = period === undefined && unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, period, leaves(from));
+  const fan = period === undefined && unique(to, toColumns) ? undefined : await measureFanOut(db, cfg, from, to, fromColumns, toColumns, r, cast, period, leaves(from), method);
   return {
     claimId,
     kind,
     // The note, which gives $1 for every statement, stays last, where the weighing looks for it (T12.2).
-    query: statement + (fan?.query ? `;\n${fan.query}` : "") + note,
-    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan?.numbers ?? {}) },
+    query: statement + (fan && "query" in fan ? `;\n${fan.query}` : "") + note,
+    numbers: { total, hits, orphans, hit: hits / total, nulls, exact: exact ? 1 : 0, ...(plain && !exact ? { firstRows: 1 } : {}), ...(!plain && method !== cfg.joinSampleMethod ? { byPage: 1 } : {}), ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan && "query" in fan ? fan.numbers : {}) },
+    ...(fan && "skipped" in fan ? { fanOutSkipped: fan.skipped } : {}),
   };
 }
 
@@ -222,9 +267,13 @@ function unique(to: Table, columns: string[]): boolean {
 
 /**
  * One statement more: the sampled left rows grouped by their key, and for each distinct key the rows the target holds
- * for it. One lookup per distinct key rather than per row, so an indexed target costs one index probe per key.
+ * for it. They are joined and then grouped, not counted for each key on its own: the server then reads the target once
+ * where no index serves the column, as it did to find the orphans, and looks each key up where one does. A row of the
+ * target matches one key at most, so no more rows come out of the join than it holds. Only a PERIOD key's are looked up
+ * one by one: its ranges can overlap, and the index that serves the lookup is there, since the key it points at is one.
  * Returns maxRowsPerKey, the most rows any one sampled key holds, and fanOut, the rows an inner join returns per
- * matched left row: 1 keeps the row count, 1.1 multiplies it by a tenth. A failure leaves the hit rate as it stands.
+ * matched left row: 1 keeps the row count, 1.1 multiplies it by a tenth. A failure leaves the hit rate as it stands,
+ * and gives its reason, since a join that may multiply rows must not read like one that does not.
  */
 async function measureFanOut(
   db: Db,
@@ -237,23 +286,28 @@ async function measureFanOut(
   cast: string,
   period: number | undefined,
   leaves: Leaf[] | undefined,
-): Promise<{ query: string; numbers: Record<string, number> } | undefined> {
+  method: SampleMethod,
+): Promise<{ query: string; numbers: Record<string, number> } | { skipped: string }> {
   const { rows, params } = claimRows(r);
   const typed = inTargetTypes(to, toColumns, fromColumns.map((_, i) => `k${i}`), cast, period, ", 0::bigint AS lc");
   const keys = fromColumns.map((c, i) => `${q(c)}${i === period ? "" : cast} AS k${i}`).join(", ");
   const notNull = fromColumns.map((c) => `${q(c)} IS NOT NULL`).join(" AND ");
   const match = matches(toColumns, cast, period, (i) => `l.k${i}`);
+  const [counted, joined] =
+    period === undefined
+      ? ["count(*)", `JOIN ${qualified(to)} t ON ${match} GROUP BY ${fromColumns.map((_, i) => `l.k${i}`).join(", ")}, l.lc`]
+      : ["c.rc", `CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) c`];
   const sql = (source: string) =>
-    `SELECT sum(l.lc) FILTER (WHERE r.rc > 0) AS matched_left, sum(l.lc * r.rc) AS output_rows, max(r.rc) AS max_rows_per_key
-  FROM (${typed}SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
-  CROSS JOIN LATERAL (SELECT count(*) AS rc FROM ${qualified(to)} t WHERE ${match}) r`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves);
-  if (!result.ok) return undefined;
+    `SELECT coalesce(sum(r.lc) FILTER (WHERE r.rc > 0), 0) AS matched_left, coalesce(sum(r.lc * r.rc), 0) AS output_rows, coalesce(max(r.rc), 0) AS max_rows_per_key
+  FROM (SELECT l.lc, ${counted} AS rc
+          FROM (${typed}SELECT ${keys}, count(*) AS lc FROM ${rows(source)} f WHERE ${notNull} GROUP BY ${fromColumns.map((_, i) => i + 1).join(", ")}) l
+          ${joined}) r`;
+  const { source, result } = await querySampled(db, from, cfg, sql, params, method, leaves);
+  if (!result.ok) return { skipped: result.message };
   const row = result.rows[0];
   const matchedLeft = Number(row?.matched_left);
   const outputRows = Number(row?.output_rows);
   const maxRowsPerKey = Number(row?.max_rows_per_key);
-  if (!Number.isFinite(maxRowsPerKey)) return undefined;
   const numbers: Record<string, number> = { maxRowsPerKey };
   // No matched row leaves fanOut without a denominator, and a number it cannot stand behind is worse than none.
   if (matchedLeft > 0) numbers.fanOut = Number((outputRows / matchedLeft).toPrecision(4));
@@ -278,18 +332,22 @@ function worthWeighing(cfg: Config, extract: Extract, r: Relationship, m: Measur
   return isIntegerColumn(from, columns[0]!) && !declares(from, columns, to, columnsOf(r.to));
 }
 
+/** The keys to weigh a join against, and why the first that could not be probed was not, when one could not. */
+type DenseKeys = { keys: IntegerKey[]; failed?: string };
+
 /**
  * The keys whose rows fill at least denseKeyShare of the values from their lowest to their highest. One probe each,
  * which returns the span, how many values that is, and never an end; the span is taken in numeric, which holds any
  * bigint key's, and the share is applied here, so no setting becomes SQL text. A key that is empty, cannot be read or
  * is past the budget has no span, and is left out.
  */
-async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<IntegerKey[]> {
-  const dense: IntegerKey[] = [];
+async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<DenseKeys> {
+  const dense: DenseKeys = { keys: [] };
   for (const k of keys) {
     const probe = await db.query(`SELECT max(${q(k.column)})::numeric - min(${q(k.column)}) + 1 AS span FROM ${qualified(k)}`);
+    if (!probe.ok) dense.failed ??= probe.message;
     const span = probe.ok ? probe.rows[0]?.span : null;
-    if (span !== null && span !== undefined && k.rowEstimate >= cfg.denseKeyShare * Number(span)) dense.push(k);
+    if (span !== null && span !== undefined && k.rowEstimate >= cfg.denseKeyShare * Number(span)) dense.keys.push(k);
   }
   return dense;
 }
@@ -298,24 +356,24 @@ async function denseKeys(db: Db, cfg: Config, keys: IntegerKey[]): Promise<Integ
  * The join's measurement with two numbers more: how many dense keys it was compared with, all but its target and its
  * from-column's own key (candidates), and how many of those have its rows' lowest and highest value within their range
  * (alsoFits). One statement over the rows the join was measured on, which compares the ends in the database; the query
- * kept is the join's statement, then this one. With no key to compare, or a statement that did not run, the
- * measurement is as it was: nothing is claimed either way.
+ * kept is the join's statement, then this one. With no key to compare the measurement is as it was. Where one could not
+ * be probed, or the statement did not run, nothing is claimed either way, and the measurement says why.
  */
-async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: IntegerKey[], leaves: LeafLookup): Promise<Measurement> {
+async function weigh(db: Db, cfg: Config, extract: Extract, r: Relationship, m: Measurement, dense: DenseKeys, leaves: LeafLookup): Promise<Measurement> {
   const from = findTable(extract.tables, r.from.table)!;
   const to = findTable(extract.tables, r.to.table)!;
   // Only a join over one column is weighed (worthWeighing), so the column is that one.
   const column = columnsOf(r.from)[0]!;
-  const others = dense.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === column));
-  if (others.length === 0) return m;
+  const others = dense.keys.filter((k) => k.name !== to.name && !(k.name === from.name && k.column === column));
+  if (others.length === 0) return dense.failed === undefined ? m : { ...m, weighingSkipped: dense.failed };
   const { rows, params, note } = claimRows(r);
   const col = `f.${q(column)}`;
   const arms = others.map((k) => `SELECT min(${q(k.column)}) AS lo, max(${q(k.column)}) AS hi FROM ${qualified(k)}`);
   const sql = (source: string) => `SELECT count(*) AS candidates, count(*) FILTER (WHERE k.lo <= v.lo AND k.hi >= v.hi) AS also_fits
   FROM (SELECT min(${col}) AS lo, max(${col}) AS hi FROM ${rows(source)} f) v,
        (${arms.join("\n        UNION ALL ")}) k`;
-  const { source, result } = await querySampled(db, from, cfg, sql, params, cfg.joinSampleMethod, leaves(from));
-  if (!result.ok) return m;
+  const { source, result } = await querySampled(db, from, cfg, sql, params, m.numbers.byPage ? "system" : cfg.joinSampleMethod, leaves(from));
+  if (!result.ok) return { ...m, weighingSkipped: result.message };
   const row = result.rows[0];
   // The note, which gives $1 for both statements, stays last.
   const join = m.query.slice(0, m.query.length - note.length);
@@ -585,14 +643,14 @@ async function runWithTextFallback(
   startCast = "",
   method: SampleMethod = "system",
   leaves: Leaf[] | undefined = undefined,
-): Promise<{ query: string; result: QueryResult; cast: string }> {
+): Promise<{ query: string; source: string; result: QueryResult; cast: string }> {
   let cast = startCast;
   let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves);
   if (cast === "" && !result.ok && result.reason === "error" && result.sqlState !== undefined && DATATYPE_MISMATCH_STATES.includes(result.sqlState)) {
     cast = "::text";
     ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves));
   }
-  return { query: sql(source, cast), result, cast };
+  return { query: sql(source, cast), source, result, cast };
 }
 
 function skip(claimId: string, kind: Measurement["kind"], reason: string, query = "", numbers: Record<string, number> = {}): Measurement {
@@ -649,5 +707,7 @@ function isIntegerColumn(table: Table, column: string): boolean {
 const NEVER_REFRESHED = "a materialized view that has never been refreshed cannot be read";
 
 const EMPTY_SOURCE = "no non-null rows to test";
+
+const EMPTY_SAMPLE = "no sampled row has a value to test";
 
 const EMPTY_TARGET = "no rows to match against";

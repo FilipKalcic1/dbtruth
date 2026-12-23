@@ -81,6 +81,14 @@ test("dead_table: a materialized view never refreshed is dead on the schema's wo
   assert.equal(decide(m("dead_table", { populated: 0 }), config).status, "confirmed", "populated 0 proves it dead: reading it raises an error, so there is no count to decide on");
 });
 
+test("a verdict carries why a join was not weighed or the rows of one key not counted, and nothing of it when they were", () => {
+  const numbers = { total: 10, hits: 10, orphans: 0, hit: 1, nulls: 0, exact: 1 };
+  const failed = decide({ ...m("relationship", numbers), fanOutSkipped: "time budget exhausted" }, config);
+  assert.deepEqual([failed.status, failed.skipped, failed.measurement.fanOutSkipped], ["confirmed", undefined, "time budget exhausted"], "it is no reason to doubt the match");
+  assert.equal(decide({ ...m("relationship", numbers), weighingSkipped: "time budget exhausted" }, config).measurement.weighingSkipped, "time budget exhausted");
+  assert.deepEqual(Object.keys(decide(m("relationship", { ...numbers, maxRowsPerKey: 1, fanOut: 1 }), config).measurement), ["query", "numbers"]);
+});
+
 test("a verdict names the table its numbers were measured over when its measurement does, and none otherwise", () => {
   const duplicate = decide({ ...m("duplicate_entity", { total: 80, matched: 70, sharedColumns: 5, overlap: 0.875 }), over: "products" }, config);
   assert.equal(duplicate.measurement.over, "products", "the writer is told by name whose rows the overlap is a share of");
@@ -150,7 +158,8 @@ const relation = (name: string, kind: Table["kind"], partitions?: Table["partiti
 test("relations are named by kind", () => {
   assert.equal(describeKinds([relation("a", "table"), relation("b", "table")]), "2 tables");
   assert.equal(describeKinds([relation("a", "table"), relation("v", "view"), relation("m", "materialized view")]), "1 table, 1 view, 1 materialized view");
-  assert.equal(describeKinds([relation("e", "table", { count: 2, withLocalForeignKeys: 0 })]), "1 table, 1 partitioned");
+  // Said of the tables it is one of: "9 tables, 1 view, 1 partitioned" read as eleven relations where there were ten.
+  assert.equal(describeKinds([relation("e", "table", { count: 2, withLocalForeignKeys: 0 }), relation("v", "view"), relation("a", "table")]), "2 tables, 1 of them partitioned, 1 view");
   assert.equal(describeKinds([]), "no relations");
 });
 
@@ -165,6 +174,8 @@ test("assemble counts the relations for the writer, and says how many were left 
   };
   assert.equal(assemble(extract, claims, [], config).relations, "2 tables, 1 view");
   assert.equal(assemble({ ...extract, skipped: ["a", "b"] }, claims, [], config).relations, "2 tables, 1 view, 2 not examined");
+  assert.deepEqual(assemble({ ...extract, skipped: ["a", "b"] }, claims, [], config).skipped, ["a", "b"], "and which, for the README to name");
+  assert.ok(!("skipped" in assemble(extract, claims, [], config)), "nothing where none was");
 });
 
 test("fitsInContext is measured in tokens against config, and never true when tables were skipped", () => {
@@ -201,4 +212,19 @@ test("assemble gives the writer a relation's comment with that relation's facts,
   const [vehicles, cars] = assemble(extract, claims, [], config).tables;
   assert.equal(vehicles!.comment, "Replaced the old cars table.", "the comment is on vehicles, so it goes with vehicles' facts");
   assert.ok(!("comment" in cars!), "cars has none, and its facts carry no comment key");
+});
+
+test("assemble carries why a relation could not be read, and that row level security filters it, and neither for one that was read whole", () => {
+  const claims: Claims = { entities: [], tables: [], relationships: [], suspicions: [], questions: [] };
+  const extract: Extract = {
+    database: "shop",
+    tables: [{ ...relation("vehicles", "table"), unmeasured: "permission denied for table vehicles" }, { ...relation("tickets", "table"), rowSecurity: true }, relation("orders", "table")],
+    skipped: [],
+    schemaTokens: 10,
+    unmatchedReveal: [],
+  };
+  const [unread, filtered, orders] = assemble(extract, claims, [], config).tables;
+  assert.equal(unread!.unmeasured, "permission denied for table vehicles");
+  assert.equal(filtered!.rowSecurity, true);
+  assert.deepEqual(["unmeasured", "rowSecurity"].filter((key) => key in orders!), []);
 });

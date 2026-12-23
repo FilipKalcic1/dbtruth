@@ -7,7 +7,13 @@ import type { Config } from "./config.js";
 import type { Claims, Extract, Measurement, Verdict, Verified } from "./schemas.js";
 
 export function decide(m: Measurement, cfg: Config): Verdict {
-  const measurement = { query: m.query, numbers: m.numbers, ...(m.over ? { over: m.over } : {}) };
+  const measurement = {
+    query: m.query,
+    numbers: m.numbers,
+    ...(m.over ? { over: m.over } : {}),
+    ...(m.fanOutSkipped ? { fanOutSkipped: m.fanOutSkipped } : {}),
+    ...(m.weighingSkipped ? { weighingSkipped: m.weighingSkipped } : {}),
+  };
   const n = m.numbers;
   const verdict = (status: Verdict["status"], skipped?: string): Verdict => ({ status, measurement, ...(skipped ? { skipped } : {}) });
 
@@ -60,14 +66,13 @@ export function fitsInContext(extract: Extract, cfg: Config): boolean {
   return extract.skipped.length === 0 && extract.schemaTokens <= cfg.fitsInContextTokens;
 }
 
-/** "9 tables, 1 view" from a list of relations, naming only the kinds present. */
+/** "9 tables, 1 of them partitioned, 1 view" from a list of relations, naming only the kinds present. */
 export function describeKinds(relations: { kind: string; partitions?: { count: number } }[]): string {
-  const order = ["table", "view", "materialized view"];
-  const counts = new Map<string, number>();
-  for (const r of relations) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
-  const parts = [...counts].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)).map(([kind, n]) => `${n} ${kind}${n === 1 ? "" : "s"}`);
   const partitioned = relations.filter((r) => r.partitions).length;
-  if (partitioned > 0) parts.push(`${partitioned} partitioned`);
+  const parts = ["table", "view", "materialized view"].flatMap((kind) => {
+    const n = relations.filter((r) => r.kind === kind).length;
+    return n === 0 ? [] : [`${n} ${kind}${n === 1 ? "" : "s"}`, ...(kind === "table" && partitioned > 0 ? [`${partitioned} of them partitioned`] : [])];
+  });
   return parts.length > 0 ? parts.join(", ") : "no relations";
 }
 
@@ -88,9 +93,12 @@ export function assemble(extract: Extract, claims: Claims, measurements: Measure
       ...(t.populated !== undefined ? { populated: t.populated } : {}),
       rowEstimate: t.rowEstimate,
       ...(t.estimateSource ? { estimateSource: t.estimateSource } : {}),
+      ...(t.unmeasured !== undefined ? { unmeasured: t.unmeasured } : {}),
+      ...(t.rowSecurity ? { rowSecurity: t.rowSecurity } : {}),
       primaryKey: t.primaryKey,
       categorical: Object.fromEntries(t.columns.filter((c) => c.values !== undefined).map((c) => [c.name, c.values!])),
     })),
+    ...(extract.skipped.length > 0 ? { skipped: extract.skipped } : {}),
   };
 }
 

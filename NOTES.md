@@ -4947,6 +4947,358 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     Between the merge and that run the workflow step above names a version npm
     does not have yet, so the two belong close together.
 
+## 0.7.3 (2026-12-23)
+
+- **T15.1: what was measured and not said.** The files of `context/tables/` give
+  every join that was measured, the rejected ones too; how many rows a confirmed
+  join loses; why a relation has no size; and its comment.
+  - **Why.** A README that sums up the files can say no more than they do, and
+    read against a real database they kept back what an agent needs most. On
+    Dolibarr's demo database (418 tables, the claims a model's) 52 joins are
+    rejected. All but a few are real: the column holds 0 for none, so 0 to 43%
+    of its rows match, and 45 of the 52 have every orphan below the lowest key.
+    `llx_societe.fk_departement` matches on 4 of 13 rows. The file of neither
+    table mentioned it, so whoever goes by the names joins on it and loses nine
+    rows of thirteen with no error: more than any join the files called broken.
+  - **The spec said to leave a rejected claim out** ("Rejected claims do not
+    appear at all"), as noise a model made. A rejected suspicion still is: there
+    a rejection means there is no such problem. A rejected join means the
+    opposite: the names suggest it, and the rows lose by it.
+  - **What the line says.** `these columns do not relate; find the right key`
+    was a cause, and the numbers show none. It now gives the two there can be.
+    That 0 often stands for none is no rule in the code, which reads no value:
+    where the orphans lie, which it does measure, is on the line.
+  - **The rows a confirmed join loses.** `llx_actioncomm.fk_soc` was `confirmed,
+    96.9% of 30233 sampled rows match`, and that the other 926 are dropped was
+    left to the reader. A broken join's advice is now on it too.
+  - **`no rows` was wrong for a table row level security filters.** T8.3 stopped
+    every claim over one, and the size on the file's own line, a count of what
+    the role may see, was missed. `TableFacts` carries `rowSecurity` and
+    `unmeasured` now, so they are in `--json` too. The snapshot takes nothing
+    from there.
+  - **A join's basis is the catalog's.** `claimsSchema`, given an extract's
+    relations, sets it, for the API's reply and for `--claims` alike. A model had
+    called three undeclared joins of that database stated, so their lines had no
+    mark, and `verify`, which weighs a join only when it is inferred, never asked
+    whether the match could be chance. A snapshot is read with no catalog beside
+    it and keeps the bases it holds.
+  - **Tests changed.** In `test/write.test.ts`, `a table file carries the
+    measured numbers, both directions of a join, and no rejected claim` and
+    `joinLine words a rejected join, which the per-table file leaves out` pinned
+    what this changes, and have new names. `measure_join gives each join the
+    verdict` in `test/mcp.test.ts` skipped a rejected join, and now looks for its
+    line as for any other. T5.1's check `join-line` names the new test. The
+    hand-made facts and verdicts moved to `test/verified.ts`, for T15.2.
+  - **Deliberately not done.** No verdict changed, and no exit code: a rejected
+    join is still no finding, since a model's wrong guess is one too. A table's
+    notes and grain keep no mark of their own; they stand under the purpose,
+    which has one.
+
+- **T15.2: `context/README.md` on every run, from the measurements.** `write.ts`
+  renders it, and `ENTITIES.md`, as it has rendered the tables' files since
+  0.1.8. The second request, prompt B, is gone, and `src/prompts/write.md` with it.
+  - **Why.** It is the file every instruction of ours sends an agent to: the
+    line for `CLAUDE.md`, the skill, the server's `context` tool. It was missing
+    without a key, with `--claims`, over the model's input limit, and after a
+    run without a key it was deleted: in the cases dbtruth is for. And where it
+    was there it could be wrong. 0.4.0's "Known limits" lists what four recorded
+    runs got wrong in it: claims nothing measured under a heading that said
+    confirmed, no "(inferred)" on an inferred join, an overlap given for the
+    wrong table. Each release since had added a rule to the prompt for one more.
+    A number that code writes needs no rule.
+  - **What the second request cost.** 15.2 of the 34.4 seconds of model time on
+    the fixture and 27.4 of 69.3 on Pagila, by the runs recorded here, and the
+    larger part of the tokens sent. `--dry-run` could show only the first; it
+    shows all of it now. The model's sentences that tie tables together are lost.
+    What it knows of one table is in its purpose, notes and suspicions, which are
+    kept.
+  - **The order is by harm.** What loses or multiplies rows raises no error, so it
+    comes first. Then every relation, since the agent picks tables from it. What
+    was not measured comes last but is always there: a list that leaves something
+    out without a word reads as nothing found.
+  - **Why it has a limit, and why that one.** An agent's tools cut long answers,
+    and cut them where they please. In December 2026 Claude Code's documentation
+    says that it warns of an MCP answer over 10,000 tokens and refuses one over
+    25,000; Codex cut a tool's output to 10,000 since 0.60.0, in the middle;
+    Cursor's read-file tool gave 250 lines at a time. So the file stays near
+    10,000 as they count, and what counts most is at the top. dbtruth counts four
+    characters a token: names and digits cost more, measured with a tokenizer at
+    1.05 to 1.29 times that on real output and up to 1.88 on tables named `t_1`.
+    The 418-table database's file is 7,418 by our count and 9,442 by that one, and
+    its 95 joins that lose rows and 238 tables with rows are all in it.
+  - **What is cut, and what never is.** Headings with their counts, the opening
+    and what was not measured are never cut. What was found gives way to the
+    relations down to half of the room, and no further, so neither can push the
+    other out; among its four lists the long ones are cut first (`level`). Of a
+    list the lines that count most stay: the joins that lose the most rows, the
+    relations that take part in the most joins. They keep the order of their
+    names, so that two runs differ only where the database does.
+  - **A name is untrusted, and so is a comment.** Each is put on one line, a
+    comment in quotes, cut at 160 characters, and the opening says that it is no
+    instruction. A relation whose file is not called by its name has the path
+    beside it.
+  - **What it gives to paste is SQL.** `compare with lower(btrim("orderStatus"))`,
+    with the quotes a name with a capital letter needs, as an ORM such as Prisma
+    writes them; the condition of a branch and the overlap of a `PERIOD` key too,
+    in the tables' files as well (`sqlName`). Paths in it start at `context/`,
+    since an agent's working directory is seldom that one.
+  - **What it says of what it leaves unsaid.** `A join that neither names is not
+    known to hold`, for the agent that finds nothing on one. The sentence that
+    dbtruth is probably not needed is there only when a model described the
+    tables and nothing at all was found, empty or left unread.
+  - **Tests changed, and why.** Those that pinned the second request: in
+    `test/write.test.ts` the ones on prompt B, `fitForWriter` and the model's
+    reply (the behaviour each asked the model for is now asserted of the file, in
+    `test/contextreadme.test.ts`); the prompt B halves of three tests there; in
+    `test/integration.test.ts`, `joins`, `scale` and `sent` the count of
+    requests and the lines that said the file was not written; in
+    `test/model.test.ts` the prompt's name. `test/readme.test.ts` pinned the
+    sentence that the summary can misstate the verdicts, which is no longer so,
+    and looked for messages in `write.ts`, whose words are now those of a file.
+    `describeKinds` has its new words in `test/verdict.test.ts`. Checks: T0.1's
+    and T7.1's `A3` and T7.1's `pack-smoke` listed the prompt; T2.2's
+    `A4-prompt`, `prompt-b`, `writer-input`, `writer-scale`, `writer-not-sent`,
+    `readme-troubleshooting` and `duplicate-both-ways`, T2.3's and T2.4's
+    `prompt-b`, T3.1's `age-up-to-now` and T12.6's `prompts` named what is gone
+    and name the tests that hold it now; T1.5's `readme-order` and T10.2's
+    `privacy` follow a sentence that moved, and T10.2's `help` one of `--help`
+    that no longer speaks of a first request. T7.1's `A5` asked for the output of
+    a live run in the documentation; it is now one that anyone can repeat, and a
+    test compares it with a run.
+  - **Deliberately not done.** No date in the file: the same data would give
+    another file each day, and `git log` has the date. No warning that it is out
+    of date, which it cannot know; it names `check`, which can. `ENTITIES.md` is
+    not folded into it, so that a model's grouping stays apart from what was
+    measured. No setting for the 160 characters: a format, like the ten names in
+    the summary.
+
+- **T15.3: values spelled in several ways are found on every run.**
+  `inconsistentColumns` in `extract.ts` looks for them once the claims are
+  measured, and `verifyFound` measures what it finds as a claim.
+  - **Why.** In a test on a shop's database, 30 questions with verified answers
+    asked of agents that could not query it, all seven wrong answers without
+    dbtruth came from a status or a payment method they knew one spelling of. A
+    run without a key said nothing of either column, and a run with one could
+    only guess: since 0.5.0 a model is shown no values unless asked to. The rows
+    tell, with no one to suspect them. The other suspicions are not like that:
+    that two tables hold the same thing, or that one is dead, is a reading of
+    names and has to be proposed.
+  - **What it finds, measured.** The fixture's one, both of the messy shop's, all four
+    of a rental company's 12 tables, and on Dolibarr's 418 tables two: a mailbox
+    called `INBOX` and `Inbox`, and a last name. Nothing false. Without the bound
+    of a column a condition can name (few values, none long, repeated) there were
+    six more there, all of them labels and free text nobody filters by.
+  - **One statement for a table, grouped, not a distinct count for each column.** The
+    sample is grouped by each column in one pass (`GROUPING SETS`) and only the few
+    values left are normalized: 25 ms for five columns of 50,000 rows, where a
+    sorted distinct count for each took 117. On the 418 tables the whole search
+    took under 0.2 seconds.
+  - **It is a suspicion like any other**, so it is in the snapshot, `check` measures it
+    again, and a run exits 2 for it. Its detail is empty: no model said anything,
+    so its line ends with the numbers and no mark of a guess.
+  - **Tests changed.** Those that ran on the fixture and allowed only the claims given.
+    Where that is the point, the copy they run on has one spelling of each status
+    (`ONE_SPELLING` in `test/copies.ts`): `a missing key claimed of the fixture's
+    view` in `test/integration.test.ts`; `A3 a run given guesses` in
+    `test/keys.test.ts`; `a snapshot with no claims` in `test/remeasure.test.ts`;
+    four in `test/sent.test.ts`; the copies of `test/period.test.ts`. Three name
+    the column beside the claims: `every full run writes context/snapshot.json`,
+    `check profiles only the relations its claims name`, and `--claims measures the
+    joins an agent's answer proposes`. The lines a run without a key prints have
+    their new words there too.
+  - **Deliberately not done.** `check` does not search: it compares what was claimed,
+    and a column found since would be a finding of a new run. No other
+    normalization, of accents or inner spaces: `lower(btrim())` is what the files
+    tell an agent to write. A search cut short by the budget is not reported: the
+    README claims no column clean.
+
+- **T15.4: every declared join is measured on every run, and only the request is
+  trimmed to the model's input.** `fitToContext` still gives what is sent; what is
+  measured and written is the whole extract, and `withDeclared` puts the declared
+  joins an answer leaves out beside its claims.
+  - **Why.** Over the model's input limit `fitToContext` dropped tables from what is
+    sent, and since 0.1.6 the run went on with the trimmed extract: a dropped table
+    had no file, no size and no join, and was `not examined` in the snapshot though
+    its columns had just been sampled. The larger the database, the less of it was
+    in `context/`. And a run with an answer measured what the answer proposed. The
+    prompt tells the model to propose every declared join; when it forgets one, the
+    README said of a join the server enforces that it is not known to hold, while a
+    run without a key listed it.
+  - **Compared by pairs of columns**, not by the claim's name, since a claim may give a
+    key's columns in another order and is that key all the same. Crossed over, or
+    under a condition, it is another join, and the declared one is measured beside it.
+  - **Names and bases are read against every table**, sent or not. A model meets the
+    name of a table it was not sent in a foreign key or a view's definition, and may
+    propose a join from it.
+  - **`not examined` has one reason left, the time**, so its line in the README says so
+    and names the setting that gives more.
+  - **Tests changed.** `over the model's input limit too, a run writes the README, and
+    names in it what it did not examine` pinned the loss and gives way to `a relation
+    the model had no room for has its file, its size and its declared joins measured
+    like any other`; T2.2's `writer-not-sent` and T15.2's `A1-with-a-model` name that
+    one now. `every full run writes context/snapshot.json` expected only the
+    relations sent to be examined. Counts that rose by the fixture's declared joins,
+    two beside the canned claims and three beside those that name none: in
+    `test/eval.test.ts` the canned run's score and the missing key claimed of a view;
+    in `test/joins.test.ts` the summary's line, `keys are judged in the database` and
+    the count of `check`; in `test/mcp.test.ts` that count; in `test/remeasure.test.ts`
+    every `unchanged` and the reports beside them; in `test/sent.test.ts` the verdicts
+    of `--claims`. There, `a snapshot with no claims` drops the foreign keys of its
+    copy, `check profiles only the relations its claims name` compares with the
+    relations claimed, and `check --json prints the report alone` runs on an agent's
+    claims, so that the comment the documentation shows stays what it was.
+  - **Deliberately not done.** The prompt still asks for every declared join, though it
+    need not: they are 14% of the characters of an answer for the 418-table database
+    and 10% of the fixture's. A prompt is changed on runs with a key, which these
+    tasks had none of. `--dry-run` announces and writes the request as before.
+
+- **T15.7: a sample reaches every part of a table, or says that it does not.**
+  `sampleSource` bounds the small partitions it reads whole, `extract` sizes a table
+  again when a scan contradicts its estimate, and what is read from its start alone
+  is marked `firstRows`.
+  - **Why.** Every sample has a `LIMIT`, and `UNION ALL` and `TABLESAMPLE` give rows in
+    the order of the file, so what the limit cuts off is the newest. `sampleOversample`
+    was there to make a cut rare, and nothing looked whether one had happened. On a
+    scratch database of a million rows a table, with the orphans among the newest, a
+    tree of 180 daily partitions, two tables that had grown past their estimates and a
+    view all read `100.0% of ... sampled rows match`, where 91.7, 70.0, 70.0 and 70.0%
+    do. Nothing in the output told them from joins that hold, and the README of T15.2
+    listed them as such. Now they read 92.5, 69.9 and 70.1%, and the view's line says
+    that only its first rows were read.
+  - **T8.8's ground for reading small partitions whole was wrong**: that a tree of small
+    ones is itself small, and read whole anyway. 200 leaves of 32 pages can hold a
+    million rows. And whatever is read whole counts for more than its share: with a leaf
+    that had grown since it was analyzed, a join of 75% read 50%. So together they may
+    hold as many rows as a join may lose of a sample and still be confirmed: what is
+    wrong in them alone is found, as T8.8 wants, and turns no verdict over. The others
+    are sampled by `BERNOULLI`, which T8.8 refused for reading every page: of a leaf of
+    32 pages that is what reading it whole costs too.
+  - **How a wrong estimate shows.** As many rows as the limit allows, or fewer than one
+    part in `sampleOversample` of what was asked for, as after a large delete. Within
+    that the estimate stands, and the size given can be off by as much. The files' sizes
+    are read only then, one statement for one relation, because the listing leaves them
+    out for a reason (T2.1): `pg_relation_size` waits for a lock, and here the scan has
+    just had it. They are asked for by the relation's number, so no name is in the
+    statement or beside it.
+  - **Tables that inherit from it** are read by a scan of it and counted by no estimate, so
+    a table partitioned the way it was done before Postgres 10 read the same way: its
+    own file is empty. Their files count too now.
+  - **The rule of three.** With no orphan among n sampled rows up to 3 / n of all may be
+    orphans, at 95% confidence. At a `join.confirmed` of 95% that is 60 rows. Said of
+    inferred joins alone: a declared one the server enforces.
+  - **What it changes for others.** Nothing where the estimate is right: on 14 databases,
+    18 runs, 2,810 verdicts, no number and no size moved. A tree whose small partitions
+    hold more rows than the bound gives other numbers, closer to those of all its rows.
+  - **Tests changed.** `A3 the threshold is the leaf's own pages` in `test/skew.test.ts`
+    has a leaf more, since a tree of two small ones leaves neither room to be read
+    whole. The catalogs written by hand in `test/extract.test.ts` and
+    `test/snapshot.test.ts` have the relations' numbers. The sentence of the README that
+    each join finds a match for every value adds `in the rows read`, in
+    `test/contextreadme.test.ts` and `test/sent.test.ts`.
+  - **Deliberately not done.** A view is not sampled some other way: `random()` over it
+    runs all of it, whatever that costs. A tree of more than `sampleMaxLeafBranches`
+    leaves is sampled over the parent, as before; its estimate is checked like any other.
+    An estimate wrong by less than `sampleOversample` is not corrected, though the count
+    of a sample would give a better one: it would move the sizes of every table a little
+    on every run.
+
+- **T15.8: a join out of a table too large to read whole is measured on pages of it.**
+  When `BERNOULLI` runs into the statement timeout `measureRelationship` takes the
+  sample by `SYSTEM`, marks it `byPage`, and tells the joins that follow.
+  - **Why.** T11.3 chose the row-by-row sample for the share it gives, and let the
+    timeout skip a join that is too slow. That skips every join out of the largest
+    tables, ten seconds each, out of a budget of 90 for the whole run. A table of 12
+    million rows, 4.3 GB: a second where it is in memory, twenty at 200 MB/s. By
+    pages the same sample takes 14 milliseconds. With the timeout at half a second,
+    to have a slow disk: before, both joins out of it `not measured`; now 95.0 and
+    0.7%, where row by row they are 95.1 and 0.8%.
+  - **Which joins.** Any out of a table of as many rows as one that took too long. Rows
+    and not bytes, since a relation's estimate is what `verify` has. Where pages take
+    too long as well, what does is the lookup in the target, and the next join out of
+    the table starts row by row.
+  - **`byPage` is in the numbers**, so `check` measures such a join by pages from the
+    start, and any other row by row: two shares taken in different ways could differ by
+    more than the data has changed. A snapshot of before 0.5.2, all of whose joins were
+    sampled by pages, has no mark, and gets none.
+  - **Tests changed.** None.
+  - **Deliberately not done.** The time a join takes is not weighed against the budget
+    that is left, so a run over many large tables can still spend it on the first of
+    them; `--budget-seconds` is for that, and what was not measured is listed. A
+    fan-out that takes too long row by row where the join did not is told as not
+    counted, as since T15.5. No setting for the way back: the timeout is one.
+
+- **T15.5: the rows a join multiplies are counted without an index, said when they
+  were not, and watched by `check`.**
+  - **Why.** The README of `context/` lists the joins that hold, so what is not
+    known of a join on that list matters. T8.10 counted the rows of a key with a
+    lookup per sampled key, for the index an indexed target has. Where there is no
+    index each lookup reads the whole table. Measured on Postgres 16, 49,980
+    sampled rows with 46,133 keys against a million rows of five to a key: not
+    done after 60 seconds, and 0.25 joined and grouped. With an index, 0.13 and
+    0.22. The timeout is 10 seconds, and `measureFanOut` returned nothing when the
+    statement failed, so the join read as one that keeps its rows. A column no key
+    is declared on, in a large table, without an index: that is where values
+    repeat.
+  - **Only a `PERIOD` key is still looked up key by key.** Its ranges can overlap, so
+    the rows that match are not bounded by the target's, no hash finds an overlap,
+    and the index is there: the key it must point at is one. T12.6's `A7` checks by
+    which columns that index is read, on Postgres 18, and went red when that key
+    was joined at once too.
+  - **A reason, not a silence.** `fanOutSkipped` on the verdict, and `weighingSkipped`
+    beside it: a join confirmed on inference was compared with no other key once the
+    time was spent, which on a large database is every such join, since the
+    weighing comes last, and nothing said so. Both are in `--json`, the snapshot,
+    the table's file and the README, and no older reader breaks on them.
+  - **`check` compared the hit rate alone**, and the README names `check` for what has
+    changed since. A second row for one key in a lookup table doubles sums while
+    every row still matches. The test `A5 check reports a key that becomes
+    non-unique after the snapshot` measured again and never asked `check`; it does
+    now. One row for each key and now several is a regression. Where the snapshot
+    holds no count it is a change: the key was the primary key, or 0.7.2 could not
+    count and did not say so, and an upgrade alone must not fail a build.
+  - **Tests changed.** `A5 check reports a key that becomes non-unique after the
+    snapshot` in `test/fanout.test.ts`, above; `a target column that does not lead
+    the primary key` in `test/verify.test.ts` pinned a word of the old statement;
+    `out of budget, the weighing claims nothing either way` has the reason beside
+    it and in its name; `the mark on a PERIOD key` in `test/period.test.ts` reads a
+    line of `check` that now says how far the join fans out.
+  - **Deliberately not done.** No drift for a fan-out that moves, from 2.7 to 2.9
+    say: the advice stays the same. A rejected join's rows are not compared, since
+    it is not one to use as it is. A primary key gets no `maxRowsPerKey` of 1: that
+    would put a number no query returned into every declared join.
+
+- **T15.6: release 0.7.3 prepared.** Version 0.7.3 in `package.json`, the lock and the
+  workflow steps the README and `docs/check-and-ci.md` give, no tag; the "Unreleased"
+  sections of CHANGELOG and NOTES become 0.7.3, the CHANGELOG's with what to do when
+  upgrading at its head. The skill says what to do about a join that was looked at
+  only in part (T15.7, T15.8).
+  - **An older snapshot.** `check` was run on every snapshot 0.7.2 had written while this
+    version was made: of eight databases, 2,303 claims, all unchanged. Two more, of a
+    role that row level security keeps from the rows and of a run without time, had
+    claims that 0.7.2 could not measure, and those are told as such.
+  - **Tried with agents, twice.** None could query; each had the schema, the line `init`
+    gives for `CLAUDE.md`, and `context/` in its folder. The questions, their answers and
+    the way to score were older than this version.
+    - A business system of 418 tables that the model knows, with a model's claims, 24
+      questions. Right with the schema alone: 22 of 24. With 0.7.2's `context/`: 45 of 48.
+      With this one: 46 of 48. That shows no difference. It does show that all six agents
+      that had the README opened it before any table's file, and that none was misled.
+    - A made-up shop of 15 tables, `context/` made with no key, 30 questions, three times
+      each. With the schema alone: 75 of 90. With 0.7.2's: 79. With this one: 90. The ones
+      it gained are a status and a payment method spelled in several ways, and two
+      questions over a join nobody declared: `A join that neither names is not known to
+      hold` made each agent take a LEFT JOIN there.
+    - It is one model, few runs, and a shop made to have such problems. T15.3 was built
+      after this very shop's wrong answers, so it shows that the fix works, not how often a
+      database needs it.
+  - **Checks changed with this release.** T14.3's `version` check pinned 0.7.2 and now
+    takes any 0.x; its `changelog` check allowed one "Unreleased" section above 0.7.2 and
+    now allows any sections; its `audit` check takes any 0.x.
+  - **Deliberately not done.** Publishing, the tag and the release are the maintainer's:
+    run the release workflow with 0.7.3 once this is merged. Between the merge and that
+    run the workflow step above names a version npm does not have yet, so the two belong
+    close together.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

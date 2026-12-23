@@ -1,5 +1,5 @@
-// schemas.ts: the four objects that flow through the loop, the zod schemas for
-// the two the model produces (Claims, Files), the one for the snapshot, which
+// schemas.ts: the four objects that flow through the loop, the zod schema for
+// the one the model produces (Claims), the one for the snapshot, which
 // dbtruth reads back, and the one for what check reports, which --json
 // prints.
 
@@ -58,7 +58,7 @@ export type Table = {
 export type Extract = {
   database: string; // name only, never the URL
   tables: Table[];
-  skipped: string[]; // over budget, or dropped to fit the model's input
+  skipped: string[]; // over budget, and in what a model is sent also those dropped to fit its input
   schemaTokens: number; // size of the schema-only serialization
   unmatchedReveal: string[]; // --reveal entries that named no column
   unmatchedHide?: string[]; // --hide entries that named no column
@@ -176,6 +176,11 @@ export function sqlString(value: string): string {
   return /[\r\n]/.test(value) ? `E'${quoted.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n")}'` : `'${quoted}'`;
 }
 
+/** A column's name as SQL takes it: in quotes where the server would read another without them, as of one with a capital letter. */
+export function sqlName(name: string): string {
+  return /^[a-z_][a-z0-9_$]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+}
+
 const ClaimsShape = z.object({
   entities: z.array(EntitySchema).default([]),
   tables: z.array(TableMeaningSchema).default([]),
@@ -199,6 +204,17 @@ export function findTable<T extends { name: string; schema: string }>(tables: T[
     tables.find((t) => other(t) === wanted) ??
     tables.find((t) => t.name.toLowerCase() === folded) ??
     tables.find((t) => other(t).toLowerCase() === folded)
+  );
+}
+
+/**
+ * Whether the catalog declares the join r, on the relation from or on a partition of it: a foreign key over exactly its
+ * pairs of columns, in whatever order it gives them. A key over two columns is not declared by a join over one of them.
+ */
+function isDeclared(from: Partial<Pick<Table, "foreignKeys" | "partitionForeignKeys">>, r: Relationship): boolean {
+  const [columns, toColumns] = [columnsOf(r.from), columnsOf(r.to)];
+  return [...(from.foreignKeys ?? []), ...(from.partitionForeignKeys ?? [])].some(
+    (k) => k.refTable === r.to.table && k.columns.length === columns.length && toColumns.length === columns.length && k.columns.every((c, i) => columns.some((x, j) => x === c && toColumns[j] === k.refColumns[i])),
   );
 }
 
@@ -232,13 +248,19 @@ export function periodIndex(from: Pick<Table, "foreignKeys" | "partitionForeignK
  * relationship stated twice keeps the "stated" copy, and of two with one basis the one whose text
  * sorts first; suspicions with the same id merge their details, each once, in code-unit order. So
  * the order of the copies never decides what is kept.
+ *
+ * With relations that carry their foreign keys, as an extract's do, a relationship is stated where one declares it and
+ * inferred everywhere else, whatever the answer calls it: the files mark what no key declares, and take no word for it.
  */
-export function claimsSchema(tables: { name: string; schema: string }[]) {
+export function claimsSchema(tables: (Pick<Table, "name" | "schema"> & Partial<Pick<Table, "foreignKeys" | "partitionForeignKeys">>)[]) {
   const spell = (name: string) => findTable(tables, name)?.name ?? name;
+  const known = tables.some((t) => t.foreignKeys !== undefined);
+  const basisOf = (r: Relationship) => (known ? (isDeclared(tables.find((t) => t.name === r.from.table) ?? {}, r) ? "stated" : "inferred") : r.basis);
   return ClaimsShape.transform((c) => {
     const relationships = new Map<string, Relationship>();
     for (const r of c.relationships) {
-      const named = { ...r, from: { ...r.from, table: spell(r.from.table) }, to: { ...r.to, table: spell(r.to.table) } };
+      const spelled = { ...r, from: { ...r.from, table: spell(r.from.table) }, to: { ...r.to, table: spell(r.to.table) } };
+      const named = { ...spelled, basis: basisOf(spelled) };
       const id = relationshipId(named);
       const prev = relationships.get(id);
       if (!prev || supersedes(named, prev)) relationships.set(id, named);
@@ -279,6 +301,10 @@ export type Measurement = {
   numbers: Record<string, number>;
   /** the table the numbers were measured over, when there are numbers and the claim names more than one table */
   over?: string;
+  /** of a join that was measured itself: why the rows one key of its target holds could not be counted, when they were to be */
+  fanOutSkipped?: string;
+  /** and why it could not be weighed against other keys, when it was to be */
+  weighingSkipped?: string;
   /** set when the measurement could not be taken: timeout, budget, error, or no way to measure */
   skipped?: string;
   /** a relation the claim names held no rows to measure. Only ever set alongside `skipped`. */
@@ -287,14 +313,14 @@ export type Measurement = {
 
 const VerdictSchema = z.object({
   status: z.enum(["confirmed", "broken", "rejected", "unverifiable", "empty"]),
-  // A snapshot written before "over" existed has none, and is checked alike: check reads only status and hit rate.
-  measurement: z.object({ query: z.string(), numbers: z.record(z.string(), z.number()), over: z.string().optional() }),
+  // A snapshot written before the last three existed has none, and is checked alike: check reads none of them there.
+  measurement: z.object({ query: z.string(), numbers: z.record(z.string(), z.number()), over: z.string().optional(), fanOutSkipped: z.string().optional(), weighingSkipped: z.string().optional() }),
   skipped: z.string().optional(),
 });
 export type Verdict = z.infer<typeof VerdictSchema>;
 
-/** Per-relation facts the writer needs that claims do not carry: kind, comment, key, size, categorical values. */
-export type TableFacts = Pick<Table, "name" | "kind" | "comment" | "partitions" | "populated" | "rowEstimate" | "estimateSource" | "primaryKey"> & {
+/** Per-relation facts the writer needs that claims do not carry: kind, comment, key, size or why there is none, categorical values. */
+export type TableFacts = Pick<Table, "name" | "kind" | "comment" | "partitions" | "populated" | "rowEstimate" | "estimateSource" | "unmeasured" | "rowSecurity" | "primaryKey"> & {
   categorical: Record<string, unknown[]>;
 };
 
@@ -307,12 +333,13 @@ export type Verified = {
   verdicts: Record<string, Verdict>;
   fitsInContext: boolean;
   tables: TableFacts[];
+  /** the relations not examined, over the budget; absent when none was */
+  skipped?: string[];
 };
 
-// ---------- Files: markdown for the agent (trusted) ----------
+// ---------- Files: markdown for the agent ----------
 
-/** The two files the model writes. The per-table files are rendered from Verified, not asked of it. */
-export const FilesSchema = z.object({ "context/README.md": z.string(), "context/ENTITIES.md": z.string() });
+/** What write.ts renders from Verified: each file's text by its path. */
 export type Files = Record<string, string>;
 
 // ---------- Snapshot: Verified as check reads it back (untrusted: a pull request can edit it) ----------
@@ -360,7 +387,7 @@ export const SnapshotSchema = z.object({
         schema: z.string(),
         kind: RelationKindSchema,
         columns: z.array(z.tuple([z.string(), z.string()])), // [name, type], in the table's order
-        examined: z.literal(false).optional(), // skipped over budget, or dropped to fit the model's input
+        examined: z.literal(false).optional(), // skipped over budget; up to 0.7.2 also dropped to fit the model's input
       }),
     ),
   }),
@@ -397,6 +424,9 @@ export const CheckReportSchema = z.object({
       /** the snapshot's status: unverifiable when it holds no verdict for the claim */
       before: VerdictSchema.shape.status,
       hitBefore: z.number().optional(),
+      /** the most rows one key held, and how far the join multiplied its rows, where the snapshot holds a count */
+      maxRowsPerKeyBefore: z.number().optional(),
+      fanOutBefore: z.number().optional(),
       /** measured now, with the statement verify builds, never the one the snapshot stores */
       after: VerdictSchema,
       /** stale only: the "table" or "table.column" the database no longer has */

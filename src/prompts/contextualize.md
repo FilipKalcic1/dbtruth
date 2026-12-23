@@ -39,8 +39,8 @@ How to think:
 - Distinguish what is STATED (a constraint, a comment) from what you INFER
   (from names, types, sample values, cardinality). Mark every claim.
 - A relationship is a hypothesis. Name the exact from-table.column and
-  to-table.column so it can be tested. You will be shown the test results
-  in a later step. Being wrong is fine; being vague is not.
+  to-table.column, so that it can be measured on the rows. Being wrong is
+  fine; being vague is not.
 - Propose every declared foreign key as a relationship with basis "stated",
   so each gets measured and reported with its hit rate, and add the ones
   you infer on top. A relation's "foreignKeys" gives each key's columns

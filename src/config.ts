@@ -27,6 +27,7 @@ export type Config = {
   duplicateOverlap: number;
   checkHitRateTolerance: number;
   fitsInContextTokens: number;
+  readmeMaxTokens: number;
   modelMaxOutputTokens: number;
   modelMaxInputTokens: number;
   modelEffort: Effort | "auto";
@@ -113,8 +114,15 @@ export const config: Config = {
   // do not need this tool. Too low: never said. Too high: said for schemas an agent cannot hold.
   fitsInContextTokens: 20_000,
 
+  // The most tokens context/README.md takes, estimated from characters: a list that does not fit is cut to the lines
+  // that count most, and says how many it left out. An agent reads the file whole on every task, and names cost it a
+  // quarter to a half more tokens than the estimate, so the default stays near the 10,000 at which Claude Code warns of
+  // an answer and other agents cut one. Too low: most tables are missing from the list. Too high: the agent's tool cuts
+  // the file, and does not say of what.
+  readmeMaxTokens: 7_500,
+
   // Output token ceiling for one model reply, streamed.
-  // Too low: the write step is cut off on databases with many tables. Too high: nothing, it is a ceiling.
+  // Too low: the reply, which describes every table, is cut off on a database with many. Too high: nothing, it is a ceiling.
   modelMaxOutputTokens: 64_000,
 
   // Input token ceiling for one model call, estimated from characters. Above it, sample rows are dropped,
@@ -138,19 +146,21 @@ export const config: Config = {
 
   // TABLESAMPLE SYSTEM returns whole pages in file order, so a LIMIT that cuts a sample keeps its oldest pages.
   // The sample is sized to sampleRows from the row estimate and cut only when the estimate was low by more
-  // than this factor. Too low: an accurate sample is cut to its oldest pages. Too high: a table that grew since
-  // its last ANALYZE is read far past sampleRows.
+  // than this factor. One that is cut, or comes back with fewer than one part in this many of sampleRows, shows the
+  // estimate to be wrong, and the table is sized again. Too low: an accurate sample is cut to its oldest pages. Too
+  // high: a table that grew since its last ANALYZE is read far past sampleRows, and one that shrank on a few rows.
   sampleOversample: 3,
 
   // Seed for TABLESAMPLE ... REPEATABLE, so the statistics and the value lists of one table come from the same pages.
   // Any value works; changing it changes which pages a large table is sampled from.
   sampleSeed: 1,
 
-  // A partition of at most this many pages is read whole instead of sampled. One sampled percentage is derived from a
-  // partitioned parent's total and pushed down to every leaf, and TABLESAMPLE SYSTEM picks whole pages, so a leaf of a
-  // few pages returns all of its rows or none of them, never a share: at 32 pages that is 256 kB read to end the
-  // lottery. Too low: a small leaf stays a coin flip and an anomaly that lives only there is reported clean. Too high:
-  // a leaf worth sampling is read whole on every run.
+  // A partition of at most this many pages is small: read whole, while all of those together hold few enough rows
+  // (sampleSource), or sampled row by row. One sampled percentage is derived from a partitioned parent's total and
+  // pushed down to every leaf, and TABLESAMPLE SYSTEM picks whole pages, so a leaf of a few pages returns all of its
+  // rows or none of them, never a share: at 32 pages that is 256 kB read to end the lottery. Too low: a small leaf
+  // stays a coin flip and an anomaly that lives only there is reported clean. Too high: every page of a leaf worth
+  // sampling is read on every run.
   sampleWholeLeafMaxPages: 32,
 
   // A partition tree with more leaves than this is sampled over the parent, as one statement, instead of one branch per
@@ -161,7 +171,8 @@ export const config: Config = {
   // How a join's rows are sampled before each is looked up in the whole target: "bernoulli" keeps each row on its own,
   // "system" keeps whole pages. Not a number, so no flag sets it; a snapshot records it, and check measures with the
   // snapshot's. "system": orphans that sit together on disk, such as one bad import's, are all in a sample or none
-  // are, so the hit rate swings with the seed. "bernoulli" reads every page of the table, as a full scan does.
+  // are, so the hit rate swings with the seed. "bernoulli" reads every page of the table, as a full scan does, and a
+  // join it takes too long for is measured by "system" all the same (verify), and marked.
   joinSampleMethod: "bernoulli",
 
   // Pages a pilot sample reads, spread over the file, to count the rows of a relation the catalog has no estimate for.
@@ -199,6 +210,7 @@ export const overridable = [
   { path: "duplicateOverlap", env: "DBTRUTH_DUPLICATE_OVERLAP", flag: "duplicate-overlap", min: 0, max: 1 },
   { path: "checkHitRateTolerance", env: "DBTRUTH_CHECK_HIT_RATE_TOLERANCE", flag: "check-hit-rate-tolerance", min: 0, max: 1 },
   { path: "fitsInContextTokens", env: "DBTRUTH_FITS_IN_CONTEXT_TOKENS", flag: "fits-in-context-tokens", min: 0 },
+  { path: "readmeMaxTokens", env: "DBTRUTH_README_MAX_TOKENS", flag: "readme-max-tokens", min: 1_000, integer: true },
   { path: "modelMaxOutputTokens", env: "DBTRUTH_MODEL_MAX_OUTPUT_TOKENS", flag: "model-max-output-tokens", min: 1, integer: true },
   { path: "modelMaxInputTokens", env: "DBTRUTH_MODEL_MAX_INPUT_TOKENS", flag: "model-max-input-tokens", min: 1, integer: true },
   { path: "effortBands.low", env: "DBTRUTH_EFFORT_LOW_UP_TO_TOKENS", flag: "effort-low-up-to-tokens", min: 0 },

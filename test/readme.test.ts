@@ -26,8 +26,9 @@ function section(page: string, heading: string): string {
 }
 /** The fenced code blocks of a page, in order, each with the language after its opening fence, or "". */
 const fences = (markdown: string) => [...markdown.matchAll(/^```(\w*)\r?\n([\s\S]*?)^```\r?$/gm)].map((m) => ({ language: m[1]!, text: m[2]! }));
+/** The modules a message to the user can come from: all but write.ts, whose words are those of the files it renders. */
 const sources = readdirSync(new URL("../src/", import.meta.url))
-  .filter((f) => f.endsWith(".ts"))
+  .filter((f) => f.endsWith(".ts") && f !== "write.ts")
   .map((f) => read(`src/${f}`));
 
 // A string or template literal, its text captured. A template nested in a placeholder ends the capture at its backtick,
@@ -46,11 +47,8 @@ const MESSAGE = new RegExp(String.raw`\b(${WAYS.join("|")})(?:\?\.)?[(:\s]\s*${L
 /** A placeholder, or the start of one that a nested template cut short. */
 const PLACEHOLDER = /\$\{[^}]*\}?/;
 
-/**
- * What a run that goes well prints: doctor's ok and note lines, the full run's progress, and a join's line, which a
- * table's file shows and measure_join answers. Not errors, so no rows.
- */
-const REPORT = /^(ok |note |reading settings from |Sending to |contextualize: |verify: |write: |tokens: |(\*\*BROKEN\*\* )?\$\{edge\})/;
+/** What a run that goes well prints: doctor's ok and note lines, and the full run's progress. Not errors, so no rows. */
+const REPORT = /^(ok |note |reading settings from |Sending to |contextualize: |verify: |write: |tokens: )/;
 
 /** Printed as part of a longer line, or as one of a list of lines, where MESSAGE cannot see them. */
 const UNSEEN = ["no database URL: DATABASE_URL is not in the environment or in", "not examined", "when_column and when_equals go together: give both, or neither"];
@@ -93,16 +91,13 @@ test("the quick start's .env, copied as shown, is read as its two settings, each
   }
 });
 
-test("the quick start says that the model's summary can misstate the verdicts, and where what was measured is", () => {
+test("the quick start says which file an agent reads first, that dbtruth writes every one from the measurements, with a model or without, and where each query is", () => {
   const start = section("README.md", "## Quick start").replace(/\s+/g, " ");
-  assert.ok(
-    start.includes("`context/README.md` and `context/ENTITIES.md` are the model's summary of the verdicts, and can misstate what they summarize."),
-    "the quick start says that the two files the model writes can misstate the verdicts they summarize",
-  );
-  assert.ok(
-    start.includes("What was measured is in the numbers of the files in `context/tables/` and in each verdict's numbers and query in `context/snapshot.json`: check a surprising statement there."),
-    "and names the files that hold what was measured, to check a surprising statement against",
-  );
+  assert.ok(start.includes("Your agent reads `context/README.md` first: the joins that lose or multiply rows, every table with its size, the joins that hold, and what was not measured."), "what the file read first holds");
+  assert.ok(start.includes("dbtruth writes them all from the measurements, with a model or without, so no two of them disagree."), "and that it is there on every run");
+  assert.ok(start.includes("Each verdict's numbers and query are in `context/snapshot.json`."), "and where to check a surprising statement");
+  // Up to 0.7.2 a second request had the model write it, and a run without a key wrote none.
+  for (const page of PAGES) assert.doesNotMatch(read(page).replace(/\s+/g, " "), /model's summary of the verdicts|second request (?:to the model|, to write)|README\.md` and `(?:context\/)?ENTITIES\.md` (?:are|is) not written/, page);
 });
 
 test("the Team tier section has a price and a waitlist link, placeholders until a person sets them", () => {

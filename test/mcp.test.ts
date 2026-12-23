@@ -224,8 +224,6 @@ test("measure_join gives each join the verdict, query and numbers a full run giv
     assert.ok(ms < 5_000, `${id} took ${Math.round(ms)} ms`);
     const [line, json] = texts(reply);
     assert.deepEqual(JSON.parse(json!), { claim: id, ...verified.verdicts[id] }, id);
-    // A rejected join has no line in a table's file, which leaves it out.
-    if (verified.verdicts[id]!.status === "rejected") continue;
     const file = readFileSync(join(tool.project, "context", "tables", `${r.from.table}.md`), "utf8").split("\n");
     assert.ok(file.includes(`- ${line}`), `${id}: "${line}" is not a line of ${r.from.table}.md`);
   }
@@ -467,6 +465,20 @@ test("context returns the files the last run wrote, says where to run dbtruth be
   assert.equal(tool.connections.length, 0, "context never connects");
 });
 
+test("context with no table answers with the README of a run without a model too, which up to 0.7.2 there was none of", LIMIT, async (t) => {
+  const tool = session(t, FIXTURE_URL);
+  const err: string[] = [];
+  const code = await run({ url: FIXTURE_URL, samples: false, reveal: [], json: false, flags: {}, cwd: tool.project, env: {}, out: () => {}, err: (l) => err.push(l) });
+  assert.notEqual(code, 1, err.join("\n"));
+  const [readme] = texts(await tool.context({}));
+  assert.match(readme!, /^# fixture\n\nMeasured by dbtruth on the rows of this Postgres database: 9 tables, /);
+  // Every relation it names is one the tool has a file for.
+  const named = [...readme!.matchAll(/^- (\w+): /gm)].map((m) => m[1]!);
+  assert.equal(named.length, 10, named.join(", "));
+  for (const table of [...named, "cars"]) assert.equal((await tool.context({ table })).isError, undefined, table);
+  assert.equal(tool.connections.length, 0, "read from disk");
+});
+
 test("check through the server reports as the check command does, and without a snapshot says so before connecting", LIMIT, async (t) => {
   const tool = session(t, FIXTURE_URL);
   assert.deepEqual(texts(await tool.check()), [`no ${join(tool.project, "context", "snapshot.json")}: run npx dbtruth first`]);
@@ -481,7 +493,7 @@ test("check through the server reports as the check command does, and without a 
   assert.equal(code, 0, err.join("\n"));
   const [lines, json] = texts(reply);
   assert.equal(lines, err.join("\n"));
-  assert.equal(lines, "check fixture: 13 unchanged");
+  assert.equal(lines, "check fixture: 15 unchanged");
   const report = JSON.parse(json!) as unknown;
   assert.deepEqual(report, JSON.parse(out.join("\n")));
   assert.deepEqual(CheckReportSchema.parse(report), report, "the report T3.3 describes");

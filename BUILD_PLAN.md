@@ -400,6 +400,14 @@ Overview:
 | T14.1 | The README links the Action | P2 |
 | T14.2 | The README for a reader who writes no SQL | P1 |
 | T14.3 | Release 0.7.2 prepared | P0 |
+| T15.1 | What was measured and not said | P0 |
+| T15.2 | `context/README.md` on every run, from the measurements | P0 |
+| T15.3 | Spellings counted on every run, with a model or without | P1 |
+| T15.4 | Every declared join is measured, whatever a model had room for or left out | P1 |
+| T15.5 | The rows a join multiplies: counted without an index, said when not, watched by `check` | P0 |
+| T15.6 | Release 0.7.3 prepared | P0 |
+| T15.7 | A sample reaches every part of a table, or says that it does not | P0 |
+| T15.8 | A join out of a table too large to read whole is measured on pages of it | P1 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3701,6 +3709,330 @@ version take any 0.x. Publishing, the tag and the release are the maintainer's.
 package differs from 0.7.1 in the README and the version alone (manual: which
 files).
 
+### Phase 15: a README an agent can rely on
+
+`context/README.md` is what an agent is told to read first: the line for
+`CLAUDE.md`, the skill and the `context` tool all name it. Until 0.7.2 a model
+writes it in a second request. So it is missing without a key, with `--claims`,
+which is how Claude Code builds `context/`, and on a database too large for that
+request: the three cases dbtruth is for. And where it is there it can be wrong:
+NOTES lists what it got wrong in every recorded run ("Known limits", 0.4.0). It
+ships in 0.7.3.
+
+#### T15.1 What was measured and not said (P0)
+
+**Why.** A README can say no more than the files it sums up, and they keep back
+what an agent needs most. Read against a real database of 418 tables: 52 joins
+that the names suggest match less than half their rows, nearly all of them real,
+with 0 for "none". `llx_societe.fk_departement` finds its department on 4 of 13
+rows. Such a join is `rejected`, and no file mentions it, so an agent joins on it
+and loses the rest without an error. A join confirmed at 96.9% does not say that
+the other 926 rows are dropped. A table that row level security hides reads `no
+rows`, and one the role may not read says nothing at all.
+
+**Build.**
+- A rejected join is a line in both its tables' files, with its numbers. The line
+  no longer says that the columns do not relate, which the numbers cannot show:
+  it is the wrong key, or a value that stands for none.
+- A confirmed join with orphans says how many, where they lie, and what an inner
+  join does.
+- A relation filtered by row level security, or that could not be read, says so
+  where its size stands. Its comment is in its file.
+- A join is `stated` where the catalog declares it and `inferred` everywhere
+  else, whatever the answer says of it; what a table is for is always a model's
+  word, so always `(inferred)`.
+
+**Edge cases.**
+- A rejected suspicion stays out: there a rejection means there is no problem.
+- A key declared on partitions only; one whose columns the answer gives in
+  another order; a condition on a declared key's column.
+- A join on weak evidence that loses rows too.
+- A materialized view never refreshed, which has a reason of its own.
+- A comment over several lines.
+
+**Tests.** `test/write.test.ts`, `test/verdict.test.ts`, `test/rls.test.ts`,
+`test/keys.test.ts`: each of these. Sabotage: the rejected join left out again;
+the orphans of a confirmed one unsaid; `no rows` for the filtered table; the
+answer's basis kept.
+
+**Acceptance.**
+- A1 Every join that was measured is in both its tables' files, with its counts.
+- A2 No file says `no rows` of a relation whose rows the role could not count.
+- A3 `(inferred)` is on every join the catalog does not declare, and on no other.
+- A4 The tests and checks that pin the old wording of a rejected join, and that
+  it is left out, change with it; NOTES names each.
+
+**Docs.** `docs/how-it-works.md`, the skill, NOTES, CHANGELOG.
+
+#### T15.2 `context/README.md` on every run, from the measurements (P0)
+
+**Why.** Above. In a test on that database an agent reported `There is no
+context/README.md, so I read only the per-table files`.
+
+**Build.**
+- `write.ts` renders `README.md` from `Verified`, as it has rendered the table
+  files since 0.1.8: first the joins that lose rows, that do not hold, that
+  multiply rows, and the other confirmed problems; then every relation with its
+  size and what it is for; then the joins that hold; last what was not measured.
+- What a table is for is its comment, in quotes, or else the model's words. No
+  sentence of the file is a model's but those, and the file says so.
+- `ENTITIES.md` is rendered too, from the entities a model named; a run without
+  a model has none.
+- The second request goes, with its prompt: nothing is left for it to write. A
+  run makes one request, the one `--dry-run` shows.
+- `readmeMaxTokens` (7,500) is the most the file takes. A list that does not fit
+  is cut to the lines that count most, and says how many it left out and where
+  they are. The findings take half at most where the relations need the rest.
+
+**Edge cases.**
+- No key; `--claims`; a key; a run without a key after one with.
+- A database over the model's input limit; no relation at all; none examined; no
+  join; only views; 300 relations; thousands of relations and broken joins.
+- A name that is no file name, two names of one file, a name with a line break.
+- A comment or a model's words with line breaks, headings or 5,000 characters.
+- A materialized view never refreshed, partitions, a size unknown or estimated.
+- A composite key, a condition, a `PERIOD` key, a table joined to itself; a join
+  on weak evidence; one that loses rows and multiplies them too.
+- A suspicion that names more tables than it was measured over.
+- Claims and relations in another order: the same bytes.
+
+**Tests.** `test/contextreadme.test.ts`: each of these, and that every count of
+the README is its table's file's. On the fixtures: with no key, with `--claims`
+and from the API, the last two with the same claims giving the same files; the
+file `docs/how-it-works.md` shows is the one a run writes. Sabotage: a count
+taken from another number; the cut without its line; a list cut from its end; the
+file left out without a key.
+
+**Acceptance.**
+- A1 Every run that measures writes `context/README.md`: with no key, with
+  `--claims`, with a key, and over the model's input limit.
+- A2 Every relation is in it once or counted as left out, and so is every claim
+  that was measured or could not be; each number is the one its file gives.
+- A3 It is never longer than `readmeMaxTokens`, and a list it cuts says so.
+- A4 A run makes one request, and `--dry-run` writes that one.
+- A5 The same claims on the same data give the same bytes, in any order.
+- A6 Tests and checks that pin the second request, its prompt or the lines that
+  say the file is not written change with them; NOTES names each.
+
+**Docs.** README, `docs/`, `SECURITY.md`, the skill, `doctor`'s note, NOTES,
+CHANGELOG.
+
+#### T15.3 Spellings counted on every run, with a model or without (P1)
+
+**Why.** In a test of 30 questions on 15 tables, every wrong answer an agent
+gave without dbtruth came from one value spelled in several ways, and a run
+without a key measured none of them: only a model proposes that, and by default
+it is shown no values, so it can only guess.
+
+**Build.** After the claims are measured, one statement for each table that has
+columns of a few short values counts those values with case and outer spaces set
+aside. A column with fewer that way becomes a suspicion like a model's, measured
+like one, so `check` measures it again.
+
+**Edge cases.**
+- A column a model named already: once, with its words.
+- A column `--hide` names; one with many values; a table row level security
+  filters or that could not be read; a column of numbers.
+- The budget spent: the claims come first, and what is left is not searched.
+
+**Tests.** On the fixture without a key: `orders.status`, and nothing else; each
+edge case. Sabotage: a hidden column counted; a column named twice; the search
+before the claims.
+
+**Acceptance.**
+- A1 Without a key, the fixture's one column with several spellings is found,
+  and the run exits 2 for it.
+- A2 No column is claimed whose values do not differ so, and no value is shown.
+- A3 `check` measures it again with no model.
+- A4 Tests that expect a run without a model to claim joins alone change; NOTES
+  names each.
+
+**Docs.** README, `docs/`, NOTES, CHANGELOG.
+
+#### T15.4 Every declared join is measured, whatever a model had room for or left out (P1)
+
+**Why.** Over the model's input limit whole tables are dropped from what it is
+sent, and with them from everything else: no file, no size, no declared join. And
+a model is told to propose every declared join, and may forget some, as an agent
+that answers in its place may. Either way a run with a model then knows less than
+one without: the README lists fewer tables, and says of a join the server itself
+enforces that it is not known to hold.
+
+**Build.** Only the request is trimmed. Every relation examined keeps its file
+and its size. The joins the schema declares and the answer leaves out are measured
+beside the claims, as a run without a model measures them.
+
+**Edge cases.** A join declared between a relation that was sent and one that was
+not; one the answer proposed as well, with its columns in another order; an answer
+with no claim at all.
+
+**Tests.** The fixture at a limit of 500 tokens, and with answers that leave the
+declared joins out. Sabotage: the trimmed extract measured; the declared joins left
+to the answer; one measured twice.
+
+**Acceptance.**
+- A1 Every relation examined has its file and its size, whatever the request had
+  room for.
+- A2 Every join the schema declares is measured on every run, once.
+- A3 The request is no larger than before, and the line that announces it still says
+  what was dropped.
+- A4 Tests that expect the answer's claims alone change; NOTES names each.
+
+**Docs.** `docs/setup.md`, `docs/agents.md`, NOTES, CHANGELOG.
+
+#### T15.5 The rows a join multiplies: counted without an index, said when not, watched by `check` (P0)
+
+**Why.** Found while T15.2's list of the joins that hold was written. How many
+rows one key holds is counted by a lookup per sampled key. Where the target has
+no index on the column each lookup reads the whole table: on a million rows the
+statement runs into its timeout, the failure is dropped without a word, and the
+join reads `confirmed, 100.0% of 49980 sampled rows match`, though every sum
+taken through it is five times too high. A join on a column no index serves is
+where repeated values are most likely. And `check`, which the README of
+`context/` names for what has changed since, compares the hit rate alone: a
+duplicate that starts to double a join's sums is `unchanged`.
+
+**Build.**
+- The statement joins the sampled keys to the target and groups what it finds,
+  so the server reads the target once, or its index where that is cheaper.
+- When it still could not be counted the verdict carries the reason, and the
+  join's line and the README say that the join may multiply rows. No sentence
+  calls every join clean then.
+- `check`: a join whose every key held one row, and one now holds several, is a
+  regression, and the other way round improved; one the snapshot says nothing of
+  is a change, which fails no build unless it is asked to.
+
+**Edge cases.**
+- A target with an index, without one, with no matching row, with no row at all;
+  a key over two columns; a branch; a `PERIOD` key; both sides compared as text.
+- A snapshot of 0.7.2, which does not say that a count failed: an upgrade alone
+  fails no build.
+- A target that is its whole primary key: no statement, as before.
+
+**Tests.** A join to 200,000 rows without an index within a timeout of a few
+seconds; the same numbers as before on the `fanout` fixture; a failed count in
+the verdict, the table's file and the README; each move in `check`, with its exit
+code. Sabotage: the lookup per key; the reason dropped; the move not looked at.
+
+**Acceptance.**
+- A1 The fan-out of a join to a large table without an index is counted, and
+  every number on the fixtures is as it was.
+- A2 Where it was not counted the join's line and the README say so, and the
+  README calls no such join clean.
+- A3 A key that comes to hold several rows is a regression in `check` and fails
+  the default build; a snapshot of 0.7.2 on unchanged data fails none.
+
+**Docs.** `docs/how-it-works.md`, `docs/check-and-ci.md`, NOTES, CHANGELOG.
+
+#### T15.7 A sample reaches every part of a table, or says that it does not (P0)
+
+**Why.** A `LIMIT` bounds what a sample reads, and rows come in the order of the
+file: what the limit cuts off is the newest. Nothing said so. Found by a test of
+T15.3's, then looked for elsewhere, on one scratch database of a million rows a
+table, where the rows without a match are all among the newest:
+
+```
+                                              said                          true
+a tree of 180 daily partitions, 2,500 rows    100.0% of 150000 sampled      91.7%
+  each: the first 60 days fill the limit
+a table of 1,000 rows when last analyzed      100.0% of 50000 sampled       70.0%
+one of 80,000 rows then                       100.0% of 150000 sampled      70.0%
+a view over one of them                       100.0% of 50000 sampled       70.0%
+```
+
+All four stood in `context/README.md` under "Joins that hold". A table that
+passes `sampleRows` between two runs of autovacuum is enough. T8.8 read small
+partitions whole on the ground that a tree of small ones is small; it is not.
+
+**Build.**
+- **Partitions.** The small leaves of a tree are read whole, the smallest first,
+  while together they hold no more rows than a join may lose of a sample and still
+  be confirmed: read whole they count for more than their share, and so bounded
+  they are told and turn no verdict over. The others are sampled row by row.
+- **A scan that contradicts the estimate it was made from.** One that gives as
+  many rows as its limit allows, or fewer than one part in `sampleOversample` of
+  what was asked for. The relation is sized again, from its files as they are now
+  and the pilot that sizes a table never analyzed, and read again, once.
+- **What cannot be sampled**, a view of more rows than a sample, is still read
+  from its start. Its joins say so, in every file and in `measure_join`'s answer.
+- **An inferred join tested on so few rows that a broken one could pass** says in
+  the README how many they were.
+- A list of values, and a column in which a sample found none, say that a sample
+  is what was read.
+
+**Edge cases.** A leaf analyzed while small and grown since; a tree of more
+leaves than `sampleMaxLeafBranches`; an estimate far too high, after a large
+delete; a pilot that finds nothing; a relation that row level security filters,
+or with a foreign partition; a view of fewer rows than a sample, read whole; a
+join under a condition, where the rows read are not counted.
+
+**Tests.** `test/cut.test.ts`, on a copy of the fixture with the table's shapes
+above at a fiftieth of the size. Sabotage: every small leaf read whole again; the
+rest of them by pages; no second size; a second size without its leaves; the
+mark left out of each file.
+
+**Acceptance.**
+- A1 In a tree of any number of small partitions every one is read, and a join
+  from it has the share of all of its rows, within what a sample errs by.
+- A2 The same for a table that has grown or shrunk past its estimate, and its size
+  is given as it is now.
+- A3 A join from a view of more rows than a sample says that only its first rows
+  were read; one of fewer is whole and says nothing.
+- A4 A join the README lists as holding on too few rows to tell says how many.
+- A5 No statement changes for a table whose estimate is right, or for a tree
+  whose small leaves fit; the others are named in NOTES.
+
+**Docs.** `docs/how-it-works.md`, `docs/setup.md`, NOTES, CHANGELOG (a `check` can
+report a join that was never right as a regression).
+
+#### T15.8 A join out of a table too large to read whole is measured on pages of it (P1)
+
+**Why.** Since T11.3 the rows of a join are sampled one by one, which reads every
+page of the table, "within the same statement timeout and budget, which still
+skip it when it is too slow". What is skipped then is every join out of the
+largest tables, the ones a query is most often about, ten seconds each. A table
+of 12 million rows is 4.3 GB: a second here, where it is in memory, and twenty at
+the 200 MB/s of a small hosted database. The README gave these as `not measured:
+canceling statement due to statement timeout`. By pages the same sample takes 14
+milliseconds, and up to 0.5.1 that is how it was taken.
+
+**Build.** A join whose rows cannot be read one by one within the timeout is
+measured again on a sample of whole pages, and says so. Every later join out of a
+table of as many rows goes straight to pages, so the timeout is paid once. `check`
+measures each join by the way its snapshot was measured.
+
+**Edge cases.** The target is what takes too long, so by pages it does too: the
+join is not measured, as before, and nothing is concluded of its table. A table
+small enough to be read whole. The statements that count a join's fan-out and
+weigh it, which read the same rows.
+
+**Tests.** `test/verify.test.ts`, on answers from a script, and `test/remeasure.test.ts`
+for `check`. Sabotage: no second attempt; the first attempt made for every join;
+the target's fault put on the table; the fan-out read row by row again; the mark
+left out; `check` trying row by row first.
+
+**Acceptance.**
+- A1 A join whose rows could not be read one by one in time has a verdict, from
+  pages, marked in its numbers and its line.
+- A2 The time is lost once for the tables of a size, not once for each join.
+- A3 `check` measures such a join by pages, and one read row by row that way.
+
+**Docs.** `docs/how-it-works.md`, `docs/setup.md`, NOTES, CHANGELOG.
+
+#### T15.6 Release 0.7.3 prepared (P0)
+
+**Why.** T15.1 to T15.8 reach users only with a release.
+
+**Build.** Version 0.7.3, in the workflow steps the pages give too; the
+"Unreleased" sections of CHANGELOG and NOTES become 0.7.3, the CHANGELOG's with
+what to do when upgrading at its head. Publishing, the tag and the release are
+the maintainer's.
+
+**Acceptance.** A1 `npm run verify`, on Postgres 16 and in CI on every version.
+A2 The workflow steps name 0.7.3. A3 `check` reads a snapshot 0.7.2 wrote as
+unchanged (manual: how many claims). A4 An agent with the new `context/` opens its
+README first, and answers no worse than one with 0.7.2's (manual: the scores).
+
 ---
 
 ## Appendix A: files this plan adds or changes
@@ -3740,6 +4072,7 @@ files).
 | `package.json`, `package-lock.json` (every package at one version), `scripts/pack-smoke.mjs` | T13.1 |
 | `.github/workflows/release.yml` (three jobs), `test/ci.test.ts` | T13.2 |
 | `src/safety.ts` (`resolveDatabaseUrl`) | T13.3 |
+| `src/write.ts` (every file rendered, `README.md` and `ENTITIES.md` among them), `src/prompts/write.md` (removed), `src/config.ts` (`readmeMaxTokens`), `test/contextreadme.test.ts`, `test/verified.ts` | T15.1, T15.2 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 
@@ -3753,7 +4086,7 @@ extract.ts     safety, config, schemas
 contextualize.ts model, schemas
 verify.ts      safety, schemas, config
 verdict.ts     config, schemas
-write.ts       model, schemas
+write.ts       schemas                     (model too, for its types, until T15.2)
 schemas.ts     (none)
 doctor.ts      safety, model, config
 snapshot.ts    schemas, config
@@ -3763,9 +4096,8 @@ mcp.ts         config, safety, extract, verify, verdict, schemas, snapshot,
 ```
 
 Add two assertions: `check.ts`, `snapshot.ts` and `mcp.ts` never import
-`model`; only `mcp.ts` imports the MCP SDK. (`write.ts` imports `model` for types
-only, which TypeScript erases, so `mcp.ts` importing `confine` from `write.ts`
-loads nothing from the Anthropic SDK at runtime.)
+`model`; only `mcp.ts` imports the MCP SDK. (`write.ts` imported `model` for types
+only, which TypeScript erases, until T15.2; since then it imports it for nothing.)
 
 ## Appendix C: new tunables in `config.ts`
 
@@ -3779,6 +4111,7 @@ flag (R5).
 | `weakEvidenceMaxCandidates` | 50 | integer, at least 0 (0 disables) | T2.2 |
 | `checkHitRateTolerance` | 0.01 | 0 to 1 | T3.2 |
 | `mcpCallBudgetSeconds` | 20 | above 0 | T5.1 |
+| `readmeMaxTokens` | 7,500 | integer, at least 1,000 | T15.2 |
 
 ## Appendix D: draft of `skills/dbtruth/SKILL.md`
 

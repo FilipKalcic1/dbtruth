@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Extract, Verdict } from "../src/schemas.js";
-import { copyOfFixture } from "./copies.js";
+import { copyOfFixture, ONE_SPELLING } from "./copies.js";
 import { command } from "./local.js";
 
 const LIMIT = { timeout: 60_000 };
@@ -197,6 +197,7 @@ test("A3 a run given guesses at the value of a key whose type can hold text meas
     INSERT INTO teams SELECT generate_series(1, 5);
     CREATE TABLE members (email email_address PRIMARY KEY, team integer NOT NULL REFERENCES teams);
     INSERT INTO members SELECT 'person' || g || '@canary-pii.example', 1 + g % 5 FROM generate_series(1, 20) g`);
+  await copy.sql(ONE_SPELLING);
   const guesses = ["person7@canary-pii.example", "nobody@canary-pii.example"];
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-keys-"));
   const guessed = guesses.map((equals) => ({
