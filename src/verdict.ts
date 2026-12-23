@@ -88,6 +88,8 @@ export function assemble(extract: Extract, claims: Claims, measurements: Measure
       ...(t.populated !== undefined ? { populated: t.populated } : {}),
       rowEstimate: t.rowEstimate,
       ...(t.estimateSource ? { estimateSource: t.estimateSource } : {}),
+      ...(t.unmeasured !== undefined ? { unmeasured: t.unmeasured } : {}),
+      ...(t.rowSecurity ? { rowSecurity: t.rowSecurity } : {}),
       primaryKey: t.primaryKey,
       categorical: Object.fromEntries(t.columns.filter((c) => c.values !== undefined).map((c) => [c.name, c.values!])),
     })),

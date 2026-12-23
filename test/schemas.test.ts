@@ -61,6 +61,30 @@ test("copies of one claim come to the same claim whatever order the reply gives 
   assert.deepEqual(forward!.suspicions.map((s) => s.detail), ["empty; empty beside vehicles"], "each detail once, in code-unit order, one inside another or not");
 });
 
+test("a join's basis is the catalog's, whatever the answer says: stated where a foreign key declares it, on the relation or on a partition of it, and inferred everywhere else", () => {
+  const key = (columns: string[], refTable: string, refColumns: string[]) => ({ columns, refTable, refColumns });
+  const catalog = [
+    { name: "orders", schema: "public", foreignKeys: [key(["customer_id"], "customers", ["id"])] },
+    { name: "payments", schema: "public", foreignKeys: [], partitionForeignKeys: [{ ...key(["order_id"], "orders", ["id"]), partitions: 2 }] },
+    { name: "lines", schema: "public", foreignKeys: [key(["tenant", "order_id"], "orders", ["tenant", "id"])] },
+    { name: "customers", schema: "public", foreignKeys: [] },
+  ];
+  type Side = string | string[];
+  const join = (table: string, column: Side, to: string, toColumn: Side, basis: "stated" | "inferred") => ({ from: { table, column }, to: { table: to, column: toColumn }, basis, confidence: 0.9, reason: "x" });
+  const cases: [string, ReturnType<typeof join>, "stated" | "inferred"][] = [
+    ["declared, and called inferred", join("ORDERS", "customer_id", "customers", "id", "inferred"), "stated"],
+    ["declared on partitions only", join("payments", "order_id", "orders", "id", "inferred"), "stated"],
+    ["a key's pairs in another order", join("lines", ["order_id", "tenant"], "orders", ["id", "tenant"], "inferred"), "stated"],
+    ["a key's columns paired otherwise", join("lines", ["order_id", "tenant"], "orders", ["tenant", "id"], "stated"), "inferred"],
+    ["one column of a key over two", join("lines", "order_id", "orders", "id", "stated"), "inferred"],
+    ["named like a key, and declared nowhere", join("customers", "id", "orders", "customer_id", "stated"), "inferred"],
+    ["a table the database does not have", join("invoices", "order_id", "orders", "id", "stated"), "inferred"],
+  ];
+  for (const [what, given, basis] of cases) assert.equal(claimsSchema(catalog).parse({ relationships: [given] }).relationships[0]!.basis, basis, what);
+  // A snapshot is read with no catalog beside it: its bases were settled by the run that wrote it.
+  assert.equal(claimsSchema([]).parse({ relationships: [cases[5]![1]] }).relationships[0]!.basis, "stated");
+});
+
 test("a condition is part of a claim's id: each branch is a claim of its own, and one branch given twice is one", () => {
   const branch = (to: string, equals?: string) => ({
     from: { table: "comments", column: "commentable_id" },

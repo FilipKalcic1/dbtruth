@@ -30,7 +30,9 @@ Without these tools, read the files in `context/` directly.
 - **BROKEN**: do not use an inner join without a reason. Use LEFT JOIN, or
   filter the orphans on purpose, and tell the user how many rows are
   affected.
-- rejected: the columns do not relate; find the right key.
+- rejected: too few rows match. If the rest hold a value for none, such as 0,
+  the join is right for those that match: use LEFT JOIN. Otherwise find the
+  right key.
 - confirmed, but "the same values would also match" other keys: the match
   alone proves nothing; say the join is unproven.
 - a join shown "when column = 'value'" holds only on those rows: put the same

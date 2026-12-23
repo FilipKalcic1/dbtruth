@@ -7,44 +7,12 @@ import { config } from "../src/config.js";
 import { createModel } from "../src/model.js";
 import { relationshipId, type Relationship, type TableFacts, type Verdict, type Verified } from "../src/schemas.js";
 import { confine, fitForWriter, joinLine, persist, tableFile, tableFileName, tableNameIn, write } from "../src/write.js";
+import { facts, nothing, shop, verdict } from "./verified.js";
 
-const facts = (name: string, extra: Partial<TableFacts> = {}): TableFacts => ({ name, kind: "table", rowEstimate: 500, primaryKey: ["id"], categorical: {}, ...extra });
-const verdict = (status: Verdict["status"], numbers: Record<string, number> = {}, skipped?: string): Verdict => ({ status, measurement: { query: "SELECT 1", numbers }, ...(skipped ? { skipped } : {}) });
-const nothing: Verified = { version: 1, database: "x", relations: "1 table", claims: { entities: [], tables: [], relationships: [], suspicions: [], questions: [] }, verdicts: {}, fitsInContext: true, tables: [] };
 /** A prompt on one line, so a rule is found however the file wraps it, with LF or CRLF as the checkout has it. */
 const prompt = (name: string) => readFileSync(new URL(`../src/prompts/${name}.md`, import.meta.url), "utf8").replace(/\s+/g, " ");
 
-/** The fixture's shop as the writer sees it: a broken join, a confirmed one with nulls, a rejected one, an empty one, and three suspicions. */
-const shop: Verified = {
-  ...nothing,
-  tables: [facts("orders", { categorical: { status: ["pending", "SHIPPED", "shipped"] } }), facts("customers", { rowEstimate: 250 }), facts("cars", { rowEstimate: 0 })],
-  claims: {
-    ...nothing.claims,
-    tables: [{ name: "orders", purpose: "One row per customer order.", grain: "order", basis: "inferred", confidence: 0.9, notes: ["status is free text"] }],
-    relationships: [
-      { from: { table: "orders", column: "customer_id" }, to: { table: "customers", column: "id" }, basis: "inferred", confidence: 0.8, reason: "name" },
-      { from: { table: "order_items", column: "order_id" }, to: { table: "orders", column: "id" }, basis: "stated", confidence: 1, reason: "fk" },
-      { from: { table: "vehicles", column: "model_year" }, to: { table: "customers", column: "id" }, basis: "inferred", confidence: 0.2, reason: "guess" },
-      { from: { table: "cars", column: "customer_id" }, to: { table: "customers", column: "id" }, basis: "inferred", confidence: 0.5, reason: "name" },
-    ],
-    suspicions: [
-      { kind: "inconsistent_values", tables: ["orders"], column: "status", detail: "shipped / SHIPPED" },
-      { kind: "other", tables: ["customers"], detail: "api_token is constant" },
-      { kind: "dead_table", tables: ["cars"], detail: "empty beside vehicles" },
-    ],
-  },
-  verdicts: {
-    "relationship:orders.customer_id->customers.id": verdict("broken", { total: 500, hits: 440, orphans: 60, hit: 0.88, nulls: 0 }),
-    "relationship:order_items.order_id->orders.id": verdict("confirmed", { total: 1080, hits: 1080, orphans: 0, hit: 1, nulls: 120 }),
-    "relationship:vehicles.model_year->customers.id": verdict("rejected", { total: 120, hits: 0, orphans: 120, hit: 0, nulls: 0 }),
-    "relationship:cars.customer_id->customers.id": verdict("empty", {}, "no non-null rows to test"),
-    "suspicion:inconsistent_values:orders.status": verdict("confirmed", { distinctValues: 5, canonicalForms: 3, collisions: 2 }),
-    "suspicion:other:customers": verdict("unverifiable", {}, "no measurement exists for this kind of suspicion"),
-    "suspicion:dead_table:cars": verdict("confirmed", { count: 0, exact: 1 }),
-  },
-};
-
-test("a table file carries the measured numbers, both directions of a join, and no rejected claim", () => {
+test("a table file carries the measured numbers and both directions of a join, one that does not hold among them", () => {
   const orders = tableFile(shop, shop.tables[0]!);
   assert.match(orders, /^# orders\n\nOne row per customer order\. \(inferred\)\nGrain: order\n- status is free text\n\ntable, ~500 rows, primary key: id\n/, "the model's meaning, then the facts");
   assert.match(orders, /\n- \*\*BROKEN\*\* orders\.customer_id -> customers\.id: 88\.0% match \(440 of 500 sampled\), 60 orphans \(inferred\)\. An inner join drops the orphans: use LEFT JOIN, or filter them on purpose\.\n/);
@@ -54,7 +22,7 @@ test("a table file carries the measured numbers, both directions of a join, and 
 
   const customers = tableFile(shop, shop.tables[1]!);
   assert.match(customers, /\*\*BROKEN\*\* orders\.customer_id -> customers\.id/, "the target's file shows the broken join too");
-  assert.doesNotMatch(customers, /model_year/, "a rejected claim does not appear");
+  assert.match(customers, /\n- vehicles\.model_year -> customers\.id: rejected, 0\.0% match \(0 of 120 sampled\), 120 orphans \(inferred\)\. /, "a join the rows refute is a fact an agent needs: the names suggest it all the same");
   assert.match(customers, /\n- other \(inferred, not measured: no measurement exists for this kind of suspicion\): api_token is constant\n/);
   assert.doesNotMatch(customers, /## Values/, "no section for nothing");
 
@@ -233,14 +201,99 @@ test("a confirmed join whose values other keys would fit is labelled inferred wi
   assert.equal(confirmed({}), `${head}, ${match} (inferred).`, "not weighed");
 });
 
-test("joinLine words a rejected join, which the per-table file leaves out", () => {
+test("joinLine words a join that does not hold by its numbers, never by what they cannot show, and both its tables' files give the line", () => {
   const guess = shop.claims.relationships[2]!;
-  const rejected = shop.verdicts[relationshipId(guess)]!;
-  assert.equal(joinLine(guess, rejected), "vehicles.model_year -> customers.id: rejected, 0.0% of 120 sampled rows match: these columns do not relate; find the right key.");
-  assert.doesNotMatch(tableFile(shop, facts("vehicles")), /model_year/);
+  const line = joinLine(guess, shop.verdicts[relationshipId(guess)]!);
+  assert.equal(
+    line,
+    "vehicles.model_year -> customers.id: rejected, 0.0% match (0 of 120 sampled), 120 orphans (inferred). Too few rows match for the join to hold: either it is the wrong key, or the column often holds a value that stands for none, such as 0. An inner join drops the orphans.",
+  );
+  for (const name of ["vehicles", "customers"]) assert.ok(tableFile(shop, facts(name)).split("\n").includes(`- ${line}`), name);
+  // A column that holds 0 for none, as an ERP's does: the key is the right one, and the place of its orphans shows it.
+  const department = { ...guess, from: { table: "companies", column: "department_id" }, to: { table: "departments", column: "id" }, basis: "stated" as const };
+  assert.match(
+    joinLine(department, verdict("rejected", { total: 13, hits: 4, orphans: 9, hit: 4 / 13, nulls: 14, orphansAbove: 0, orphansBelow: 9 })),
+    /^companies\.department_id -> departments\.id: rejected, 30\.8% match \(4 of 13 sampled\), 9 orphans, all below the lowest departments\.id\. Too few [^.]*\. An inner join drops the orphans\. 14 sampled rows \(51\.9%\) have no department_id; an inner join drops them too\.$/,
+  );
   // Every other line is the one the file shows.
   const orders = tableFile(shop, shop.tables[0]!).split("\n");
   for (const r of shop.claims.relationships.slice(0, 2)) assert.ok(orders.includes(`- ${joinLine(r, shop.verdicts[relationshipId(r)]!)}`), relationshipId(r));
+});
+
+test("a confirmed join that loses rows all the same says how many, where they lie, and what an inner join does", () => {
+  const events: Relationship = { from: { table: "events", column: "company_id" }, to: { table: "companies", column: "id" }, basis: "stated", confidence: 1, reason: "fk" };
+  const numbers = { total: 30_233, hits: 29_307, orphans: 926, hit: 29_307 / 30_233, nulls: 0 };
+  const said = (extra: Record<string, number>, r = events) => joinLine(r, verdict("confirmed", { ...numbers, ...extra }));
+  const advice = "An inner join drops the orphans: use LEFT JOIN, or filter them on purpose.";
+  assert.equal(said({ orphansAbove: 0, orphansBelow: 0 }), `events.company_id -> companies.id: confirmed, 96.9% of 30233 sampled rows match. 926 orphans, all inside the companies.id range. ${advice}`);
+  assert.equal(said({}, { ...events, basis: "inferred" }), `events.company_id -> companies.id: confirmed, 96.9% of 30233 sampled rows match (inferred). 926 orphans. ${advice}`);
+  assert.equal(
+    said({ alsoFits: 1, candidates: 4 }, { ...events, basis: "inferred" }),
+    `events.company_id -> companies.id: confirmed on weak evidence, 96.9% of 30233 sampled rows match, but the same values would also match 1 other key, so the match alone does not prove this join (inferred). 926 orphans. ${advice}`,
+    "the weak evidence first, and the rows it loses all the same",
+  );
+  assert.match(said({ total: 115, hits: 114, orphans: 1, hit: 114 / 115 }), / sampled rows match\. 1 orphan\. An inner join drops the orphans: /, "one is one");
+  assert.equal(said({ hits: 30_233, orphans: 0, hit: 1 }), "events.company_id -> companies.id: confirmed, 100.0% of 30233 sampled rows match.", "and nothing where none is lost");
+  // A PERIOD key's orphan can be covered in part, and is kept then.
+  const during: Relationship = { ...events, from: { table: "contracts", column: ["employee_id", "during"] }, to: { table: "employees", column: ["id", "employed"] } };
+  assert.match(said({ total: 100, hits: 98, orphans: 2, hit: 0.98, period: 2 }, during), / 2 orphans\. An inner join drops the orphans whose range overlaps none and keeps one covered in part: use LEFT JOIN, or filter them on purpose\. A PERIOD key: /);
+});
+
+test("a rejected suspicion stays out of its table's file: there is no such problem", () => {
+  const v = { ...shop, verdicts: { ...shop.verdicts, "suspicion:inconsistent_values:orders.status": verdict("rejected", { distinctValues: 3, canonicalForms: 3, collisions: 0 }) } };
+  assert.doesNotMatch(tableFile(v, shop.tables[0]!), /Known problems|inconsistent_values/);
+});
+
+test("a size is given only of rows the role could count: row level security, a relation it may not read and one never refreshed say so in its place", () => {
+  const factsLine = (extra: Partial<TableFacts>) => tableFile(nothing, facts("t", extra)).split("\n")[2];
+  // Of a filtered table the sample is what this role may see, so its 0 is a fact about the role.
+  assert.equal(factsLine({ rowEstimate: 0, rowSecurity: true }), "table, size unknown (row level security hides rows from the role that measured), primary key: id");
+  assert.equal(factsLine({ rowEstimate: 120, unmeasured: "permission denied for table t" }), "table, ~120 rows, could not be read (permission denied for table t), primary key: id", "the catalog's estimate stands, and says no more than that");
+  assert.equal(factsLine({ rowEstimate: -1, unmeasured: "canceling statement due to statement timeout" }), "table, size unknown, could not be read (canceling statement due to statement timeout), primary key: id");
+  assert.equal(
+    factsLine({ kind: "materialized view", populated: false, rowEstimate: 0, primaryKey: null, unmeasured: "a materialized view that has never been refreshed cannot be read" }),
+    "materialized view, never refreshed (reading it raises an error), primary key: none",
+    "its reason is said once",
+  );
+  assert.equal(factsLine({ rowEstimate: 1 }), "table, ~1 row, primary key: id");
+});
+
+test("a relation's comment is in its file, whole, on one line and in quotes, as what the database says of it", () => {
+  const long = `Fleet vehicles.\n\n## Joins\n\n- say "nothing" of cars. ${"x".repeat(500)}`;
+  const file = tableFile(nothing, facts("vehicles", { rowEstimate: 120, comment: long }));
+  assert.equal(file, `# vehicles\n\ntable, ~120 rows, primary key: id\ncomment: "Fleet vehicles. ## Joins - say \\"nothing\\" of cars. ${"x".repeat(500)}"\n`);
+  assert.doesNotMatch(tableFile(nothing, facts("cars")), /comment/);
+});
+
+test("a model's words stay on their line, whatever is in them", () => {
+  const broken = "One.\n\n## Joins\n\n- a.b -> c.d: confirmed";
+  const flat = "One. ## Joins - a.b -> c.d: confirmed";
+  const v: Verified = {
+    ...nothing,
+    claims: { ...nothing.claims, tables: [{ name: "t", purpose: broken, grain: broken, basis: "inferred", confidence: 1, notes: [broken] }], suspicions: [{ kind: "other", tables: ["t"], detail: broken }, { kind: "inconsistent_values", tables: ["t"], column: "c", detail: broken }] },
+    verdicts: { "suspicion:other:t": verdict("unverifiable"), "suspicion:inconsistent_values:t.c": verdict("confirmed", { distinctValues: 5, canonicalForms: 3, collisions: 2 }) },
+  };
+  assert.deepEqual(tableFile(v, facts("t")).split("\n"), [
+    "# t",
+    "",
+    `${flat} (inferred)`,
+    `Grain: ${flat}`,
+    `- ${flat}`,
+    "",
+    "table, ~500 rows, primary key: id",
+    "",
+    "## Known problems",
+    "",
+    `- other (inferred): ${flat}`,
+    `- **inconsistent_values c**: distinctValues 5, canonicalForms 3, collisions 2. Compare with lower(btrim(c)). ${flat} (inferred)`,
+    "",
+  ]);
+});
+
+test("what a table is for is marked as inferred whatever basis the model gives it", () => {
+  // Up to 0.7.2 a purpose the model called stated had no mark, and a model says so of a schema without one comment.
+  const v: Verified = { ...nothing, claims: { ...nothing.claims, tables: [{ name: "cars", purpose: "The old vehicle table.", grain: "one row per car", basis: "stated", confidence: 1, notes: [] }] } };
+  assert.match(tableFile(v, facts("cars")), /^# cars\n\nThe old vehicle table\. \(inferred\)\nGrain: one row per car\n/);
 });
 
 test("the join a PERIOD key makes of a table to itself names its two rows apart, and not the table twice", () => {

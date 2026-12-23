@@ -4947,6 +4947,53 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     Between the merge and that run the workflow step above names a version npm
     does not have yet, so the two belong close together.
 
+## Unreleased
+
+- **T15.1: what was measured and not said.** The files of `context/tables/` give
+  every join that was measured, the rejected ones too; how many rows a confirmed
+  join loses; why a relation has no size; and its comment.
+  - **Why.** A README that sums up the files can say no more than they do, and
+    read against a real database they kept back what an agent needs most. On
+    Dolibarr's demo database (418 tables, the claims a model's) 52 joins are
+    rejected. All but a few are real: the column holds 0 for none, so 0 to 43%
+    of its rows match, and 45 of the 52 have every orphan below the lowest key.
+    `llx_societe.fk_departement` matches on 4 of 13 rows. The file of neither
+    table mentioned it, so whoever goes by the names joins on it and loses nine
+    rows of thirteen with no error: more than any join the files called broken.
+  - **The spec said to leave a rejected claim out** ("Rejected claims do not
+    appear at all"), as noise a model made. A rejected suspicion still is: there
+    a rejection means there is no such problem. A rejected join means the
+    opposite: the names suggest it, and the rows lose by it.
+  - **What the line says.** `these columns do not relate; find the right key`
+    was a cause, and the numbers show none. It now gives the two there can be.
+    That 0 often stands for none is no rule in the code, which reads no value:
+    where the orphans lie, which it does measure, is on the line.
+  - **The rows a confirmed join loses.** `llx_actioncomm.fk_soc` was `confirmed,
+    96.9% of 30233 sampled rows match`, and that the other 926 are dropped was
+    left to the reader. A broken join's advice is now on it too.
+  - **`no rows` was wrong for a table row level security filters.** T8.3 stopped
+    every claim over one, and the size on the file's own line, a count of what
+    the role may see, was missed. `TableFacts` carries `rowSecurity` and
+    `unmeasured` now, so they are in `--json` too. The snapshot takes nothing
+    from there.
+  - **A join's basis is the catalog's.** `claimsSchema`, given an extract's
+    relations, sets it, for the API's reply and for `--claims` alike. A model had
+    called three undeclared joins of that database stated, so their lines had no
+    mark, and `verify`, which weighs a join only when it is inferred, never asked
+    whether the match could be chance. A snapshot is read with no catalog beside
+    it and keeps the bases it holds.
+  - **Tests changed.** In `test/write.test.ts`, `a table file carries the
+    measured numbers, both directions of a join, and no rejected claim` and
+    `joinLine words a rejected join, which the per-table file leaves out` pinned
+    what this changes, and have new names. `measure_join gives each join the
+    verdict` in `test/mcp.test.ts` skipped a rejected join, and now looks for its
+    line as for any other. T5.1's check `join-line` names the new test. The
+    hand-made facts and verdicts moved to `test/verified.ts`, for T15.2.
+  - **Deliberately not done.** No verdict changed, and no exit code: a rejected
+    join is still no finding, since a model's wrong guess is one too. A table's
+    notes and grain keep no mark of their own; they stand under the purpose,
+    which has one.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

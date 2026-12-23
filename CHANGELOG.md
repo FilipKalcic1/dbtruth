@@ -3,6 +3,22 @@
 Changes since 0.1.8. What earlier releases changed, and why, is in
 `NOTES.md`.
 
+## Unreleased
+
+- A join that most rows fail is in the files of both its tables, with its
+  numbers. Up to 0.7.2 it was left out, so an agent that joined on the names
+  lost those rows without a word: on a real ERP database that was 52 joins,
+  nearly all of them real, with 0 for "none". Its line, `measure_join`'s answer
+  too, no longer says that the columns do not relate, which the numbers cannot
+  show.
+- A confirmed join that loses rows all the same says how many, where they lie,
+  and what an inner join does.
+- A table that row level security filters no longer reads `no rows`, and one
+  the role may not read says so beside its size.
+- A table's comment is in its file, in quotes.
+- `(inferred)` is on every join no foreign key declares, whatever the model
+  called it, and on every sentence on what a table is for.
+
 ## 0.7.2 (2026-12-23)
 
 **Upgrading.** Only the README is new, for its page on npm. There is nothing to

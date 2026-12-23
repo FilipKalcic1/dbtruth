@@ -400,6 +400,11 @@ Overview:
 | T14.1 | The README links the Action | P2 |
 | T14.2 | The README for a reader who writes no SQL | P1 |
 | T14.3 | Release 0.7.2 prepared | P0 |
+| T15.1 | What was measured and not said | P0 |
+| T15.2 | `context/README.md` on every run, from the measurements | P0 |
+| T15.3 | Spellings counted on every run, with a model or without | P1 |
+| T15.4 | A relation the model has no room for is measured all the same | P1 |
+| T15.5 | Release 0.7.3 prepared | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3700,6 +3705,181 @@ version take any 0.x. Publishing, the tag and the release are the maintainer's.
 **Acceptance.** A1 `npm run verify`. A2 The workflow steps name 0.7.2. A3 The
 package differs from 0.7.1 in the README and the version alone (manual: which
 files).
+
+### Phase 15: a README an agent can rely on
+
+`context/README.md` is what an agent is told to read first: the line for
+`CLAUDE.md`, the skill and the `context` tool all name it. Until 0.7.2 a model
+writes it in a second request. So it is missing without a key, with `--claims`,
+which is how Claude Code builds `context/`, and on a database too large for that
+request: the three cases dbtruth is for. And where it is there it can be wrong:
+NOTES lists what it got wrong in every recorded run ("Known limits", 0.4.0). It
+ships in 0.7.3.
+
+#### T15.1 What was measured and not said (P0)
+
+**Why.** A README can say no more than the files it sums up, and they keep back
+what an agent needs most. Read against a real database of 418 tables: 52 joins
+that the names suggest match less than half their rows, nearly all of them real,
+with 0 for "none". `llx_societe.fk_departement` finds its department on 4 of 13
+rows. Such a join is `rejected`, and no file mentions it, so an agent joins on it
+and loses the rest without an error. A join confirmed at 96.9% does not say that
+the other 926 rows are dropped. A table that row level security hides reads `no
+rows`, and one the role may not read says nothing at all.
+
+**Build.**
+- A rejected join is a line in both its tables' files, with its numbers. The line
+  no longer says that the columns do not relate, which the numbers cannot show:
+  it is the wrong key, or a value that stands for none.
+- A confirmed join with orphans says how many, where they lie, and what an inner
+  join does.
+- A relation filtered by row level security, or that could not be read, says so
+  where its size stands. Its comment is in its file.
+- A join is `stated` where the catalog declares it and `inferred` everywhere
+  else, whatever the answer says of it; what a table is for is always a model's
+  word, so always `(inferred)`.
+
+**Edge cases.**
+- A rejected suspicion stays out: there a rejection means there is no problem.
+- A key declared on partitions only; one whose columns the answer gives in
+  another order; a condition on a declared key's column.
+- A join on weak evidence that loses rows too.
+- A materialized view never refreshed, which has a reason of its own.
+- A comment over several lines.
+
+**Tests.** `test/write.test.ts`, `test/verdict.test.ts`, `test/rls.test.ts`,
+`test/keys.test.ts`: each of these. Sabotage: the rejected join left out again;
+the orphans of a confirmed one unsaid; `no rows` for the filtered table; the
+answer's basis kept.
+
+**Acceptance.**
+- A1 Every join that was measured is in both its tables' files, with its counts.
+- A2 No file says `no rows` of a relation whose rows the role could not count.
+- A3 `(inferred)` is on every join the catalog does not declare, and on no other.
+- A4 The tests and checks that pin the old wording of a rejected join, and that
+  it is left out, change with it; NOTES names each.
+
+**Docs.** `docs/how-it-works.md`, the skill, NOTES, CHANGELOG.
+
+#### T15.2 `context/README.md` on every run, from the measurements (P0)
+
+**Why.** Above. In a test on that database an agent reported `There is no
+context/README.md, so I read only the per-table files`.
+
+**Build.**
+- `write.ts` renders `README.md` from `Verified`, as it has rendered the table
+  files since 0.1.8: first the joins that lose rows, that do not hold, that
+  multiply rows, and the other confirmed problems; then every relation with its
+  size and what it is for; then the joins that hold; last what was not measured.
+- What a table is for is its comment, in quotes, or else the model's words. No
+  sentence of the file is a model's but those, and the file says so.
+- `ENTITIES.md` is rendered too, from the entities a model named; a run without
+  a model has none.
+- The second request goes, with its prompt: nothing is left for it to write. A
+  run makes one request, the one `--dry-run` shows.
+- `readmeMaxTokens` (7,500) is the most the file takes. A list that does not fit
+  is cut to the lines that count most, and says how many it left out and where
+  they are. The findings take half at most where the relations need the rest.
+
+**Edge cases.**
+- No key; `--claims`; a key; a run without a key after one with.
+- A database over the model's input limit; no relation at all; none examined; no
+  join; only views; 300 relations; thousands of relations and broken joins.
+- A name that is no file name, two names of one file, a name with a line break.
+- A comment or a model's words with line breaks, headings or 5,000 characters.
+- A materialized view never refreshed, partitions, a size unknown or estimated.
+- A composite key, a condition, a `PERIOD` key, a table joined to itself; a join
+  on weak evidence; one that loses rows and multiplies them too.
+- A suspicion that names more tables than it was measured over.
+- Claims and relations in another order: the same bytes.
+
+**Tests.** `test/contextreadme.test.ts`: each of these, and that every count of
+the README is its table's file's. On the fixtures: with no key, with `--claims`
+and from the API, the last two with the same claims giving the same files; the
+file `docs/how-it-works.md` shows is the one a run writes. Sabotage: a count
+taken from another number; the cut without its line; a list cut from its end; the
+file left out without a key.
+
+**Acceptance.**
+- A1 Every run that measures writes `context/README.md`: with no key, with
+  `--claims`, with a key, and over the model's input limit.
+- A2 Every relation is in it once or counted as left out, and so is every claim
+  that was measured or could not be; each number is the one its file gives.
+- A3 It is never longer than `readmeMaxTokens`, and a list it cuts says so.
+- A4 A run makes one request, and `--dry-run` writes that one.
+- A5 The same claims on the same data give the same bytes, in any order.
+- A6 Tests and checks that pin the second request, its prompt or the lines that
+  say the file is not written change with them; NOTES names each.
+
+**Docs.** README, `docs/`, `SECURITY.md`, the skill, `doctor`'s note, NOTES,
+CHANGELOG.
+
+#### T15.3 Spellings counted on every run, with a model or without (P1)
+
+**Why.** In a test of 30 questions on 15 tables, every wrong answer an agent
+gave without dbtruth came from one value spelled in several ways, and a run
+without a key measured none of them: only a model proposes that, and by default
+it is shown no values, so it can only guess.
+
+**Build.** After the claims are measured, one statement for each table that has
+columns of a few short values counts those values with case and outer spaces set
+aside. A column with fewer that way becomes a suspicion like a model's, measured
+like one, so `check` measures it again.
+
+**Edge cases.**
+- A column a model named already: once, with its words.
+- A column `--hide` names; one with many values; a table row level security
+  filters or that could not be read; a column of numbers.
+- The budget spent: the claims come first, and what is left is not searched.
+
+**Tests.** On the fixture without a key: `orders.status`, and nothing else; each
+edge case. Sabotage: a hidden column counted; a column named twice; the search
+before the claims.
+
+**Acceptance.**
+- A1 Without a key, the fixture's one column with several spellings is found,
+  and the run exits 2 for it.
+- A2 No column is claimed whose values do not differ so, and no value is shown.
+- A3 `check` measures it again with no model.
+- A4 Tests that expect a run without a model to claim joins alone change; NOTES
+  names each.
+
+**Docs.** README, `docs/`, NOTES, CHANGELOG.
+
+#### T15.4 A relation the model has no room for is measured all the same (P1)
+
+**Why.** Over the model's input limit whole tables are dropped from what it is
+sent, and with them from everything else: no file, no size, no declared join. A
+run with a key then knows less of a large database than one without.
+
+**Build.** Only the request is trimmed. Every relation examined keeps its file
+and its size, and the joins that those not sent declare are measured as a run
+without a model measures them.
+
+**Edge cases.** A join declared between a relation that was sent and one that was
+not; one the model proposed as well: measured once.
+
+**Tests.** The fixture at a limit of 500 tokens. Sabotage: the trimmed extract
+measured; the declared joins of what was not sent left out.
+
+**Acceptance.** A1 Every relation examined has its file, its size and its
+declared joins measured, whatever the request had room for. A2 The request is no
+larger than before, and the line that announces it still says what was dropped.
+
+**Docs.** `docs/setup.md`, NOTES, CHANGELOG.
+
+#### T15.5 Release 0.7.3 prepared (P0)
+
+**Why.** T15.1 to T15.4 reach users only with a release.
+
+**Build.** Version 0.7.3, in the workflow steps the pages give too; the
+"Unreleased" sections of CHANGELOG and NOTES become 0.7.3, the CHANGELOG's with
+what to do when upgrading at its head. Publishing, the tag and the release are
+the maintainer's.
+
+**Acceptance.** A1 `npm run verify`, on Postgres 16 and in CI on every version.
+A2 The workflow steps name 0.7.3. A3 `check` reads a snapshot 0.7.2 wrote as
+unchanged (manual: how many claims).
 
 ---
 

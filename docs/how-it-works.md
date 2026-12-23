@@ -25,9 +25,12 @@ value the target does not hold at all, never one a sample of it happened to
 miss. A row-by-row sample reads every page of a large table, as a full scan
 does, but orphans that sit together on disk, such as one bad import's, no
 longer come into it all together or not at all. At or above 95% it is stated
-as fact with its hit rate. Between 50% and 95% it is **broken**, and the
-output leads with it and the numbers. Below 50% it is dropped. The same goes
-for suspected dead tables (count, newest timestamp, or whether a materialized
+as fact with its hit rate, and with how many rows match nothing, if any.
+Between 50% and 95% it is **broken**, and the output leads with it and the
+numbers. Below 50% it is rejected, and its line says so with the same numbers,
+since the names suggest the join to the next reader too: either it is the wrong
+key, or the column often holds a value that stands for none, such as 0, and the
+numbers cannot tell which. The same goes for suspected dead tables (count, newest timestamp, or whether a materialized
 view was ever refreshed), duplicate tables (the share of one table's sampled
 rows also in the other, measured both ways and confirmed when either share
 reaches `--duplicate-overlap`, the verdict naming in `over` the table the
@@ -91,6 +94,12 @@ ones.
 Each table's file under `context/tables/` is rendered from those
 measurements directly, so every number in it is the measured number; the
 model writes `README.md` and `ENTITIES.md`, where the synthesis is.
+
+A join is marked `(inferred)` where no foreign key declares it, on the table or
+on a partition of it, whatever the model calls it, and so is every sentence on
+what a table is for. What the database itself says of a table is its comment,
+which its file gives in quotes. A relation that row level security filters, or
+that the role may not read, says so in place of a size.
 
 Views and materialized views are included, with their SQL, so the model knows
 what they read. A partitioned table stands for its partitions: one entry, with

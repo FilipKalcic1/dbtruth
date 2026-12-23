@@ -8612,3 +8612,23 @@ of each lost point, in the format of section 4.7 of the plan.
   repeated: no code changed.
 - Not done here: publishing.
 - Commit: T14.3: Release 0.7.2 prepared (score 100)
+
+## T15.1 What was measured and not said
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/write.ts`, `src/verify.ts`,
+  `src/verdict.ts` and `src/schemas.ts` whole; 0.4.0's "Known limits" in NOTES.
+- Looked for on a real database, before any test: Dolibarr's demo (418 tables)
+  with the claims of the session of 2026-12-23. 52 joins rejected, 45 of them
+  with every orphan below the lowest key, 35 with no match at all; ten confirmed
+  joins that lose rows; three joins the model called stated and the catalog
+  declares nowhere. As `tenant_blind` on `rls`: `tickets`, 300 rows, `no rows`.
+- Tests first: twelve red, each for that reason. One new test, on a rejected
+  suspicion, was green before and stays so: it holds the line there.
+- Sabotage, eleven, each red: see `acceptance/manual.json`. The first time every
+  one was red because no file loaded, the packages being linked from a folder
+  not called `node_modules`. The script now runs the same tests on an unchanged
+  copy first, and that run is green.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  536 tests, 522 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those).
+- Commit: T15.1: What was measured and not said (score 100)

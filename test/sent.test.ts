@@ -266,6 +266,18 @@ test("--claims measures the joins an agent's answer proposes, one no foreign key
   }
 });
 
+test("--claims takes no word for what the schema declares: a join called stated that no foreign key declares is inferred, and a declared one is not", { timeout: 60_000 }, async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-claims-"));
+  const [inferred] = AGENT_ANSWER.relationships;
+  const declared = { from: { table: "order_items", column: "order_id" }, to: { table: "orders", column: "id" }, basis: "inferred", confidence: 0.6, reason: "named like it" };
+  writeFileSync(join(cwd, "claims.json"), JSON.stringify({ ...AGENT_ANSWER, relationships: [{ ...inferred, basis: "stated" }, declared] }));
+  const run = await command(["--url", FIXTURE_URL, "--claims", "claims.json"], {}, cwd);
+  assert.equal(run.status, 2, run.stderr);
+  const orders = readFileSync(join(cwd, "context", "tables", "orders.md"), "utf8");
+  assert.match(orders, /^- \*\*BROKEN\*\* orders\.customer_id -> customers\.id: 88\.0% match \(440 of 500 sampled\), 60 orphans, all above the highest customers\.id \(inferred\)\. /m);
+  assert.match(orders, /^- order_items\.order_id -> orders\.id: confirmed, 100\.0% of 1200 sampled rows match\.$/m);
+});
+
 test("--claims refuses a file that is not an answer, naming what is wrong, and one that is not there before it connects", { timeout: 60_000 }, async () => {
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-claims-"));
   writeFileSync(join(cwd, "bad.json"), JSON.stringify({ relationships: [{ from: { table: "orders" } }] }));

@@ -580,6 +580,17 @@ test("a missing key claimed of the fixture's view and materialized view is rejec
   assert.ok(performance.now() - started < 60_000);
 });
 
+test("the file of a relation the role may not read says so, beside the size the catalog gives", { timeout: 60_000 }, async () => {
+  // test/fixtures/roles.sql: partial may read customers and orders only.
+  const url = FIXTURE_URL.replace(/\/\/[^@]*@/, `//partial:${encodeURIComponent("canary-pii :/?#[]@%&=+'")}@`);
+  const { cwd } = await offline({}, { url });
+  const factsLine = (name: string) => readFileSync(join(cwd, "context", "tables", `${name}.md`), "utf8").split("\n")[2];
+  assert.equal(factsLine("vehicles"), "table, ~120 rows, could not be read (permission denied for table vehicles), primary key: id");
+  assert.equal(factsLine("cars"), "table, size unknown, could not be read (permission denied for table cars), primary key: id", "a 0 of the catalog's that nothing confirmed is no count");
+  assert.equal(factsLine("order_totals"), "materialized view, never refreshed (reading it raises an error), primary key: none");
+  assert.equal(factsLine("orders"), "table, ~500 rows, primary key: id");
+});
+
 const liveKey = process.env.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_AUTH_TOKEN;
 
 test("live: every seeded problem appears in context/README.md", { skip: !liveKey && "set ANTHROPIC_API_KEY to run the live test" }, async () => {

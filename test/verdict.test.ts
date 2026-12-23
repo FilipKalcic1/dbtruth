@@ -202,3 +202,18 @@ test("assemble gives the writer a relation's comment with that relation's facts,
   assert.equal(vehicles!.comment, "Replaced the old cars table.", "the comment is on vehicles, so it goes with vehicles' facts");
   assert.ok(!("comment" in cars!), "cars has none, and its facts carry no comment key");
 });
+
+test("assemble carries why a relation could not be read, and that row level security filters it, and neither for one that was read whole", () => {
+  const claims: Claims = { entities: [], tables: [], relationships: [], suspicions: [], questions: [] };
+  const extract: Extract = {
+    database: "shop",
+    tables: [{ ...relation("vehicles", "table"), unmeasured: "permission denied for table vehicles" }, { ...relation("tickets", "table"), rowSecurity: true }, relation("orders", "table")],
+    skipped: [],
+    schemaTokens: 10,
+    unmatchedReveal: [],
+  };
+  const [unread, filtered, orders] = assemble(extract, claims, [], config).tables;
+  assert.equal(unread!.unmeasured, "permission denied for table vehicles");
+  assert.equal(filtered!.rowSecurity, true);
+  assert.deepEqual(["unmeasured", "rowSecurity"].filter((key) => key in orders!), []);
+});

@@ -203,6 +203,17 @@ export function findTable<T extends { name: string; schema: string }>(tables: T[
 }
 
 /**
+ * Whether the catalog declares the join r, on the relation from or on a partition of it: a foreign key over exactly its
+ * pairs of columns, in whatever order it gives them. A key over two columns is not declared by a join over one of them.
+ */
+function isDeclared(from: Partial<Pick<Table, "foreignKeys" | "partitionForeignKeys">>, r: Relationship): boolean {
+  const [columns, toColumns] = [columnsOf(r.from), columnsOf(r.to)];
+  return [...(from.foreignKeys ?? []), ...(from.partitionForeignKeys ?? [])].some(
+    (k) => k.refTable === r.to.table && k.columns.length === columns.length && toColumns.length === columns.length && k.columns.every((c, i) => columns.some((x, j) => x === c && toColumns[j] === k.refColumns[i])),
+  );
+}
+
+/**
  * Whether the relation from declares a foreign key from exactly these columns to exactly those of the relation to, in
  * the same order. A key over two columns is not declared by two keys over one, which is the distinction this task
  * exists for: the server enforces the tuple, never the columns apart.
@@ -232,13 +243,19 @@ export function periodIndex(from: Pick<Table, "foreignKeys" | "partitionForeignK
  * relationship stated twice keeps the "stated" copy, and of two with one basis the one whose text
  * sorts first; suspicions with the same id merge their details, each once, in code-unit order. So
  * the order of the copies never decides what is kept.
+ *
+ * With relations that carry their foreign keys, as an extract's do, a relationship is stated where one declares it and
+ * inferred everywhere else, whatever the answer calls it: the files mark what no key declares, and take no word for it.
  */
-export function claimsSchema(tables: { name: string; schema: string }[]) {
+export function claimsSchema(tables: (Pick<Table, "name" | "schema"> & Partial<Pick<Table, "foreignKeys" | "partitionForeignKeys">>)[]) {
   const spell = (name: string) => findTable(tables, name)?.name ?? name;
+  const known = tables.some((t) => t.foreignKeys !== undefined);
+  const basisOf = (r: Relationship) => (known ? (isDeclared(tables.find((t) => t.name === r.from.table) ?? {}, r) ? "stated" : "inferred") : r.basis);
   return ClaimsShape.transform((c) => {
     const relationships = new Map<string, Relationship>();
     for (const r of c.relationships) {
-      const named = { ...r, from: { ...r.from, table: spell(r.from.table) }, to: { ...r.to, table: spell(r.to.table) } };
+      const spelled = { ...r, from: { ...r.from, table: spell(r.from.table) }, to: { ...r.to, table: spell(r.to.table) } };
+      const named = { ...spelled, basis: basisOf(spelled) };
       const id = relationshipId(named);
       const prev = relationships.get(id);
       if (!prev || supersedes(named, prev)) relationships.set(id, named);
@@ -293,8 +310,8 @@ const VerdictSchema = z.object({
 });
 export type Verdict = z.infer<typeof VerdictSchema>;
 
-/** Per-relation facts the writer needs that claims do not carry: kind, comment, key, size, categorical values. */
-export type TableFacts = Pick<Table, "name" | "kind" | "comment" | "partitions" | "populated" | "rowEstimate" | "estimateSource" | "primaryKey"> & {
+/** Per-relation facts the writer needs that claims do not carry: kind, comment, key, size or why there is none, categorical values. */
+export type TableFacts = Pick<Table, "name" | "kind" | "comment" | "partitions" | "populated" | "rowEstimate" | "estimateSource" | "unmeasured" | "rowSecurity" | "primaryKey"> & {
   categorical: Record<string, unknown[]>;
 };
 

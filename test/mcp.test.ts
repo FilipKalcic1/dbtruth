@@ -224,8 +224,6 @@ test("measure_join gives each join the verdict, query and numbers a full run giv
     assert.ok(ms < 5_000, `${id} took ${Math.round(ms)} ms`);
     const [line, json] = texts(reply);
     assert.deepEqual(JSON.parse(json!), { claim: id, ...verified.verdicts[id] }, id);
-    // A rejected join has no line in a table's file, which leaves it out.
-    if (verified.verdicts[id]!.status === "rejected") continue;
     const file = readFileSync(join(tool.project, "context", "tables", `${r.from.table}.md`), "utf8").split("\n");
     assert.ok(file.includes(`- ${line}`), `${id}: "${line}" is not a line of ${r.from.table}.md`);
   }
