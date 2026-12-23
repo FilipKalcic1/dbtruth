@@ -155,7 +155,7 @@ test("--dry-run is listed in --help, with the run command's other flags", () => 
   const result = cli(["--help"], cwd);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^\s*--dry-run\s+\S/m, "the flag and one line on what it does");
-  assert.match(result.stdout, /write the request a run sends first to this file/, result.stdout);
+  assert.match(result.stdout, /write the request a run sends to this file/, result.stdout);
 });
 
 test("--dry-run needs no API key, and fails at the database it cannot reach, never at a key check", () => {

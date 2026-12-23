@@ -9,7 +9,7 @@ there before it writes SQL:
 
 - **Claude Code**: one line in `CLAUDE.md`. *Before writing SQL against this
   database, read `context/README.md` and the file in `context/tables/` for
-  every table you touch.*
+  every table you touch.* Every run writes both, with an API key or without.
 - **Cursor**: the same sentence in `.cursor/rules`, or `@context` in the chat.
 - **Anything else**: paste `context/README.md` at the start of the task.
 
@@ -37,8 +37,8 @@ it leaves out the value lists the per-table files show.
 agent four tools. It calls no model and needs no API key: the agent does the
 thinking, dbtruth does the measuring.
 
-- `context`: `context/README.md`, or with a table's name, that table's file.
-  It reads the files only. Where two names come to one file name, such as
+- `context`: `context/README.md`, which every run writes, or with a table's
+  name, that table's file. It reads the files only. Where two names come to one file name, such as
   `a/b` beside `a_b`, the second file ends in `~2`; the tool finds it by the
   table's name, and each file's first line says whose it is.
 - `describe_table`: a table or view as the database holds it now: its keys and
@@ -147,12 +147,12 @@ npx dbtruth --claims context/claims.json    # 4. measures every claim in it; no 
 Step 4 validates the file as it validates the API's reply, against the
 tables of the database it reads, and refuses one that does not fit with what
 is wrong, before measuring anything. It makes no request to any model, even
-with `ANTHROPIC_API_KEY` set. It writes `context/tables/`, with what each
-table is for, every join and suspicion the agent proposed with its verdict,
-numbers and query, and `context/snapshot.json`, for `check`, the Action and
-the MCP server; it exits `2` when a measured join is broken, as any run does.
-`context/README.md` and `context/ENTITIES.md` are not written: a run writes
-them from a second request, which needs the API. `context/claims.json` is
+with `ANTHROPIC_API_KEY` set. It writes `context/` as a run with a key does,
+the same files from the same claims: `context/README.md`, which an agent reads
+first, `context/tables/`, with what each table is for and every join and
+suspicion the agent proposed with its verdict and numbers, and
+`context/snapshot.json`, for `check`, the Action and the MCP server. It exits
+`2` when a measured join is broken, as any run does. `context/claims.json` is
 left as it is; it holds only what the agent wrote, and can be committed with
 the rest or deleted.
 

@@ -4,9 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { config } from "../src/config.js";
-import { createModel } from "../src/model.js";
 import { relationshipId, type Relationship, type TableFacts, type Verdict, type Verified } from "../src/schemas.js";
-import { confine, fitForWriter, joinLine, persist, tableFile, tableFileName, tableNameIn, write } from "../src/write.js";
+import { confine, joinLine, persist, tableFile, tableFileName, tableNameIn, write } from "../src/write.js";
 import { facts, nothing, shop, verdict } from "./verified.js";
 
 /** A prompt on one line, so a rule is found however the file wraps it, with LF or CRLF as the checkout has it. */
@@ -56,7 +55,7 @@ test("a problem over two tables names the one its verdict says its numbers were 
   assert.match(
     tableFile({ ...v, verdicts: { [id]: overlap("products_legacy") } }, v.tables[0]!),
     /\(measured over products_legacy\)\./,
-    "the table comes from the verdict, as prompt B is sent it, and not from the order of the suspicion's names",
+    "the table comes from the verdict, and not from the order of the suspicion's names",
   );
 });
 
@@ -77,24 +76,10 @@ test("a dead table confirmed by age alone says that no row is newer than that ma
   assert.equal(file({ exact: 1, count: 0, ageDays: 4321 }), "- **dead_table**: exact 1, count 0, ageDays 4321. no row since 2015 (inferred)", "empty, whatever age its rows once had");
 });
 
-test("prompt A does not propose a reference table as dead for its age, and prompt B never calls a table confirmed dead by age unused or removable", () => {
-  const a = prompt("contextualize");
-  const b = prompt("write");
+test("prompt A does not propose a reference table as dead for its age", () => {
   assert.ok(
-    a.includes('"dead_table": a table that is empty or no longer written to. Do not propose it for a table that holds a fixed list other tables point at, such as countries or statuses, only because its rows are old: such a table is unchanged, not dead.'),
+    prompt("contextualize").includes('"dead_table": a table that is empty or no longer written to. Do not propose it for a table that holds a fixed list other tables point at, such as countries or statuses, only because its rows are old: such a table is unchanged, not dead.'),
     "contextualize.md keeps reference tables out of dead_table",
-  );
-  assert.ok(
-    b.includes("A dead_table suspicion's numbers are count (exact 1 when it was counted, 0 when it is an estimate), ageDays (whole days from the newest date or timestamp up to now, over every date and timestamp column) or populated 0 for a materialized view never refreshed."),
-    "write.md says what a dead_table's numbers are",
-  );
-  assert.ok(
-    b.includes("A rejected one can hold ageDaysAtMost in place of ageDays: a sample of a large table held a value that recent, so the newest is that many days old or less."),
-    "write.md says that the age a sample gives is a bound",
-  );
-  assert.ok(
-    b.includes("A dead_table confirmed with a count above 0, or with no count, is confirmed by age alone: no row is newer than the limit, which shows the table unchanged, not unused; a reference table other tables point at, such as a list of countries or statuses, passes the same test. Say that no row is newer than that many days, and never that such a table is unused, removable or safe to drop; only a count of 0 is an empty table."),
-    "write.md forbids calling a table confirmed by age unused or removable",
   );
 });
 
@@ -102,9 +87,8 @@ test("prompt A says that a dated column is a date or a timestamp", () => {
   assert.ok(prompt("contextualize").includes('A column with "dated": true is one too: its type is a domain over a date or a timestamp.'));
 });
 
-test("prompt A proposes a key with a PERIOD whole, and prompt B joins it on the overlap", () => {
+test("prompt A proposes a key with a PERIOD whole", () => {
   assert.ok(prompt("contextualize").includes('A foreign key with "period": true ends in a range, and is measured by whether rows of the target cover that range together: propose it whole, like any other.'));
-  assert.ok(prompt("write").includes("Join it on those columns and on the ranges overlapping (&&), never on the ranges being equal, and say so where you name it."));
 });
 
 test("a duplicate measured both ways says which table the plain numbers are over and which the Reverse ones, in both tables' files", () => {
@@ -119,15 +103,6 @@ test("a duplicate measured both ways says which table the plain numbers are over
   const numbers = "total 80, matched 70, sharedColumns 5, overlap 0.875, totalReverse 70, matchedReverse 70, overlapReverse 1 (total, matched and overlap over products; the Reverse ones over products_legacy)";
   assert.equal(line(v.tables[1]!), `- **duplicate_entity products**: ${numbers}. same columns and values (inferred)`);
   assert.equal(line(v.tables[0]!), `- **duplicate_entity products_legacy**: ${numbers}. same columns and values (inferred)`);
-});
-
-test("prompt B is told that a duplicate is measured the other way too, and to give both shares by their tables' names", () => {
-  const b = prompt("write");
-  assert.ok(
-    b.includes('It is also measured the other way, over the other table\'s sampled rows against the table named in "over": totalReverse, matchedReverse and overlapReverse (matchedReverse / totalReverse), and the suspicion is confirmed when either overlap reaches the threshold; when the other way could not be measured, those three are absent.'),
-    "write.md says what the Reverse numbers are and when they are absent",
-  );
-  assert.ok(b.includes("overlapReverse is the other way: a share of the other table's rows, by its name. Give both when both are there."), "write.md asks for both shares, each by its table's name");
 });
 
 test("a materialized view never refreshed says that reading it raises an error, not that it has no rows", () => {
@@ -166,6 +141,19 @@ test("a branch reads with its condition, the value as SQL writes it", () => {
     assert.ok(lines.includes("- **BROKEN** comments.commentable_id -> photos.id when commentable_type = 'it''s': 66.7% match (120 of 180 sampled), 60 orphans (inferred). An inner join drops the orphans: use LEFT JOIN, or filter them on purpose."), t.name);
     assert.ok(lines.includes("- comments.commentable_id -> photos.id when commentable_type = E'two\\nlines' (inferred, not measured: no non-null rows to test)"), `${t.name}: a line break in the value stays on one line`);
   }
+});
+
+test("SQL to paste holds a column's name in quotes where it needs them, and as it is where it does not", () => {
+  const of = (column: string, more: Partial<Relationship> = {}): Relationship => ({ from: { table: "Photo", column: "targetId" }, to: { table: "Post", column: "id" }, when: { column, equals: "post" }, basis: "inferred", confidence: 1, reason: "x", ...more });
+  const held = verdict("confirmed", { total: 9, hits: 9, orphans: 0, hit: 1, nulls: 0 });
+  for (const [name, spelled] of [["targetType", '"targetType"'], ["target type", '"target type"'], ['say"it', '"say""it"'], ["1st", '"1st"'], ["target_type2", "target_type2"], ["_kind", "_kind"], ["\u00e9tat", '"\u00e9tat"']]) {
+    assert.ok(joinLine(of(name!), held).startsWith(`Photo.targetId -> Post.id when ${spelled} = 'post': confirmed`), joinLine(of(name!), held));
+  }
+  const s = { kind: "inconsistent_values" as const, tables: ["Order"], column: "orderStatus", detail: "x" };
+  const v: Verified = { ...nothing, tables: [facts("Order")], claims: { ...nothing.claims, suspicions: [s] }, verdicts: { "suspicion:inconsistent_values:Order.orderStatus": verdict("confirmed", { distinctValues: 5, canonicalForms: 3, collisions: 2 }) } };
+  assert.match(tableFile(v, v.tables[0]!), /^- \*\*inconsistent_values orderStatus\*\*: .*\. Compare with lower\(btrim\("orderStatus"\)\)\. /m);
+  const during = of("x", { from: { table: "Contract", column: ["employeeId", "validIn"] }, to: { table: "Employee", column: ["id", "employedIn"] }, when: undefined });
+  assert.ok(joinLine(during, verdict("confirmed", { total: 9, hits: 9, orphans: 0, hit: 1, nulls: 0, period: 2 })).includes('`Contract."validIn" && Employee."employedIn"`, not `=`'));
 });
 
 test("a broken join's orphan count says where they fall, and nothing without the counts", () => {
@@ -237,6 +225,15 @@ test("a confirmed join that loses rows all the same says how many, where they li
   // A PERIOD key's orphan can be covered in part, and is kept then.
   const during: Relationship = { ...events, from: { table: "contracts", column: ["employee_id", "during"] }, to: { table: "employees", column: ["id", "employed"] } };
   assert.match(said({ total: 100, hits: 98, orphans: 2, hit: 0.98, period: 2 }, during), / 2 orphans\. An inner join drops the orphans whose range overlaps none and keeps one covered in part: use LEFT JOIN, or filter them on purpose\. A PERIOD key: /);
+});
+
+test("a share that is neither none nor all is never rounded to either, and one row is said as one", () => {
+  const says = (status: Verdict["status"], total: number, hits: number, nulls: number) => joinLine(shop.claims.relationships[1]!, verdict(status, { total, hits, orphans: total - hits, hit: hits / total, nulls }));
+  assert.equal(says("confirmed", 5000, 4999, 1), "order_items.order_id -> orders.id: confirmed, over 99.9% of 5000 sampled rows match. 1 orphan. An inner join drops the orphans: use LEFT JOIN, or filter them on purpose. 1 sampled row (under 0.1%) has no order_id; an inner join drops it too.");
+  assert.match(says("rejected", 5000, 1, 4_999_999), /: rejected, under 0\.1% match \(1 of 5000 sampled\), 4999 orphans\. .* 4999999 sampled rows \(99\.9%\) have no order_id; an inner join drops them too\.$/);
+  assert.match(says("confirmed", 5000, 5000, 0), /: confirmed, 100\.0% of 5000 sampled rows match\.$/);
+  assert.match(says("rejected", 5000, 0, 0), /: rejected, 0\.0% match \(0 of 5000 sampled\), /);
+  assert.match(says("confirmed", 1000, 999, 0), /: confirmed, 99\.9% of 1000 sampled rows match\. 1 orphan\. /);
 });
 
 test("a rejected suspicion stays out of its table's file: there is no such problem", () => {
@@ -323,80 +320,6 @@ test("a declared join that could not be measured says why, and is not called inf
   assert.equal(joinLine(declared, verdict("unverifiable", {}, "time budget exhausted")), "order_items.order_id -> orders.id (not measured: time budget exhausted)");
 });
 
-test("prompt B is sent Verified whole, without the verdicts' queries when that is over the model's input limit, and nothing when even that is", () => {
-  const tokens = (v: Verified) => Math.ceil(JSON.stringify(v).length / 4);
-  const fitted = (modelMaxInputTokens: number) => fitForWriter(shop, { modelMaxInputTokens, charsPerToken: 4 });
-  assert.deepEqual(fitted(tokens(shop)), { verified: shop }, "at the limit, whole");
-
-  const { verified: told, reduced } = fitted(tokens(shop) - 1);
-  assert.equal(reduced, "the verdicts' queries dropped to fit the model's input limit");
-  const numbers = (v: Verified) => Object.values(v.verdicts).map((x) => [x.status, x.measurement.numbers, x.skipped]);
-  assert.deepEqual(Object.values(told!.verdicts).map((x) => x.measurement.query), Object.values(shop.verdicts).map(() => ""));
-  assert.deepEqual(numbers(told!), numbers(shop), "the numbers stay");
-  assert.deepEqual({ ...told!, verdicts: {} }, { ...shop, verdicts: {} }, "and everything else");
-  assert.equal(shop.verdicts["relationship:orders.customer_id->customers.id"]!.measurement.query, "SELECT 1", "Verified keeps them, for --json and the snapshot");
-
-  assert.deepEqual(fitted(tokens(told!) - 1), { reduced: "README.md and ENTITIES.md not written: over the model's input limit even without the verdicts' queries" });
-});
-
-test("prompt B sent the verdicts without their queries is still told the table a verdict's numbers were measured over", () => {
-  const id = "suspicion:duplicate_entity:products+products_legacy";
-  const numbers = { total: 80, matched: 70, sharedColumns: 5, overlap: 0.875 };
-  const v: Verified = { ...nothing, verdicts: { [id]: { status: "confirmed", measurement: { query: "SELECT 1", numbers, over: "products" } } } };
-  const { verified: told, reduced } = fitForWriter(v, { modelMaxInputTokens: Math.ceil(JSON.stringify(v).length / 4) - 1, charsPerToken: 4 });
-  assert.equal(reduced, "the verdicts' queries dropped to fit the model's input limit", "over the limit, so the queries are left out");
-  assert.deepEqual(told!.verdicts[id]!.measurement, { query: "", numbers, over: "products" }, "only the query goes: the overlap still names whose rows it is a share of");
-});
-
-test("prompt B files a suspicion by its verdict, says what its numbers show and which way an overlap runs, and gives a missing foreign key as the analysis's finding", () => {
-  const b = prompt("write");
-  const rules: [string, string][] = [
-    ["a confirmed heading holds confirmed claims only", "Never launder a guess into a fact: only a claim whose verdict is confirmed goes under a heading that says confirmed."],
-    ["the label is (inferred) and no other word", 'are labelled "(inferred)" inline, in that word and no other.'],
-    ["unverifiable suspicions go with the open questions", "then open questions for a human, with the unverifiable suspicions."],
-    ["a confirmed suspicion confirms its numbers, not its detail", "A confirmed suspicion confirms its numbers, not the words of its detail"],
-    ["an inconsistent_values count cannot tell case from spacing", "collisions (the difference), which cannot tell case from spacing."],
-    ["a suspicion over more than one table is measured over the table named in over", 'A suspicion that names more than one table is measured over the table named in "over", beside its numbers.'],
-    ["a duplicate_entity's total counts the rows of the table named in over", 'total (the distinct sampled rows of the table named in "over" on all of those columns), matched (how many of those rows are also in the other table)'],
-    ["a duplicate_entity's overlap is a share of the rows of the table named in over, by name", 'A duplicate_entity\'s overlap is one way: give it as a share of the rows of the table named in "over", by that name, never of the other table\'s.'],
-    ["a broken join on inference is one the analysis found no declared foreign key for", 'When its basis is "inferred", label it "(inferred)" and say that the analysis found no declared foreign key for it.'],
-  ];
-  for (const [what, sentence] of rules) assert.ok(b.includes(sentence), `write.md no longer says that ${what}: "${sentence}"`);
-});
-
-test("prompt B says that a materialized view never refreshed raises an error when read, and never that it has no rows", () => {
-  const b = prompt("write");
-  assert.ok(b.includes("partitions if any, populated for a materialized view, primary key"), "write.md names populated among the per-relation facts");
-  assert.ok(
-    b.includes("categorical columns. A materialized view with populated false, or populated 0 in a dead_table suspicion's numbers, has never been refreshed: reading it, even in a join, raises an error until it is refreshed, and its row estimate of 0 is not a count."),
-    "write.md says what populated false and populated 0 mean, and what the row estimate of such a view is, once it has named populated among the facts",
-  );
-  assert.ok(b.includes("or a materialized view that has never been refreshed, which cannot be read. It is not a finding."), 'write.md\'s "empty" says that such a view cannot be read, not that it has no rows');
-  assert.ok(b.includes("- Never say that a materialized view never refreshed has no rows or returns nothing."), "write.md has a rule that forbids calling such a view empty");
-});
-
-test("prompt B is told what a duplicate between two views measures: whether their definitions are the same", () => {
-  assert.ok(
-    prompt("write").includes("overlap (matched / total). Between two views or materialized views, its number is sameDefinition instead: 1 when their definitions are the same, 0 when they differ."),
-    "write.md says what sameDefinition means, right after a duplicate_entity's other numbers",
-  );
-});
-
-test("prompt B is sent each relation's comment, and gives a comment only to the relation whose facts carry it", () => {
-  const b = prompt("write");
-  assert.ok(b.includes("primary key, row estimate, comment if there is one, and the values of categorical columns."), "write.md names the comment among the per-relation facts");
-  assert.ok(b.includes("- A comment belongs to the relation whose facts carry it; never attribute it to another."), "write.md has a rule that a comment is said of the relation that carries it");
-});
-
-test("prompt B restates a claim only of what it names, and labels a cause the analysis gives as its guess", () => {
-  const b = prompt("write");
-  assert.ok(
-    b.includes('everything with basis "inferred", and any cause the analysis gives, which is a guess, are labelled "(inferred)" inline'),
-    "write.md labels a cause the analysis gives (inferred), and not every reason, since a declared foreign key's is a fact",
-  );
-  assert.ok(b.includes("Restate an unverifiable claim or a suspicion's detail only for the relations and columns it names; never widen it to others."), "write.md forbids saying a claim of relations or columns it does not name");
-});
-
 test("prompt A gives a duplicate_entity exactly the two relations its detail says duplicate each other", () => {
   assert.ok(
     prompt("contextualize").includes('"duplicate_entity": two tables holding the same rows; its "tables" are exactly the two relations its detail says duplicate each other.'),
@@ -404,15 +327,11 @@ test("prompt A gives a duplicate_entity exactly the two relations its detail say
   );
 });
 
-test("neither prompt lets the model call a column hidden, or say it cannot be inspected, tested or verified: the values are withheld from the analysis only", () => {
+test("prompt A never lets the model call a column hidden, or say it cannot be inspected, tested or verified: the values are withheld from the analysis only", () => {
   const a = prompt("contextualize");
-  const b = prompt("write");
-  const ban = "Never call a column or its values hidden, and never write that a column cannot be inspected, tested or verified.";
   assert.ok(a.includes("its values were withheld from you only; the database still holds them, and the measurements read them."), "contextualize.md says the database holds a hidden column's values");
-  assert.ok(a.includes(ban), "contextualize.md forbids calling a column hidden, or saying it cannot be inspected, tested or verified");
+  assert.ok(a.includes("Never call a column or its values hidden, and never write that a column cannot be inspected, tested or verified."), "contextualize.md forbids calling a column hidden, or saying it cannot be inspected, tested or verified");
   assert.ok(a.includes('When that column has no "values" list, no condition on it is measured'), "contextualize.md says what goes unmeasured for a column without a values list, not that it cannot be tested");
-  assert.ok(b.includes("means that its sample values were withheld from the analysis model only; the database holds them, and the measurements read them."), "write.md says what a column called hidden means");
-  assert.ok(b.includes(ban), "write.md forbids it in the same words");
 });
 
 test("prompt A says values are sent only when allowed, and what their absence means, never that sample rows always come", () => {
@@ -443,28 +362,23 @@ test("a view, a partitioned table and a table without a key say so", () => {
   assert.match(tableFile(nothing, facts("events", { partitions: { count: 55, withLocalForeignKeys: 3 }, primaryKey: ["id", "happened_on"] })), /\ntable, 55 partitions, ~500 rows, primary key: id, happened_on\n$/);
 });
 
-test("the model writes README and ENTITIES; every table file is rendered and wins over anything else the model sent", async () => {
-  const model = createModel({
-    rawDir: mkdtempSync(join(tmpdir(), "dbtruth-")),
-    maxOutputTokens: 1,
-    transport: async () => JSON.stringify({ "context/README.md": "r", "context/ENTITIES.md": "e", "context/tables/Users.md": "model prose", "../escape.md": "no" }),
-  });
+test("a relation whose name differs from another's only by case has a file of its own, and a claim belongs to the relation it spells exactly", () => {
   const meaning = { name: "users", purpose: "Rows of users.", grain: "row", basis: "stated" as const, confidence: 1, notes: [] };
-  const { files } = await write(model, { ...nothing, claims: { ...nothing.claims, tables: [meaning] }, tables: [facts("Users"), facts("users"), facts("USERS"), facts("a/b")] }, config);
+  const files = write({ ...nothing, claims: { ...nothing.claims, tables: [meaning] }, tables: [facts("Users"), facts("users"), facts("USERS"), facts("a/b")] }, config);
   assert.deepEqual(
     Object.keys(files),
-    ["context/README.md", "context/ENTITIES.md", "context/tables/Users.md", "context/tables/users~2.md", "context/tables/USERS~3.md", "context/tables/a_b.md"],
+    ["context/README.md", "context/tables/Users.md", "context/tables/users~2.md", "context/tables/USERS~3.md", "context/tables/a_b.md"],
     "names that differ only by case get distinct files, and a separator in a name stays flat under tables/",
   );
-  assert.match(files["context/tables/Users.md"]!, /^# Users\n\ntable, /, "not the model's prose, and not the meaning of the table spelled users");
+  assert.match(files["context/tables/Users.md"]!, /^# Users\n\ntable, /, "not the meaning of the table spelled users");
   assert.match(files["context/tables/users~2.md"]!, /^# users\n\nRows of users\./, "a claim belongs to the table it spells exactly");
 });
 
-test("every relation gets a file of its own, and one whose name is a file name as it is keeps it, wherever it comes in the catalog", async () => {
+test("every relation gets a file of its own, and one whose name is a file name as it is keeps it, wherever it comes in the catalog", () => {
   const composed = "caf\u00e9";
   const decomposed = "cafe\u0301";
   const names = ["a/b", "a:b", "a_b", "a_b~2", "x\\y", "x/y", composed, decomposed];
-  const { files } = await write(undefined, { ...nothing, tables: names.map((name) => facts(name)) }, config);
+  const { "context/README.md": _, ...files } = write({ ...nothing, tables: names.map((name) => facts(name)) }, config);
   assert.deepEqual(
     Object.entries(files).map(([path, markdown]) => [path.slice("context/tables/".length), tableNameIn(markdown)]),
     [
@@ -479,20 +393,6 @@ test("every relation gets a file of its own, and one whose name is a file name a
     ],
     "in catalog order, each under its own name; two spellings of one letter are one file where the filesystem normalizes names",
   );
-});
-
-test("a reply without both files is sent back with what was missing", async () => {
-  const replies = [JSON.stringify({ "context/README.md": "r" }), JSON.stringify({ "context/README.md": "r", "context/ENTITIES.md": "e" })];
-  const conversations: unknown[][] = [];
-  const transport = async (_system: string, messages: unknown[]) => {
-    conversations.push(structuredClone(messages));
-    return replies.shift()!;
-  };
-  const model = createModel({ rawDir: mkdtempSync(join(tmpdir(), "dbtruth-")), maxOutputTokens: 1, transport });
-  const { files } = await write(model, nothing, config);
-  assert.deepEqual(files, { "context/README.md": "r", "context/ENTITIES.md": "e" });
-  assert.equal(conversations.length, 2);
-  assert.match(JSON.stringify(conversations[1]!.at(-1)), /ENTITIES\.md/, "the retry names the missing file");
 });
 
 test("confine keeps every path inside context/ and makes it safe on every filesystem", () => {
@@ -512,7 +412,7 @@ test("persist clears a previous run's files, leaves other files alone, and write
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-"));
   mkdirSync(join(cwd, "context", "tables"), { recursive: true });
   writeFileSync(join(cwd, "context", "tables", "dropped_table.md"), "stale");
-  writeFileSync(join(cwd, "context", ".raw-write.json"), "{}");
+  writeFileSync(join(cwd, "context", ".raw-contextualize.json"), "{}");
   writeFileSync(join(cwd, "context", "keep.txt"), "not ours");
 
   const r = persist(cwd, { "context/README.md": "# a", "context/tables/orders.md": "# o" });
@@ -520,7 +420,7 @@ test("persist clears a previous run's files, leaves other files alone, and write
   assert.deepEqual(r.written, ["context/README.md", "context/tables/orders.md"]);
   assert.deepEqual(r.failed, []);
   assert.ok(!existsSync(join(cwd, "context", "tables", "dropped_table.md")), "a table that no longer exists leaves no stale file");
-  assert.ok(!existsSync(join(cwd, "context", ".raw-write.json")), "a failed run's raw dump does not survive a successful one");
+  assert.ok(!existsSync(join(cwd, "context", ".raw-contextualize.json")), "a failed run's raw dump does not survive a successful one");
   assert.ok(existsSync(join(cwd, "context", "keep.txt")), "files the tool did not write are not touched");
   assert.equal(readFileSync(join(cwd, "context", "README.md"), "utf8"), "# a");
 });

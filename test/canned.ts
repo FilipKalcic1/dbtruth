@@ -1,5 +1,5 @@
-// What an offline run is told by the model: the claims a competent contextualize pass proposes for the fixture, the
-// files the writer replies with, and a transport that answers each prompt with one of them and records the request.
+// What an offline run is told by the model: the claims a competent contextualize pass proposes for the fixture, and a
+// transport that answers with them and records the request.
 
 import type { Transport } from "../src/model.js";
 
@@ -29,18 +29,11 @@ export const cannedClaims = {
   questions: ["Is cars still used by anything?"],
 };
 
-export const cannedFiles = {
-  "context/README.md": "# fixture\n\nBroken: orders.customer_id -> customers.id (88%).\n",
-  "context/ENTITIES.md": "# Entities\n",
-  "context/tables/orders.md": "# orders\n",
-  "../escape.md": "must not be written",
-};
-
 export function fakeModel(claims: object = cannedClaims): { transport: Transport; requests: string[] } {
   const requests: string[] = [];
   const transport: Transport = async (system, messages) => {
     requests.push(JSON.stringify({ system, messages }));
-    return system.includes("writing reference files") ? JSON.stringify(cannedFiles) : JSON.stringify(claims);
+    return JSON.stringify(claims);
   };
   return { transport, requests };
 }

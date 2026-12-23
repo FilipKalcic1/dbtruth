@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 // What the installed dbtruth mcp must list, sorted.
 const TOOLS = "check, context, describe_table, measure_join";
-const REQUIRED = ["dist/cli.js", "dist/prompts/contextualize.md", "dist/prompts/write.md", "README.md", "LICENSE"];
+const REQUIRED = ["dist/cli.js", "dist/prompts/contextualize.md", "README.md", "LICENSE"];
 // Matched against every path segment, so dist/test/ or dist/.env is caught as well.
 const FORBIDDEN = ["test", "src", ".env", "context"];
 // The database the installed doctor checks: DATABASE_URL, else the fixture, as every test falls back to it.

@@ -1,10 +1,10 @@
-// What the README shows is what dbtruth writes. The claims are the ones Claude Code wrote to context/claims.json on this
+// What the README and docs/how-it-works.md show is what dbtruth writes. The claims are the ones Claude Code wrote to context/claims.json on this
 // database on 2026-12-22, asked the sentence the README gives for a reader with no API key; a run with --claims measures
 // them, so anyone gets the same files, with no key and no agent.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,21 @@ test("the table's file the README shows is the file a run writes, whole", { time
   // Quoted, so that a long line wraps, and its headings in bold, so that they are not sections of the README.
   const written = readFileSync(join(cwd, "context", "tables", "orders.md"), "utf8").replace(/^#+ (.+)$/gm, "**$1**");
   assert.equal(quote.replace(/^> ?/gm, ""), written);
+});
+
+test("the lines and the README that docs/how-it-works.md shows are what a run prints and writes", { timeout: 60_000 }, async () => {
+  const page = readFileSync(new URL("../docs/how-it-works.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const [, lines, readme] = /^## Output on the fixture$[\s\S]*?^```\n([\s\S]*?)^```$[\s\S]*?^```markdown\n([\s\S]*?)^```$/m.exec(page) ?? [];
+  assert.ok(lines && readme, "the page shows no run");
+  // The page names the claims as a clone of the repository holds them, so the run is started beside them.
+  const cwd = mkdtempSync(join(tmpdir(), "dbtruth-shown-"));
+  mkdirSync(join(cwd, "test", "fixtures"), { recursive: true });
+  copyFileSync(CLAIMS, join(cwd, "test", "fixtures", "agent-claims.json"));
+  const run = await command(["--url", FIXTURE_URL, "--claims", "test/fixtures/agent-claims.json"], {}, cwd);
+  assert.equal(run.status, 2, run.stderr);
+  const timeless = (text: string) => text.replace(/\b\d+\.\ds\b/g, "<time>");
+  assert.equal(timeless(run.stderr), timeless(lines));
+  assert.equal(readFileSync(join(cwd, "context", "README.md"), "utf8"), readme);
 });
 
 test("the query the README tells the reader to run by hand is in the snapshot, and answers what the README shows", { timeout: 60_000 }, async () => {

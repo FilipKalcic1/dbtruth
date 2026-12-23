@@ -13,8 +13,9 @@ measured, with their numbers. A table's purpose, and anything marked
 
 ## Before writing SQL
 
-1. Read `context/README.md` once per task, or call the `context` tool. Broken
-   relationships come first because they matter most. If there is no
+1. Read `context/README.md` once per task, or call the `context` tool. The
+   joins that lose or multiply rows come first, then every table. Where a list
+   says "and 172 more", search `context/tables/` for the rest. If there is no
    `context/`, ask the user to run `npx dbtruth`.
 2. For every table the query touches, read `context/tables/<table>.md`, or
    call `context` with the table's name.
@@ -58,7 +59,7 @@ this only when the user asks you to build or refresh `context/`:
 3. Follow the instructions, and write only the JSON they ask for to
    `context/claims.json`.
 4. Run `npx dbtruth --claims context/claims.json`. dbtruth measures every
-   claim on the data and writes `context/tables/` and the snapshot.
+   claim on the data and writes `context/`.
 
 What you wrote are proposals until step 4 measures them: never present one
 as fact before that.

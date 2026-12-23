@@ -150,7 +150,8 @@ const relation = (name: string, kind: Table["kind"], partitions?: Table["partiti
 test("relations are named by kind", () => {
   assert.equal(describeKinds([relation("a", "table"), relation("b", "table")]), "2 tables");
   assert.equal(describeKinds([relation("a", "table"), relation("v", "view"), relation("m", "materialized view")]), "1 table, 1 view, 1 materialized view");
-  assert.equal(describeKinds([relation("e", "table", { count: 2, withLocalForeignKeys: 0 })]), "1 table, 1 partitioned");
+  // Said of the tables it is one of: "9 tables, 1 view, 1 partitioned" read as eleven relations where there were ten.
+  assert.equal(describeKinds([relation("e", "table", { count: 2, withLocalForeignKeys: 0 }), relation("v", "view"), relation("a", "table")]), "2 tables, 1 of them partitioned, 1 view");
   assert.equal(describeKinds([]), "no relations");
 });
 
@@ -165,6 +166,8 @@ test("assemble counts the relations for the writer, and says how many were left 
   };
   assert.equal(assemble(extract, claims, [], config).relations, "2 tables, 1 view");
   assert.equal(assemble({ ...extract, skipped: ["a", "b"] }, claims, [], config).relations, "2 tables, 1 view, 2 not examined");
+  assert.deepEqual(assemble({ ...extract, skipped: ["a", "b"] }, claims, [], config).skipped, ["a", "b"], "and which, for the README to name");
+  assert.ok(!("skipped" in assemble(extract, claims, [], config)), "nothing where none was");
 });
 
 test("fitsInContext is measured in tokens against config, and never true when tables were skipped", () => {

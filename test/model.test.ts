@@ -51,8 +51,8 @@ test("two malformed replies throw and save the raw replies", async () => {
   const rawDir = mkdtempSync(join(tmpdir(), "dbtruth-"));
   const s = scripted(["not json at all", '{ "answer": null }']);
   const model = createModel({ rawDir, maxOutputTokens: 1000, transport: s.transport });
-  await assert.rejects(model.ask("write", {}, Schema), /failed validation twice/);
-  const raw = join(rawDir, ".raw-write.json");
+  await assert.rejects(model.ask("contextualize", {}, Schema), /failed validation twice/);
+  const raw = join(rawDir, ".raw-contextualize.json");
   assert.ok(existsSync(raw));
   const saved = JSON.parse(readFileSync(raw, "utf8"));
   assert.deepEqual(saved.replies, ["not json at all", '{ "answer": null }']);

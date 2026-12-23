@@ -4994,6 +4994,83 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     notes and grain keep no mark of their own; they stand under the purpose,
     which has one.
 
+- **T15.2: `context/README.md` on every run, from the measurements.** `write.ts`
+  renders it, and `ENTITIES.md`, as it has rendered the tables' files since
+  0.1.8. The second request, prompt B, is gone, and `src/prompts/write.md` with it.
+  - **Why.** It is the file every instruction of ours sends an agent to: the
+    line for `CLAUDE.md`, the skill, the server's `context` tool. It was missing
+    without a key, with `--claims`, over the model's input limit, and after a
+    run without a key it was deleted: in the cases dbtruth is for. And where it
+    was there it could be wrong. 0.4.0's "Known limits" lists what four recorded
+    runs got wrong in it: claims nothing measured under a heading that said
+    confirmed, no "(inferred)" on an inferred join, an overlap given for the
+    wrong table. Each release since had added a rule to the prompt for one more.
+    A number that code writes needs no rule.
+  - **What the second request cost.** 15.2 of the 34.4 seconds of model time on
+    the fixture and 27.4 of 69.3 on Pagila, by the runs recorded here, and the
+    larger part of the tokens sent. `--dry-run` could show only the first; it
+    shows all of it now. The model's sentences that tie tables together are lost.
+    What it knows of one table is in its purpose, notes and suspicions, which are
+    kept.
+  - **The order is by harm.** What loses or multiplies rows raises no error, so it
+    comes first. Then every relation, since the agent picks tables from it. What
+    was not measured comes last but is always there: a list that leaves something
+    out without a word reads as nothing found.
+  - **Why it has a limit, and why that one.** An agent's tools cut long answers,
+    and cut them where they please. In December 2026 Claude Code's documentation
+    says that it warns of an MCP answer over 10,000 tokens and refuses one over
+    25,000; Codex cut a tool's output to 10,000 since 0.60.0, in the middle;
+    Cursor's read-file tool gave 250 lines at a time. So the file stays near
+    10,000 as they count, and what counts most is at the top. dbtruth counts four
+    characters a token: names and digits cost more, measured with a tokenizer at
+    1.05 to 1.29 times that on real output and up to 1.88 on tables named `t_1`.
+    The 418-table database's file is 7,418 by our count and 9,442 by that one, and
+    its 95 joins that lose rows and 238 tables with rows are all in it.
+  - **What is cut, and what never is.** Headings with their counts, the opening
+    and what was not measured are never cut. What was found gives way to the
+    relations down to half of the room, and no further, so neither can push the
+    other out; among its four lists the long ones are cut first (`level`). Of a
+    list the lines that count most stay: the joins that lose the most rows, the
+    relations that take part in the most joins. They keep the order of their
+    names, so that two runs differ only where the database does.
+  - **A name is untrusted, and so is a comment.** Each is put on one line, a
+    comment in quotes, cut at 160 characters, and the opening says that it is no
+    instruction. A relation whose file is not called by its name has the path
+    beside it.
+  - **What it gives to paste is SQL.** `compare with lower(btrim("orderStatus"))`,
+    with the quotes a name with a capital letter needs, as an ORM such as Prisma
+    writes them; the condition of a branch and the overlap of a `PERIOD` key too,
+    in the tables' files as well (`sqlName`). Paths in it start at `context/`,
+    since an agent's working directory is seldom that one.
+  - **What it says of what it leaves unsaid.** `A join that neither names is not
+    known to hold`, for the agent that finds nothing on one. The sentence that
+    dbtruth is probably not needed is there only when a model described the
+    tables and nothing at all was found, empty or left unread.
+  - **Tests changed, and why.** Those that pinned the second request: in
+    `test/write.test.ts` the ones on prompt B, `fitForWriter` and the model's
+    reply (the behaviour each asked the model for is now asserted of the file, in
+    `test/contextreadme.test.ts`); the prompt B halves of three tests there; in
+    `test/integration.test.ts`, `joins`, `scale` and `sent` the count of
+    requests and the lines that said the file was not written; in
+    `test/model.test.ts` the prompt's name. `test/readme.test.ts` pinned the
+    sentence that the summary can misstate the verdicts, which is no longer so,
+    and looked for messages in `write.ts`, whose words are now those of a file.
+    `describeKinds` has its new words in `test/verdict.test.ts`. Checks: T0.1's
+    and T7.1's `A3` and T7.1's `pack-smoke` listed the prompt; T2.2's
+    `A4-prompt`, `prompt-b`, `writer-input`, `writer-scale`, `writer-not-sent`,
+    `readme-troubleshooting` and `duplicate-both-ways`, T2.3's and T2.4's
+    `prompt-b`, T3.1's `age-up-to-now` and T12.6's `prompts` named what is gone
+    and name the tests that hold it now; T1.5's `readme-order` and T10.2's
+    `privacy` follow a sentence that moved. T7.1's `A5` asked for the output of
+    a live run in the documentation; it is now one that anyone can repeat, and a
+    test compares it with a run.
+  - **Deliberately not done.** No date in the file: the same data would give
+    another file each day, and `git log` has the date. No warning that it is out
+    of date, which it cannot know; it names `check`, which can. `ENTITIES.md` is
+    not folded into it, so that a model's grouping stays apart from what was
+    measured. No setting for the 160 characters: a format, like the ten names in
+    the summary.
+
 ## Where string matching does appear, and why it is syntax, not meaning
 
 - `HOLDS_NO_TEXT` in `safety.ts` names the server's own functions that print

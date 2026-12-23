@@ -8632,3 +8632,31 @@ of each lost point, in the format of section 4.7 of the plan.
   536 tests, 522 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
   need PgBouncer; ci.yml runs those).
 - Commit: T15.1: What was measured and not said (score 100)
+
+## T15.2 `context/README.md` on every run, from the measurements
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/write.ts`, `src/cli.ts`,
+  `src/model.ts`, `src/config.ts` and both prompts whole; every test that names
+  the second request; 0.4.0's "Known limits" in NOTES, all of them on what it wrote.
+- What agents' tools do with a long answer: the documentation of Claude Code and
+  of Cursor and Codex's issue 7867, read in December 2026. The limit is from
+  there. Characters to tokens: the outputs of six databases through a tokenizer.
+- Tests first: `test/contextreadme.test.ts`, fifteen, all red with nothing to
+  read. With the code in place one was still red: "you probably don't need this
+  tool" stood beside a relation the role may not read. The code was wrong there.
+- Found while reading its output: "none loses rows" beside a join with 10% of
+  its rows without a value, which an inner join drops too. It says now that each
+  finds one match for every value.
+- Compared with the snapshot and the tables' files by a script that shares no
+  code with `write.ts`: sixteen runs, 1,450 lines, all agree. The list of the
+  databases is in `acceptance/manual.json`.
+- Read once more before the commit: the SQL a line gives to paste named a column
+  such as `orderStatus` without the quotes it needs; the paths in it left
+  `context/` out; and one inferred join on an empty table hid that only declared
+  ones were measured. A test for each, then the code.
+- Sabotage, twenty, each red, and the same tests green with nothing changed:
+  see `acceptance/manual.json`.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  549 tests, 535 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those).
+- Commit: T15.2: `context/README.md` on every run, from the measurements (score 100)

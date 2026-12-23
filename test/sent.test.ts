@@ -87,7 +87,7 @@ test("--no-samples is accepted, changes nothing, and says so; with --with-sample
 });
 
 const DRY_RUN_FILE = "context/dry-run-payload.json";
-const dryRunLine = (file: string) => `dry run: nothing was sent; ${file} holds the request a run sends first. The second is written from the model's reply to the first, so it cannot be shown without the model.`;
+const dryRunLine = (file: string) => `dry run: nothing was sent; ${file} holds the request a run sends`;
 
 /** The body a dry run wrote, from cwd. */
 const written = (cwd: string, file: string) => JSON.parse(readFileSync(join(cwd, file), "utf8")) as { model: string; max_tokens: number; system: string; messages: { role: string; content: string }[] };
@@ -171,8 +171,8 @@ test("--hide keeps a column's values out of the request whatever would show them
 const CLEAN_URL = FIXTURE_URL.replace(/\/fixture$/, "/clean");
 const NO_KEY_LINE = "no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare";
 const noKeyLines = (joins: number) => [
-  `without a model: context/tables/ and context/snapshot.json written, with the ${joins} joins the schema's foreign keys declare measured`,
-  "not written: context/README.md and context/ENTITIES.md, what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+  `without a model: context/ written, with the ${joins} joins the schema's foreign keys declare measured`,
+  "not in it: what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
   "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
   "or with no key: have your coding agent answer the request npx dbtruth --dry-run writes, and run npx dbtruth --claims <file> with its answer; see https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model",
 ];
@@ -209,8 +209,13 @@ test("without a key a run makes no request, measures every declared join, writes
     const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
     assert.deepEqual(Object.keys(snapshot.verdicts).sort(), joins);
     assert.ok(Object.values(snapshot.verdicts).every((v) => v.status === "confirmed"), JSON.stringify(snapshot.verdicts));
-    assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["snapshot.json", "tables"]);
+    assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["README.md", "snapshot.json", "tables"]);
     assert.equal(readdirSync(join(cwd, "context", "tables")).length, 10, "one file per relation of clean");
+    // The file an agent is told to read first is there, and says what it is made of.
+    const readme = readFileSync(join(cwd, "context", "README.md"), "utf8");
+    assert.match(readme, /^Only joins the schema declares were measured, and each finds one match for every value\.$/m);
+    for (const id of joins) assert.match(readme, new RegExp(`^- ${id.slice("relationship:".length).replace("->", " -> ").replaceAll(".", "\\.")}(?:: [\\d.]+% of the rows have no \\w+)?$`, "m"), id);
+    assert.doesNotMatch(readme, /model|inferred/);
   } finally {
     api.stop();
   }
@@ -235,10 +240,7 @@ const AGENT_ANSWER = {
   ],
 };
 const claimsLine = (file: string) => `--claims ${file}: nothing is sent to a model; the run measures the claims in that file`;
-const fromAgentLines = (file: string) => [
-  `from ${file}: context/tables/ and context/snapshot.json written, every claim in it measured on the database`,
-  "not written: context/README.md and context/ENTITIES.md, which a run writes from a second request to the model; the per-table files hold what each table is for",
-];
+const fromAgentLine = (file: string) => `from ${file}: context/ written, every claim in that file measured on the database`;
 
 test("--claims measures the joins an agent's answer proposes, one no foreign key declares among them, and makes no request even with a key", { timeout: 60_000 }, async () => {
   const api = await fakeApi();
@@ -254,13 +256,14 @@ test("--claims measures the joins an agent's answer proposes, one no foreign key
     assert.ok(lines.includes(claimsLine("answer.md")), run.stderr);
     assert.ok(!lines.some((l) => l.startsWith("Sending to ")), run.stderr);
     assert.match(run.stderr, /^  orders\.customer_id->customers\.id  hit rate 88\.0%$/m);
-    assert.deepEqual(lines.slice(-2), fromAgentLines("answer.md"));
+    assert.equal(lines.at(-1), fromAgentLine("answer.md"));
     assert.equal(run.stdout, "");
     const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
     assert.deepEqual(Object.keys(snapshot.verdicts), ["relationship:orders.customer_id->customers.id"], "the answer's claims, and only those");
     assert.equal(snapshot.verdicts["relationship:orders.customer_id->customers.id"]!.status, "broken");
     assert.match(readFileSync(join(cwd, "context", "tables", "orders.md"), "utf8"), /^One row per order a customer placed\. \(inferred\)$/m);
-    assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["snapshot.json", "tables"], "no README.md or ENTITIES.md");
+    assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["README.md", "snapshot.json", "tables"], "no ENTITIES.md, since the answer names none");
+    assert.match(readFileSync(join(cwd, "context", "README.md"), "utf8"), /^- orders\.customer_id -> customers\.id: 440 of 500 match, the others above the highest key \(inferred\)$/m);
   } finally {
     api.stop();
   }

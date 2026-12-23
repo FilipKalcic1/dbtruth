@@ -254,16 +254,15 @@ const WEIGHED = { ...cannedClaims, relationships: [...cannedClaims.relationships
 const arms = (query: string) => [...query.matchAll(/max\("id"\) AS hi FROM "public"\."(\w+)"/g)].map((m) => m[1]);
 
 test("the fixture's inferred quantity join is confirmed, and says it would also match its 5 other dense keys", LIMIT, async () => {
-  const { verified, err, requests, file } = await offline(FIXTURE_URL, WEIGHED);
+  const { verified, err, file } = await offline(FIXTURE_URL, WEIGHED);
   const { status, measurement } = verified.verdicts[relationshipId(QUANTITY)]!;
   assert.deepEqual([status, pick(measurement.numbers, ["total", "hits", "hit", "candidates", "alsoFits"])], ["confirmed", { total: 1200, hits: 1200, hit: 1, candidates: 5, alsoFits: 5 }]);
   assert.deepEqual(arms(measurement.query), ["customers", "order_items", "orders", "products_legacy", "vehicles"], "every integer key but the target: cars is empty, and events has two columns");
   assert.ok(err.includes("relationships: 2 confirmed, 1 on weak evidence, 1 broken, 2 rejected, 0 unverifiable, 1 empty"), err.join("\n"));
   const line = "- order_items.quantity -> products.id: confirmed on weak evidence, 100.0% of 1200 sampled rows match, but the same values would also match 5 other keys, so the match alone does not prove this join (inferred).";
   for (const table of ["order_items", "products"]) assert.ok(file(`tables/${table}.md`).split("\n").includes(line), `${table}.md`);
-  // Prompt B, which writes README.md, is told the same.
-  const told = JSON.parse((JSON.parse(requests[1]!) as { messages: { content: string }[] }).messages[0]!.content) as Verified;
-  assert.equal(told.verdicts[relationshipId(QUANTITY)]!.measurement.numbers.alsoFits, 5);
+  // And the README lists it apart from the joins that hold.
+  assert.match(file("README.md"), /^## Joins that match, perhaps by chance \(1\)\n\n.*\n\n- order_items\.quantity -> products\.id: fits 5 other keys too \(inferred\)$/m);
 });
 
 test("a declared foreign key is never weighed, whatever basis the claim gives it", LIMIT, async () => {

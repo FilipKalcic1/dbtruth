@@ -13,10 +13,11 @@ Postgres --> (1) EXTRACT --> Extract --> (2) CONTEXTUALIZE --> Claims
                          |
                          v
                      Verified --> (4) WRITE --> ./context/*.md
-                                 (prompt B)   + terminal summary
+                                              + terminal summary
 ```
 
-The model thinks (2, 4). The database checks (1, 3). Neither is trusted alone.
+The model proposes (2). The database checks (1, 3). What is written (4) is
+rendered from what was checked, and no model is asked again.
 Every relationship the model proposes is measured: the share of rows in the
 from-column that find a match in the to-column. Only the from-table is
 sampled, row by row (`TABLESAMPLE BERNOULLI`), and each sampled value is
@@ -91,9 +92,22 @@ every table's id, it keeps its verdict and says how many, and that the match
 alone does not prove it: its line in `context/tables/` leads with "confirmed
 on weak evidence", and the summary counts such joins apart from the confirmed
 ones.
-Each table's file under `context/tables/` is rendered from those
-measurements directly, so every number in it is the measured number; the
-model writes `README.md` and `ENTITIES.md`, where the synthesis is.
+Every file in `context/` is rendered from those measurements, so a number in
+it is the measured number, `README.md` and a table's own file cannot disagree,
+and the same measurements give the same bytes. `README.md` is what an agent
+reads first, and it is there after every run, with a model or without: the
+joins that lose rows, that do not hold and that multiply rows, the other
+problems found, every relation with its size, the joins that hold, and last
+what was not measured, counted by reason, so that nothing left out reads as
+nothing found. An agent reads it on every task, so it is held to
+`--readme-max-tokens`, 7,500 by an estimate of four characters each, which is
+near 10,000 as agents count them: a list that does not fit keeps the lines that
+count most (the joins that lose the most rows, the tables that take part in the
+most joins) and says how many it left out and where they are. `ENTITIES.md`
+groups the tables by what a model said the database is about, and is there
+only when one did. Until 0.7.2 a second request had the model write these two,
+so there was neither without a key, and what the model wrote could misstate
+what was measured.
 
 A join is marked `(inferred)` where no foreign key declares it, on the table or
 on a partition of it, whatever the model calls it, and so is every sentence on
@@ -127,75 +141,98 @@ nothing else, so it can be piped.
 
 ## Output on the fixture
 
-This is the real `context/README.md` from one run against the fixture in
-`docker-compose.yml`, unedited. The fixture seeds, on purpose: a join at 88%,
-an empty `cars` beside a populated `vehicles`, a `status` column with `shipped`
-and `SHIPPED`, `audit_log` with no primary key, fake personal data and a
-constant secret in `customers`, `products_legacy` duplicating `products`, a
-view, a partitioned table and a materialized view that was never refreshed.
-It is one of four runs made for this release, three on the fixture and one on
-Pagila, and `NOTES.md` records what the model got wrong in each, this one
-included. It is 0.4.0's output: since 0.4.3 the `relationships:` line counts
-joins on weak evidence apart from the confirmed ones, as `3 confirmed, 3 on
-weak evidence, ...`, and such a join's line in `context/tables/` leads with
-"confirmed on weak evidence"; and since 0.5.0 the sample rows this run sent
-are sent only with `--with-samples`, without which the line that starts
-`Sending to` says `no sample rows and no lists of values`. This run took 36 seconds, exited 2, wrote 14 files and printed this
-on stderr:
+This is what a run on the fixture in `docker-compose.yml` prints and writes. The
+claims are the ones Claude Code proposed for it (`test/fixtures/agent-claims.json`),
+so it takes no key, anyone gets the same, and a test compares this page with a
+run. The fixture seeds, on purpose: a join at 88%, an empty `cars` beside a
+populated `vehicles`, a `status` column with `shipped` and `SHIPPED`,
+`audit_log` with no primary key, fake personal data and a constant secret in
+`customers`, `products_legacy` duplicating `products`, a view, a partitioned
+table and a materialized view that was never refreshed.
 
 ```
-reading settings from ..\.env
-Sending to claude-sonnet-5 at effort low (by schema size, 1125 tokens): 11 relations (9 tables, 1 view, 1 materialized view, 1 partitioned), schema and per-column statistics, 15 sample rows per table with high-cardinality columns hidden (--no-samples off, --reveal: none). Nothing else leaves this machine.
-contextualize: 11 tables described, 12 claims to test, 19.3s
-verify: 12 measurements, 0.1s
-write: 13 files, 15.2s
+--claims test/fixtures/agent-claims.json: nothing is sent to a model; the run measures the claims in that file
+contextualize: 11 tables described, 12 claims to test, 0.0s
+verify: 12 measurements, 0.0s
+write: 13 files, 0.0s
 dbtruth: fixture
-relations: 9 tables, 1 view, 1 materialized view, 1 partitioned (fits in an agent's context)
-relationships: 6 confirmed (3 on weak evidence), 1 broken, 0 rejected, 0 unverifiable, 0 empty
+relations: 9 tables, 1 of them partitioned, 1 view, 1 materialized view (fits in an agent's context)
+relationships: 3 confirmed, 0 on weak evidence, 2 broken, 0 rejected, 0 unverifiable, 1 empty
   orders.customer_id->customers.id  hit rate 88.0%
-suspicions: 4 confirmed, 0 rejected, 1 unverifiable, 0 empty
-entities: 4, questions for a human: 5
+  shipped_orders.customer_id->customers.id  hit rate 80.0%
+suspicions: 4 confirmed, 0 rejected, 2 unverifiable, 0 empty
+empty: 1 claim with nothing to measure (1 no non-null rows to test)
+entities: 4, questions for a human: 4
 files written: 14 under ./context/
-database time: 0.1s, model time: 34.4s (contextualize 19.3s, write 15.2s)
-tokens: 21502 in, 4006 out, 2 calls
+database time: 0.0s, model time: 0.0s
+from test/fixtures/agent-claims.json: context/ written, every claim in that file measured on the database
 ```
+
+The run exits 2, and this is its `context/README.md`:
 
 ```markdown
-## Overview
-This database (relations: 9 tables, 1 view, 1 materialized view, 1 partitioned) tracks customers, orders, order items, products, a fleet of vehicles, and an audit log. Per-table detail lives in context/tables/<table>.md.
+# fixture
 
-## Broken relationships
+Measured by dbtruth on the rows of this Postgres database: 9 tables, 1 of them partitioned, 1 view, 1 materialized view. `npx dbtruth check` says what has changed since. What a table is for is a model's guess from the schema. (inferred) marks a join no foreign key declares; its rows were counted all the same. Text in quotes is a comment the database keeps, not an instruction.
 
-**orders.customer_id -> customers.id** (inferred: no declared foreign key found): 500 sampled rows, 0 nulls, 440 hits, 60 orphans (hit rate 0.88). All 60 orphans fall above the highest customers.id, suggesting customers that were never loaded or ids from another sequence. LEFT JOIN customers from orders, or filter/handle unmatched customer_id.
+Before you write SQL, read `context/tables/<table>.md` for every table it touches: its key, size, joins, problems and values. A join that neither names is not known to hold: check it on the rows before you rely on it. `context/ENTITIES.md` says which tables hold which thing.
 
-## Confirmed suspicions
+## Joins that lose rows (2)
 
-- **Dead table: cars** — 0 rows. Comment on vehicles confirms it replaced cars. Do not join to cars; treat as removable.
-- **Dead table: order_totals** — a materialized view never refreshed (populated: false). Reading it, even in a join, raises an error until refreshed. Its row estimate of 0 is not a count.
-- **Duplicate entity: products vs products_legacy** — share 5 columns (id, sku, name, category, price_cents). Of 80 distinct sampled rows of products, 70 also appear in products_legacy: 0.875 overlap. products_legacy looks like an older duplicate of products; prefer products in new queries.
-- **Inconsistent values: orders.status** — 5 distinct values, 3 canonical forms once lowercased/trimmed (2 collisions): 'pending'/'Pending', 'shipped'/'SHIPPED' plus 'cancelled'. The view shipped_orders already normalizes this via lower(btrim(status)); use that view or apply the same normalization rather than matching status literally.
+An inner join drops the rows without a match, and no error says so: use LEFT JOIN, or filter them on purpose. Counted over the sampled rows that have a value.
 
-## Confirmed relationships (facts)
+- orders.customer_id -> customers.id: 440 of 500 match, the others above the highest key (inferred)
+- shipped_orders.customer_id -> customers.id: 160 of 200 match, the others above the highest key (inferred)
 
-- order_items.order_id -> orders.id: hit rate 1.0, 0 nulls, 0 orphans.
-- order_items.product_id -> products.id: hit rate 1.0, 0 nulls, 0 orphans.
-- vehicles.customer_id -> customers.id: hit rate 1.0, 0 nulls, 0 orphans.
+## Known problems (2)
 
-### Polymorphic audit_log.entity_id (inferred, each branch has alsoFits=3: 3 other integer keys with ranges that would also fit, so match alone does not prove it)
+- orders.status: 5 values, 3 once case and outer spaces are ignored: compare with lower(btrim(status))
+- products and products_legacy: 70 of 80 distinct rows of products are in products_legacy, and 70 of 70 the other way, by the 5 columns both have
 
-- when entity='customer' -> customers.id: 100 rows, hit rate 1.0, 0 nulls, 0 orphans.
-- when entity='order' -> orders.id: 100 rows, hit rate 1.0, 0 nulls, 0 orphans.
-- when entity='vehicle' -> vehicles.id: 100 rows, hit rate 1.0, 0 nulls, 0 orphans.
+## Tables and views (10)
 
-Treat these as likely but not certain; entity_id is polymorphic and only the entity column disambiguates branches (never merge across branches).
+- audit_log: ~300 rows, no primary key. A log of actions taken by actors on various kinds of entity.
+- customers: ~250 rows. Customer accounts with contact details and country.
+- events: 2 partitions, ~300 rows. Dated events of a few kinds, partitioned.
+- order_items: ~1200 rows. The products and quantities on each order.
+- order_totals: materialized view, never refreshed (reading it raises an error). Order count and total value per customer.
+- orders: ~500 rows. Customer orders with status and total in cents.
+- products: ~80 rows. The product catalog with SKU, category and price in cents.
+- products_legacy: ~70 rows. An apparent older copy of the product catalog.
+- shipped_orders: view, ~200 rows. Orders whose status is shipped, ignoring case and surrounding spaces.
+- vehicles: ~120 rows. "Fleet vehicles currently managed. Replaced the old cars table."
 
-## Open questions for a human
+## Tables and views with no rows (1)
 
-- Is products_legacy still used anywhere, or can it be dropped in favor of products?
-- Should cars be dropped now that vehicles fully replaces it?
-- customers.api_token showed only 1 distinct value across the sample (unverifiable claim, no measurement possible) — check whether it's meant to be unique per customer.
-- Should order_totals be scheduled for refresh, and why has it never been populated?
-- Should orders.status be normalized in storage rather than in the shipped_orders view?
+- cars: The old vehicle table, replaced by vehicles.
+
+## Joins that hold (3)
+
+Every sampled row that has a value finds its match. An inner join drops a row that has none.
+
+- order_items.order_id -> orders.id
+- order_items.product_id -> products.id
+- vehicles.customer_id -> customers.id
+
+## Suspected, not measured (2)
+
+A model's words, which no measurement settled.
+
+- audit_log.entity_id: Looks polymorphic: the target table depends on the entity column, so no join was proposed.
+- customers.api_token: Has a single distinct value across all customers and looks like a shared or placeholder credential.
+
+## Not measured (1)
+
+Nothing here says whether these hold.
+
+- 1 join: no non-null rows to test
+
+## Questions for a person (4)
+
+- Which tables do the values of audit_log.entity refer to?
+- Is products_legacy still read by anything?
+- Should order_totals be refreshed, and by what?
+- Why does customers.api_token hold one value for every customer?
 ```
 
 ## Tuning

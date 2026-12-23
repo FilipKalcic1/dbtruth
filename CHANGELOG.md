@@ -5,6 +5,29 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 
 ## Unreleased
 
+- **Every run writes `context/README.md`**, the file an agent reads first, with
+  an API key, with `--claims` or with neither, and on a database of any size.
+  Up to 0.7.2 the model wrote it in a second request, so without a key there was
+  none, and the line `init` gives for `CLAUDE.md` pointed at nothing. dbtruth
+  writes it now, from what was measured: the joins that lose rows, that do not
+  hold and that multiply rows; the other problems found; every table with its
+  size; the joins that hold; and what was not measured. It cannot say other
+  numbers than the tables' own files do.
+- It is kept short enough for an agent's tool to read whole, about 10,000
+  tokens (`--readme-max-tokens`, new): in a large database a list that does not
+  fit keeps the lines that count most, and says how many it left out and where
+  they are.
+- **A run makes one request to the model, not two**, so it costs less, takes
+  about 40% less time, and `--dry-run` shows everything it sends. What was
+  measured is no longer sent. The model's advice across tables, in its own
+  words, is gone with it.
+- `context/ENTITIES.md` is there when a model or your agent said what the
+  database is about, with `--claims` too, and is written from what it said.
+- The relations' count reads `9 tables, 1 of them partitioned, 1 view`, where
+  `9 tables, 1 view, 1 partitioned` read as one relation more.
+- In a table's file a share is never rounded to none or to all: 4,999 of 5,000
+  is `over 99.9%`, not `100.0%`. And the SQL a line gives to paste has the quotes
+  that a name such as `orderStatus` needs.
 - A join that most rows fail is in the files of both its tables, with its
   numbers. Up to 0.7.2 it was left out, so an agent that joined on the names
   lost those rows without a word: on a real ERP database that was 52 joins,

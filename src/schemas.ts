@@ -1,5 +1,5 @@
-// schemas.ts: the four objects that flow through the loop, the zod schemas for
-// the two the model produces (Claims, Files), the one for the snapshot, which
+// schemas.ts: the four objects that flow through the loop, the zod schema for
+// the one the model produces (Claims), the one for the snapshot, which
 // dbtruth reads back, and the one for what check reports, which --json
 // prints.
 
@@ -176,6 +176,11 @@ export function sqlString(value: string): string {
   return /[\r\n]/.test(value) ? `E'${quoted.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n")}'` : `'${quoted}'`;
 }
 
+/** A column's name as SQL takes it: in quotes where the server would read another without them, as of one with a capital letter. */
+export function sqlName(name: string): string {
+  return /^[a-z_][a-z0-9_$]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+}
+
 const ClaimsShape = z.object({
   entities: z.array(EntitySchema).default([]),
   tables: z.array(TableMeaningSchema).default([]),
@@ -324,12 +329,13 @@ export type Verified = {
   verdicts: Record<string, Verdict>;
   fitsInContext: boolean;
   tables: TableFacts[];
+  /** the relations left out, over the budget or to fit the model's input; absent when none was */
+  skipped?: string[];
 };
 
-// ---------- Files: markdown for the agent (trusted) ----------
+// ---------- Files: markdown for the agent ----------
 
-/** The two files the model writes. The per-table files are rendered from Verified, not asked of it. */
-export const FilesSchema = z.object({ "context/README.md": z.string(), "context/ENTITIES.md": z.string() });
+/** What write.ts renders from Verified: each file's text by its path. */
 export type Files = Record<string, string>;
 
 // ---------- Snapshot: Verified as check reads it back (untrusted: a pull request can edit it) ----------

@@ -79,7 +79,7 @@ For a server that is not on your machine, end the URL with
 | You have | Do this | You get |
 |---|---|---|
 | Claude Code, no API key | Ask it: *Build context/ for this database with dbtruth. I have no API key.* | The joins your schema declares and the ones Claude proposes beyond them, measured, on the plan you already have |
-| An [Anthropic API key](https://console.anthropic.com) | `npx dbtruth` | The same, and a summary of the whole database; about $0.10 to $0.25 a run for up to 30 tables |
+| An [Anthropic API key](https://console.anthropic.com) | `npx dbtruth` | The same, from one request to the API; under $0.25 a run for up to 30 tables |
 | Neither | `npx dbtruth` | The joins your foreign keys declare, measured |
 
 A run that exits with `2` has not failed: it found something your agent must know before it writes SQL. If a command stops with a message, look it up in [Troubleshooting](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#troubleshooting).
@@ -90,7 +90,7 @@ Claude Code can be the model, and so can [any other agent](https://github.com/Fi
 
 ### What you get
 
-`context/`: plain Markdown, to commit next to your code. `context/README.md` and `context/ENTITIES.md` are the model's summary of the verdicts, and can misstate what they summarize. What was measured is in the numbers of the files in `context/tables/` and in each verdict's numbers and query in `context/snapshot.json`: check a surprising statement there.
+`context/`: plain Markdown, to commit next to your code. Your agent reads `context/README.md` first: the joins that lose or multiply rows, every table with its size, the joins that hold, and what was not measured. Then it reads the file in `context/tables/` of each table it touches. dbtruth writes them all from the measurements, with a model or without, so no two of them disagree. Each verdict's numbers and query are in `context/snapshot.json`.
 
 This is `context/tables/orders.md`, as a run on [the test database](#try-it-without-your-own-database) writes it. Every join and every problem in it was measured on the rows, *confirmed* and **BROKEN** follow from the numbers by fixed rules, and *inferred* marks the model's reading of your schema:
 
@@ -185,7 +185,7 @@ The same goes for what this page promises. All of it, as the code does it, is in
 | We promise | Check it |
 |---|---|
 | **It cannot change your data.** Every statement runs in a read-only transaction that is rolled back at once. The first tries to create a table, to see your server refuse it. | Connect as [a role that can only read](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#a-role-that-can-only-read): then your database refuses a write, whoever sends it. |
-| **It sends no row and no value by default.** The first request holds the schema (names, types, keys, comments, view definitions) and statistics per column; the second, what was measured. | `npx dbtruth --dry-run` writes the first request to `context/dry-run-payload.json` and sends nothing. |
+| **It sends no row and no value by default.** The one request to the model holds the schema (names, types, keys, comments, view definitions) and statistics per column. | `npx dbtruth --dry-run` writes that request to `context/dry-run-payload.json` and sends nothing. |
 | **No key, no model.** Without `ANTHROPIC_API_KEY` a run sends nothing but its queries to your database. **`check`, the GitHub Action and the MCP server make no model calls.** | The tests put a stand-in where the API would be, and it hears nothing from [a run without a key](https://github.com/FilipKalcic1/dbtruth/blob/main/test/sent.test.ts), [`check`](https://github.com/FilipKalcic1/dbtruth/blob/main/test/remeasure.test.ts) or [the MCP server](https://github.com/FilipKalcic1/dbtruth/blob/main/test/mcp.test.ts). |
 | **It contacts nothing else.** No telemetry, no account, no server of ours. | One file opens [the database](https://github.com/FilipKalcic1/dbtruth/blob/main/src/safety.ts), one [the API](https://github.com/FilipKalcic1/dbtruth/blob/main/src/model.ts), and [a test](https://github.com/FilipKalcic1/dbtruth/blob/main/test/structure.test.ts) fails if any other could. |
 | **It goes easy on your database.** One connection, one query at a time: each is stopped after 10 seconds, and no measurement starts once 90 seconds are spent. | Watch it in `pg_stat_activity`, where its connection is named `dbtruth`. Both limits have a flag: `npx dbtruth --help`. |

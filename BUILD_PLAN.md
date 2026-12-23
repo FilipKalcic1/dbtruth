@@ -3920,6 +3920,7 @@ unchanged (manual: how many claims).
 | `package.json`, `package-lock.json` (every package at one version), `scripts/pack-smoke.mjs` | T13.1 |
 | `.github/workflows/release.yml` (three jobs), `test/ci.test.ts` | T13.2 |
 | `src/safety.ts` (`resolveDatabaseUrl`) | T13.3 |
+| `src/write.ts` (every file rendered, `README.md` and `ENTITIES.md` among them), `src/prompts/write.md` (removed), `src/config.ts` (`readmeMaxTokens`), `test/contextreadme.test.ts`, `test/verified.ts` | T15.1, T15.2 |
 
 ## Appendix B: `structure.test.ts` dependency map after this plan
 
@@ -3933,7 +3934,7 @@ extract.ts     safety, config, schemas
 contextualize.ts model, schemas
 verify.ts      safety, schemas, config
 verdict.ts     config, schemas
-write.ts       model, schemas
+write.ts       schemas                     (model too, for its types, until T15.2)
 schemas.ts     (none)
 doctor.ts      safety, model, config
 snapshot.ts    schemas, config
@@ -3943,9 +3944,8 @@ mcp.ts         config, safety, extract, verify, verdict, schemas, snapshot,
 ```
 
 Add two assertions: `check.ts`, `snapshot.ts` and `mcp.ts` never import
-`model`; only `mcp.ts` imports the MCP SDK. (`write.ts` imports `model` for types
-only, which TypeScript erases, so `mcp.ts` importing `confine` from `write.ts`
-loads nothing from the Anthropic SDK at runtime.)
+`model`; only `mcp.ts` imports the MCP SDK. (`write.ts` imported `model` for types
+only, which TypeScript erases, until T15.2; since then it imports it for nothing.)
 
 ## Appendix C: new tunables in `config.ts`
 
@@ -3959,6 +3959,7 @@ flag (R5).
 | `weakEvidenceMaxCandidates` | 50 | integer, at least 0 (0 disables) | T2.2 |
 | `checkHitRateTolerance` | 0.01 | 0 to 1 | T3.2 |
 | `mcpCallBudgetSeconds` | 20 | above 0 | T5.1 |
+| `readmeMaxTokens` | 7,500 | integer, at least 1,000 | T15.2 |
 
 ## Appendix D: draft of `skills/dbtruth/SKILL.md`
 

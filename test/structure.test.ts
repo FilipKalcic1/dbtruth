@@ -36,11 +36,11 @@ test("dependency direction matches the spec", () => {
     "contextualize.ts": ["model", "schemas"],
     "verify.ts": ["safety", "schemas", "config"],
     "verdict.ts": ["config", "schemas"],
-    "write.ts": ["model", "schemas"],
+    "write.ts": ["schemas"],
     "schemas.ts": [],
     "doctor.ts": ["safety", "model", "config"],
     "snapshot.ts": ["schemas", "config"],
-    // safety for the Db type only, as write.ts imports model for its types.
+    // safety for the Db type only.
     "check.ts": ["schemas", "config", "extract", "verify", "verdict", "snapshot", "safety"],
     // safety for the Connection type only.
     "mcp.ts": ["config", "safety", "extract", "verify", "verdict", "schemas", "snapshot", "check", "write"],
@@ -130,7 +130,7 @@ test("no module of src/ opens a connection of its own, and git is the only progr
 });
 
 test("mcp.ts never loads model.ts at run time", () => {
-  // Through the modules it imports for more than types, which TypeScript erases: write.ts imports model's types only.
+  // Through the modules it imports for more than types, which TypeScript erases.
   const loads = (file: string) => [...readFileSync(join(srcDir, file), "utf8").matchAll(/^import (?!type )[^;]*?from\s+["']\.\/([a-z]+)\.js["']/gm)].map((m) => `${m[1]}.ts`);
   const reached = new Set(["mcp.ts"]);
   for (const file of reached) for (const dep of loads(file)) reached.add(dep);

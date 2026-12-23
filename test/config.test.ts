@@ -86,3 +86,11 @@ test("mcpCallBudgetSeconds is 20 by default, above 0, from DBTRUTH_MCP_CALL_BUDG
   assert.equal(resolveConfig({ DBTRUTH_MCP_CALL_BUDGET_SECONDS: "5" }, { mcpCallBudgetSeconds: "0.001" }).mcpCallBudgetSeconds, 0.001, "the flag wins, and a millisecond is allowed");
   assert.throws(() => resolveConfig({}, { mcpCallBudgetSeconds: "0" }), /^Error: DBTRUTH_MCP_CALL_BUDGET_SECONDS \/ --mcp-call-budget-seconds: 0 is below the minimum 0\.001$/, "a call with no time measures nothing");
 });
+
+test("readmeMaxTokens is 7,500 by default, a whole number of at least 1,000, from DBTRUTH_README_MAX_TOKENS or --readme-max-tokens", () => {
+  assert.equal(config.readmeMaxTokens, 7_500);
+  assert.equal(resolveConfig({ DBTRUTH_README_MAX_TOKENS: "3000" }).readmeMaxTokens, 3_000);
+  assert.equal(resolveConfig({ DBTRUTH_README_MAX_TOKENS: "3000" }, { readmeMaxTokens: "20000" }).readmeMaxTokens, 20_000, "the flag wins");
+  assert.throws(() => resolveConfig({}, { readmeMaxTokens: "999" }), /^Error: DBTRUTH_README_MAX_TOKENS \/ --readme-max-tokens: 999 is below the minimum 1000$/, "under that its headings alone would not fit");
+  assert.throws(() => resolveConfig({ DBTRUTH_README_MAX_TOKENS: "2500.5" }), /must be a whole number/);
+});

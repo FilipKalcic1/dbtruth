@@ -27,6 +27,7 @@ export type Config = {
   duplicateOverlap: number;
   checkHitRateTolerance: number;
   fitsInContextTokens: number;
+  readmeMaxTokens: number;
   modelMaxOutputTokens: number;
   modelMaxInputTokens: number;
   modelEffort: Effort | "auto";
@@ -113,8 +114,15 @@ export const config: Config = {
   // do not need this tool. Too low: never said. Too high: said for schemas an agent cannot hold.
   fitsInContextTokens: 20_000,
 
+  // The most tokens context/README.md takes, estimated from characters: a list that does not fit is cut to the lines
+  // that count most, and says how many it left out. An agent reads the file whole on every task, and names cost it a
+  // quarter to a half more tokens than the estimate, so the default stays near the 10,000 at which Claude Code warns of
+  // an answer and other agents cut one. Too low: most tables are missing from the list. Too high: the agent's tool cuts
+  // the file, and does not say of what.
+  readmeMaxTokens: 7_500,
+
   // Output token ceiling for one model reply, streamed.
-  // Too low: the write step is cut off on databases with many tables. Too high: nothing, it is a ceiling.
+  // Too low: the reply, which describes every table, is cut off on a database with many. Too high: nothing, it is a ceiling.
   modelMaxOutputTokens: 64_000,
 
   // Input token ceiling for one model call, estimated from characters. Above it, sample rows are dropped,
@@ -199,6 +207,7 @@ export const overridable = [
   { path: "duplicateOverlap", env: "DBTRUTH_DUPLICATE_OVERLAP", flag: "duplicate-overlap", min: 0, max: 1 },
   { path: "checkHitRateTolerance", env: "DBTRUTH_CHECK_HIT_RATE_TOLERANCE", flag: "check-hit-rate-tolerance", min: 0, max: 1 },
   { path: "fitsInContextTokens", env: "DBTRUTH_FITS_IN_CONTEXT_TOKENS", flag: "fits-in-context-tokens", min: 0 },
+  { path: "readmeMaxTokens", env: "DBTRUTH_README_MAX_TOKENS", flag: "readme-max-tokens", min: 1_000, integer: true },
   { path: "modelMaxOutputTokens", env: "DBTRUTH_MODEL_MAX_OUTPUT_TOKENS", flag: "model-max-output-tokens", min: 1, integer: true },
   { path: "modelMaxInputTokens", env: "DBTRUTH_MODEL_MAX_INPUT_TOKENS", flag: "model-max-input-tokens", min: 1, integer: true },
   { path: "effortBands.low", env: "DBTRUTH_EFFORT_LOW_UP_TO_TOKENS", flag: "effort-low-up-to-tokens", min: 0 },

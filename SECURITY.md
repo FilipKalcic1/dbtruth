@@ -13,8 +13,8 @@ send nothing to it;
 `doctor` asks it only whether the key works with the model, by the model's
 name.
 
-**By default** the first request describes the database by its schema and
-statistics, with no sample rows and no lists of values:
+**By default** the one request to the model describes the database by its
+schema and statistics, with no sample rows and no lists of values:
 
 - the database's name (never its URL, host, user or password);
 - for each relation: its name, schema and kind, its comment, the SQL of a
@@ -46,20 +46,16 @@ condition counted on it. The same flag works for `check` and `mcp`, and the
 snapshot records it so that `check` hides the column again. `dbtruth mcp`
 answers with no values at all unless it was started with `--with-samples`.
 
-**The second request** writes `context/README.md` and `context/ENTITIES.md`
-from the model's answer to the first: what it claimed, each claim's verdict
-with its numbers (counts, rates, and for a table suspected dead the age in
-days of its newest row) and the query that measured it, and each relation's
-name, kind, comment, size, primary key and the value lists the first request
-carried. No sample row, and no value the first request did not carry.
+**Nothing else.** What was measured is not sent: `context/` is written from it
+on your machine. Only a reply that is not the JSON asked for is answered, once,
+with that reply and what is wrong with it.
 
 **Every request's headers**, set by the Anthropic SDK: the key, the API
 version, and the SDK's version, the operating system, the CPU architecture
 and the Node version.
 
-**See it first.** `npx dbtruth --dry-run` writes the first request's body to
-`context/dry-run-payload.json` and sends nothing; the second cannot be shown
-before the model answers the first.
+**See it first.** `npx dbtruth --dry-run` writes the request's body to
+`context/dry-run-payload.json` and sends nothing.
 
 ## What is never sent
 

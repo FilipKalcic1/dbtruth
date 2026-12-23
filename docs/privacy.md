@@ -79,16 +79,15 @@ date it ages a table by, and no condition counted on it. Its name, type,
 null rate and distinct count are still sent, as for any column. Use it for a
 column with few values that are still nobody's business, such as a
 diagnosis or a customer's status. The run says which columns it hid on the
-line before the first request, warns of a name that matches no column, and
+line before the request, warns of a name that matches no column, and
 records them in `context/snapshot.json`, so that `check` hides them again;
 `check` and `mcp` take `--hide` too.
 
 **Without a key nothing is sent.** With no `ANTHROPIC_API_KEY`, a run makes
 no request to the API at all. It reads the database as any run does,
-measures the joins the schema's foreign keys declare, and writes
-`context/tables/` and `context/snapshot.json`; what needs the model,
-`context/README.md`, `context/ENTITIES.md`, what each table is for, the joins
-no key declares and the suspicions, is not written, and the run says so.
+measures the joins the schema's foreign keys declare, and writes `context/`;
+what needs the model, what each table is for, the joins no key declares and
+the suspicions, is not in it, and the run says so.
 
 **With `--claims` nothing is sent either.** A run given `--claims <file>`
 reads what to measure from that file, written by your own coding agent from
@@ -98,21 +97,17 @@ subscription, under that service's terms; dbtruth sent nothing.
 [No API key: your agent as the model](agents.md#no-api-key-your-agent-as-the-model)
 has the steps.
 
-**See it before it is sent.** `npx dbtruth --dry-run` does everything a run
-does up to its first request, then writes that request's body to
-`context/dry-run-payload.json` (or `--dry-run=<file>`) and sends nothing: no
-request of any kind reaches the API, and no key is needed. The body is built
+**See it before it is sent.** A run makes one request to the model.
+`npx dbtruth --dry-run` does everything a run does up to it, then writes its
+body to `context/dry-run-payload.json` (or `--dry-run=<file>`) and sends
+nothing: no request of any kind reaches the API, and no key is needed. The body is built
 by the same function the real request is, so the file is exactly what the
 Anthropic SDK is handed; the SDK adds `"stream": true`, and its headers carry
 the key and its own version, the operating system, the CPU architecture and
-the Node version. Add `--with-samples` to see what that flag adds. A run sends
-a second request, to write `context/README.md` and `context/ENTITIES.md`,
-which is made from the model's reply to the first and so cannot be shown
-before it: it carries what the model claimed, each claim's verdict with its
-numbers (counts, rates, and for a table suspected dead the age in days of its
-newest row) and the query that measured it, and each relation's name, kind,
-comment, size, primary key and the value lists the first request carried. No
-sample row, and no value the first request did not carry.
+the Node version. Add `--with-samples` to see what that flag adds. What was
+measured is not sent: `context/` is written from it on your machine. Only a
+reply that is not the JSON asked for is answered, once, with that reply and
+what is wrong with it.
 
 **Disclosure.** Before the first API call the CLI prints one line stating what
 is being sent: the model and effort, the number of relations, and whether any
