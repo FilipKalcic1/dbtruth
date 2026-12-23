@@ -5071,6 +5071,46 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     measured. No setting for the 160 characters: a format, like the ten names in
     the summary.
 
+- **T15.3: values spelled in several ways are found on every run.**
+  `inconsistentColumns` in `extract.ts` looks for them once the claims are
+  measured, and `verifyFound` measures what it finds as a claim.
+  - **Why.** In a test on a shop's database, 30 questions with verified answers
+    asked of agents that could not query it, all seven wrong answers without
+    dbtruth came from a status or a payment method they knew one spelling of. A
+    run without a key said nothing of either column, and a run with one could
+    only guess: since 0.5.0 a model is shown no values unless asked to. The rows
+    tell, with no one to suspect them. The other suspicions are not like that:
+    that two tables hold the same thing, or that one is dead, is a reading of
+    names and has to be proposed.
+  - **What it finds, measured.** The fixture's one, both of the messy shop's, all four
+    of a rental company's 12 tables, and on Dolibarr's 418 tables two: a mailbox
+    called `INBOX` and `Inbox`, and a last name. Nothing false. Without the bound
+    of a column a condition can name (few values, none long, repeated) there were
+    six more there, all of them labels and free text nobody filters by.
+  - **One statement for a table, grouped, not a distinct count for each column.** The
+    sample is grouped by each column in one pass (`GROUPING SETS`) and only the few
+    values left are normalized: 25 ms for five columns of 50,000 rows, where a
+    sorted distinct count for each took 117. On the 418 tables the whole search
+    took under 0.2 seconds.
+  - **It is a suspicion like any other**, so it is in the snapshot, `check` measures it
+    again, and a run exits 2 for it. Its detail is empty: no model said anything,
+    so its line ends with the numbers and no mark of a guess.
+  - **Tests changed.** Those that ran on the fixture and allowed only the claims given.
+    Where that is the point, the copy they run on has one spelling of each status
+    (`ONE_SPELLING` in `test/copies.ts`): `a missing key claimed of the fixture's
+    view` in `test/integration.test.ts`; `A3 a run given guesses` in
+    `test/keys.test.ts`; `a snapshot with no claims` in `test/remeasure.test.ts`;
+    four in `test/sent.test.ts`; the copies of `test/period.test.ts`. Three name
+    the column beside the claims: `every full run writes context/snapshot.json`,
+    `check profiles only the relations its claims name`, and `--claims measures the
+    joins an agent's answer proposes`. The lines a run without a key prints have
+    their new words there too.
+  - **Deliberately not done.** `check` does not search: it compares what was claimed,
+    and a column found since would be a finding of a new run. No other
+    normalization, of accents or inner spaces: `lower(btrim())` is what the files
+    tell an agent to write. A search cut short by the budget is not reported: the
+    README claims no column clean.
+
 - **T15.5: the rows a join multiplies are counted without an index, said when they
   were not, and watched by `check`.**
   - **Why.** The README of `context/` lists the joins that hold, so what is not

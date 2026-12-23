@@ -80,7 +80,7 @@ For a server that is not on your machine, end the URL with
 |---|---|---|
 | Claude Code, no API key | Ask it: *Build context/ for this database with dbtruth. I have no API key.* | The joins your schema declares and the ones Claude proposes beyond them, measured, on the plan you already have |
 | An [Anthropic API key](https://console.anthropic.com) | `npx dbtruth` | The same, from one request to the API; under $0.25 a run for up to 30 tables |
-| Neither | `npx dbtruth` | The joins your foreign keys declare, measured |
+| Neither | `npx dbtruth` | The joins your foreign keys declare, measured, and the columns that spell one value in several ways |
 
 A run that exits with `2` has not failed: it found something your agent must know before it writes SQL. If a command stops with a message, look it up in [Troubleshooting](https://github.com/FilipKalcic1/dbtruth/blob/main/docs/setup.md#troubleshooting).
 

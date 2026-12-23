@@ -13,7 +13,7 @@ import { connect } from "../src/safety.js";
 import { relationshipId, suspicionId, type Claims, type Extract, type Verified } from "../src/schemas.js";
 import { parseSnapshot, readSnapshot, schemaOf } from "../src/snapshot.js";
 import { cannedClaims, fakeModel } from "./canned.js";
-import { copyOfFixture } from "./copies.js";
+import { copyOfFixture, ONE_SPELLING } from "./copies.js";
 import { writeUnreadable } from "./unreadable.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
@@ -418,7 +418,8 @@ test("every full run writes context/snapshot.json, and it validates", { timeout:
   // Without claims, with the budget spent before the first relation, with most relations dropped to fit the model, and
   // as the reader role, which may only SELECT.
   const unclaimed = await snapshotOf({});
-  assert.deepEqual(unclaimed.snapshot.claims, { entities: [], tables: [], relationships: [], suspicions: [], questions: [] });
+  const found = [{ kind: "inconsistent_values", tables: ["orders"], column: "status", detail: "" }];
+  assert.deepEqual(unclaimed.snapshot.claims, { entities: [], tables: [], relationships: [], suspicions: found, questions: [] }, "none but what a run finds with no one to claim it");
   const skipped = await snapshotOf(cannedClaims, { flags: { budgetSeconds: 0 } });
   assert.ok(skipped.snapshot.schema.relations.every((r) => r.examined === false && r.columns.length > 0), "every relation listed, with its columns, and none examined");
   assert.ok(skipped.err.includes("relations: no relations, 11 not examined"), skipped.err.join("\n"));
@@ -594,13 +595,15 @@ test("two views are one relation when the catalog gives them the same definition
   );
 });
 
-test("a missing key claimed of the fixture's view and materialized view is rejected from the catalog: a run that claims only those finds nothing and exits 0", { timeout: 60_000 }, async () => {
+test("a missing key claimed of the fixture's view and materialized view is rejected from the catalog: a run that claims only those finds nothing and exits 0", { timeout: 60_000 }, async (t) => {
+  const copy = await copyOfFixture(t);
+  await copy.sql(ONE_SPELLING);
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-it-"));
   const out: string[] = [];
   const suspicions = ["shipped_orders", "order_totals"].map((name) => ({ kind: "missing_key" as const, tables: [name], detail: "no primary key" }));
   const model = fakeModel({ ...cannedClaims, relationships: [], suspicions });
   const started = performance.now();
-  const code = await run({ url: FIXTURE_URL, samples: true, reveal: [], json: true, flags: {}, cwd, env: {}, out: (l) => out.push(l), err: () => {} }, { transport: model.transport });
+  const code = await run({ url: copy.url, samples: true, reveal: [], json: true, flags: {}, cwd, env: {}, out: (l) => out.push(l), err: () => {} }, { transport: model.transport });
   const { verdicts } = JSON.parse(out.join("\n")) as Verified;
   assert.deepEqual(
     suspicions.map((s) => verdicts[suspicionId(s)]),

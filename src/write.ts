@@ -131,7 +131,8 @@ function problemLines(v: Verified, name: string): string[] {
       // A verdict confirms the numbers, and not the detail's words. Of a suspicion that names more than one table, it
       // names the table they were measured over.
       const numbers = Object.entries(verdict.measurement.numbers).map(([k, x]) => `${k} ${x}`).join(", ");
-      return [`- **${head}**: ${numbers}${measuredOver(s, verdict.measurement)}.${confirmedHint(s, verdict.measurement.numbers)} ${inline(s.detail)} (inferred)`];
+      // One dbtruth found with no one to suspect it has no words but the numbers.
+      return [`- **${head}**: ${numbers}${measuredOver(s, verdict.measurement)}.${confirmedHint(s, verdict.measurement.numbers)}${s.detail ? ` ${inline(s.detail)} (inferred)` : ""}`];
     });
 }
 

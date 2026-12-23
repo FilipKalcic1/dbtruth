@@ -26,11 +26,12 @@
 // readCatalog makes the three catalog reads (relations, columns, keys) outside the time
 // budget, so a tiny budget still yields a complete schema. extract profiles the relations
 // of the catalog it is given, and stops at its share of the budget so that verifying
-// claims keeps the rest.
+// claims keeps the rest. Once the claims are measured, inconsistentColumns looks for the
+// one problem that needs nobody to suspect it: a column that spells a value in several ways.
 
 import type { Config } from "./config.js";
-import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, displayName, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
-import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Table } from "./schemas.js";
+import { FILTERED_BY_ROW_SECURITY, type Leaf, bareName, DESCRIBED_RELATIONS, displayName, DOMAIN_OVER_TIME, HOLDS_NO_TEXT, isCaselessType, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row } from "./safety.js";
+import { schemaOnly, type CatalogRelation, type Column, type Extract, type IntegerKey, type RelationKind, type Suspicion, type Table } from "./schemas.js";
 
 
 export type ExtractOptions = {
@@ -323,6 +324,36 @@ function pilot(db: Db, cfg: Config, relation: { schema: string; name: string }):
     const counted = await db.query(`SELECT count(*) AS n FROM ${qualified(relation)} TABLESAMPLE SYSTEM (${percent}) REPEATABLE (${cfg.sampleSeed})`);
     return counted.ok ? Number(counted.rows[0]!.n) : undefined;
   };
+}
+
+/**
+ * The columns that hold fewer values once case and outer spaces are set aside, each as the suspicion a model would make
+ * of it, for verify to measure. A model is shown no values by default, and a run without one has nobody to ask, but the
+ * rows tell. Only the columns a condition is measured on are searched: those that look like a list of kinds, of a type
+ * that can hold text and tells cases apart, and never one --hide names. One statement for each relation, over the sample
+ * its statistics came from: it groups by all the columns in one pass, so that only their few values are normalized, and
+ * returns counts alone. The most joined relations come first, and once the budget is spent the search is over.
+ */
+export async function inconsistentColumns(db: Db, cfg: Config, catalog: Catalog, tables: Table[]): Promise<Suspicion[]> {
+  const leaves = leafIndex(catalog);
+  const noText = new Map(catalog.map((r) => [r.name, new Set(r.nonText)]));
+  const found: Suspicion[] = [];
+  for (const t of mostJoinedFirst(tables)) {
+    if (t.rowSecurity) continue;
+    const columns = t.columns.filter(
+      (c) => c.visible && c.distinct > 1 && c.distinct <= cfg.categoricalMaxDistinct && c.maxLength <= cfg.categoricalMaxValueLength && !noText.get(t.name)?.has(c.name) && !isCaselessType(c.type),
+    );
+    if (columns.length === 0) continue;
+    const counts = columns.map((_, i) => `count(c${i}) AS d${i}, count(DISTINCT lower(btrim(c${i}))) AS f${i}`).join(", ");
+    const values = columns.map((c, i) => `${q(c.name)}::text AS c${i}`).join(", ");
+    const each = columns.map((_, i) => `(${i + 1})`).join(", ");
+    const { result } = await querySampled(db, t, cfg, (source) => `SELECT ${counts} FROM (SELECT ${values} FROM ${source} s GROUP BY GROUPING SETS (${each})) v`, [], "system", leaves(t));
+    if (!result.ok && result.reason === "budget") break;
+    if (!result.ok) continue;
+    const row = result.rows[0] ?? {};
+    for (const [i, c] of columns.entries()) if (Number(row[`f${i}`]) < Number(row[`d${i}`])) found.push({ kind: "inconsistent_values", tables: [t.name], column: c.name, detail: "" });
+  }
+  return found;
 }
 
 /**

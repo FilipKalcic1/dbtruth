@@ -85,9 +85,10 @@ records them in `context/snapshot.json`, so that `check` hides them again;
 
 **Without a key nothing is sent.** With no `ANTHROPIC_API_KEY`, a run makes
 no request to the API at all. It reads the database as any run does,
-measures the joins the schema's foreign keys declare, and writes `context/`;
-what needs the model, what each table is for, the joins no key declares and
-the suspicions, is not in it, and the run says so.
+measures the joins the schema's foreign keys declare, looks for columns that
+spell one value in several ways, and writes `context/`; what needs the model,
+what each table is for, the joins no key declares and which tables look dead or
+doubled, is not in it, and the run says so.
 
 **With `--claims` nothing is sent either.** A run given `--claims <file>`
 reads what to measure from that file, written by your own coding agent from

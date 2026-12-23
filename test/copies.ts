@@ -9,6 +9,12 @@ import pg from "pg";
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
 const INVALID_CATALOG_NAME = "3D000";
 
+/**
+ * Run in a copy of the fixture, it leaves nothing there that a run finds with no one to suspect it: the one column with
+ * several spellings has one of each. For a test in which what the claims given find is all there may be.
+ */
+export const ONE_SPELLING = "UPDATE orders SET status = lower(btrim(status))";
+
 /** A new copy of one of the templates under a name of its own, dropped when the test ends, and a way to run one statement in it. */
 export async function copyOfFixture(t: TestContext, template = "fixture_template"): Promise<{ name: string; url: string; sql: (statement: string) => Promise<void> }> {
   const name = `dbtruth_copy_${randomUUID().replace(/-/g, "")}`;

@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { copyOfFixture } from "./copies.js";
+import { copyOfFixture, ONE_SPELLING } from "./copies.js";
 import { command, fakeApi, type ApiRequest } from "./local.js";
 import { tools } from "../src/mcp.js";
 import type { Extract } from "../src/schemas.js";
@@ -169,10 +169,10 @@ test("--hide keeps a column's values out of the request whatever would show them
 });
 
 const CLEAN_URL = FIXTURE_URL.replace(/\/fixture$/, "/clean");
-const NO_KEY_LINE = "no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare";
+const NO_KEY_LINE = "no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare, and looks for values spelled in several ways";
 const noKeyLines = (joins: number) => [
   `without a model: context/ written, with the ${joins} joins the schema's foreign keys declare measured`,
-  "not in it: what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+  "not in it: what each table is for, the joins the schema does not declare, and which tables look dead or doubled; each needs a model",
   "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
   "or with no key: have your coding agent answer the request npx dbtruth --dry-run writes, and run npx dbtruth --claims <file> with its answer; see https://github.com/FilipKalcic1/dbtruth/blob/main/docs/agents.md#no-api-key-your-agent-as-the-model",
 ];
@@ -259,7 +259,7 @@ test("--claims measures the joins an agent's answer proposes, one no foreign key
     assert.equal(lines.at(-1), fromAgentLine("answer.md"));
     assert.equal(run.stdout, "");
     const snapshot = JSON.parse(readFileSync(join(cwd, "context", "snapshot.json"), "utf8")) as { verdicts: Record<string, { status: string }> };
-    assert.deepEqual(Object.keys(snapshot.verdicts), ["relationship:orders.customer_id->customers.id"], "the answer's claims, and only those");
+    assert.deepEqual(Object.keys(snapshot.verdicts), ["relationship:orders.customer_id->customers.id", "suspicion:inconsistent_values:orders.status"], "the answer's claims, and the one column with several spellings, which a run finds on its own");
     assert.equal(snapshot.verdicts["relationship:orders.customer_id->customers.id"]!.status, "broken");
     assert.match(readFileSync(join(cwd, "context", "tables", "orders.md"), "utf8"), /^One row per order a customer placed\. \(inferred\)$/m);
     assert.deepEqual(readdirSync(join(cwd, "context")).sort(), ["README.md", "snapshot.json", "tables"], "no ENTITIES.md, since the answer names none");
@@ -337,6 +337,7 @@ test("without a key a foreign key declared on partitions only is a stated join o
     ALTER TABLE visits_2024 ADD FOREIGN KEY (customer_id) REFERENCES customers (id);
     ALTER TABLE visits_2025 ADD FOREIGN KEY (customer_id) REFERENCES customers (id);
     INSERT INTO visits SELECT c.id, d FROM customers c, (VALUES (date '2024-06-01'), (date '2025-06-01'), (date '2026-06-01')) v(d);`);
+  await copy.sql(ONE_SPELLING);
   const id = "relationship:visits.customer_id->customers.id";
   const run1 = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
   const first = await command(["--url", copy.url], {}, run1);
@@ -371,6 +372,7 @@ const PARTITIONED_TARGET = `CREATE TABLE accounts (id integer PRIMARY KEY) PARTI
 test("A1 without a key a foreign key to a partitioned table is one join, to that table, and no join names a partition", { timeout: 60_000 }, async (t) => {
   const copy = await copyOfFixture(t);
   await copy.sql(PARTITIONED_TARGET);
+  await copy.sql(ONE_SPELLING);
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-nokey-"));
   const run = await command(["--url", copy.url], {}, cwd);
   assert.equal(run.status, 0, run.stderr);
@@ -424,6 +426,7 @@ const SHARED = ["a/b", "a_b", "sales.orders", "public.sales.orders", "receipts",
 async function runOnSharedNames(t: TestContext, ...args: string[]) {
   const copy = await copyOfFixture(t);
   await copy.sql(SHARED_NAMES);
+  await copy.sql(ONE_SPELLING);
   const cwd = mkdtempSync(join(tmpdir(), "dbtruth-names-"));
   const run = await command(["--url", copy.url, ...args], {}, cwd);
   const dir = join(cwd, "context", "tables");

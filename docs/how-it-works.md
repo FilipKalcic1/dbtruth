@@ -58,6 +58,14 @@ parameter, never as SQL. A broken join from an integer column into an
 integer primary key also says how many of its orphans lie above the key's
 highest value and how many below its lowest; the rest lie inside its range.
 
+A column that spells one value in several ways, `shipped` and `SHIPPED`, needs
+nobody to suspect it, so every run looks for them, with a model or without:
+once the claims are measured, each relation's sample is grouped by its columns
+that look like a list of kinds, and those with fewer values once case and outer
+spaces are set aside are measured like any other suspicion. Only the counts leave
+the database. A type that ignores case itself, such as `citext`, is left out, and
+so is a column `--hide` names.
+
 A foreign key over more than one column is measured whole: the columns are
 matched as one value, so a pair no row of the target holds is an orphan even
 where each value alone appears in it. Measured one column at a time, as dbtruth

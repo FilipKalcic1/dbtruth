@@ -16,7 +16,7 @@ import { connect, PLAIN_TEXT_ACROSS_NETWORK, type Db } from "../src/safety.js";
 import { CheckReportSchema, relationshipId, suspicionId, type CheckReport, type Snapshot } from "../src/schemas.js";
 import { readSnapshot, serialize } from "../src/snapshot.js";
 import { cannedClaims, fakeModel } from "./canned.js";
-import { copyOfFixture } from "./copies.js";
+import { copyOfFixture, ONE_SPELLING } from "./copies.js";
 import { countingProxy, outwardAddress } from "./wire.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
@@ -305,6 +305,7 @@ test("a claimed column that changes type is re-measured as text", LIMIT, async (
 
 test("a snapshot with no claims is checked for staleness only", LIMIT, async (t) => {
   const copy = await copyOfFixture(t);
+  await copy.sql(ONE_SPELLING);
   const cwd = await fullRun(copy.url, {});
   const unchanged = await checkIn(cwd, copy.url);
   assert.equal(unchanged.code, 0);
@@ -356,7 +357,7 @@ test("check profiles only the relations its claims name", LIMIT, async (t) => {
   const copy = await copyOfFixture(t);
   const cwd = await fullRun(copy.url, { relationships: [cannedClaims.relationships[0]] });
   const { report, queries } = await recorded(copy.url, snapshotIn(cwd));
-  assert.deepEqual(report.claims.map((c) => [c.id, c.class]), [["relationship:orders.customer_id->customers.id", "unchanged"]]);
+  assert.deepEqual(report.claims.map((c) => [c.id, c.class]), [["relationship:orders.customer_id->customers.id", "unchanged"], ["suspicion:inconsistent_values:orders.status", "unchanged"]]);
   assert.ok(queries.length > 0);
   for (const sql of queries) {
     const named = [...sql.matchAll(/"public"\."([^"]+)"/g)].map((m) => m[1]);

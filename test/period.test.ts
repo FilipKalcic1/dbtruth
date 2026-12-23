@@ -15,7 +15,7 @@ import { tools } from "../src/mcp.js";
 import { connect } from "../src/safety.js";
 import { parseSnapshot, schemaOf } from "../src/snapshot.js";
 import type { CheckReport, Extract, Snapshot, Verdict } from "../src/schemas.js";
-import { copyOfFixture } from "./copies.js";
+import { copyOfFixture, ONE_SPELLING } from "./copies.js";
 import { command } from "./local.js";
 
 const FIXTURE_URL = process.env.DATABASE_URL ?? "postgres://dbtruth:dbtruth@localhost:54329/fixture";
@@ -60,7 +60,9 @@ async function copyWithPeriods(t: TestContext) {
   } finally {
     await db.close();
   }
-  return copyOfFixture(t);
+  const copy = await copyOfFixture(t);
+  await copy.sql(ONE_SPELLING);
+  return copy;
 }
 
 /** A run without a model, which measures the declared keys: its verdicts, its snapshot and a table's file. */

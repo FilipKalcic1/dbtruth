@@ -84,6 +84,18 @@ export async function verify(
   return out;
 }
 
+/**
+ * What a run found with no one to claim it, measured as a claim is and kept beside the claims, so that check measures it
+ * again. One that was claimed is measured already, and one whose own measurement could not be taken is nobody's word.
+ */
+export async function verifyFound(db: Db, cfg: Config, extract: Extract, claims: Claims, found: Suspicion[], leaves: LeafLookup): Promise<{ suspicions: Suspicion[]; measurements: Measurement[] }> {
+  const claimed = new Set(claims.suspicions.map(suspicionId));
+  const suspicions = found.filter((s) => !claimed.has(suspicionId(s)));
+  const all = await verify(db, cfg, extract, { entities: [], tables: [], relationships: [], suspicions, questions: [] }, async () => [], leaves);
+  const taken = (i: number) => all[i]!.skipped === undefined;
+  return { suspicions: suspicions.filter((_, i) => taken(i)), measurements: all.filter((_, i) => taken(i)) };
+}
+
 // ---------- relationship: hit rate of from.column in to.column on a sample ----------
 
 async function measureRelationship(

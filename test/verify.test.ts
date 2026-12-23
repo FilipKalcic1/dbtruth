@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { config } from "../src/config.js";
 import { decide } from "../src/verdict.js";
-import { verify } from "../src/verify.js";
+import { verify, verifyFound } from "../src/verify.js";
 import type { Db, QueryResult, Row } from "../src/safety.js";
 import type { Claims, Extract, IntegerKey, Table } from "../src/schemas.js";
 
@@ -550,6 +550,19 @@ const vehicles = table("vehicles", 120, {
   columns: [{ name: "registered_at", type: "timestamp with time zone", nullable: false, nullRate: 0, distinct: 0, maxLength: 0, visible: false }],
 });
 const deadVehicles = claims({ suspicions: [{ kind: "dead_table", tables: ["vehicles"], detail: "replaced by a newer table" }] });
+
+test("what a run found on its own is measured like a claim, once, and is dropped when it cannot be", async () => {
+  const on = (column: string, detail = ""): Claims["suspicions"][number] => ({ kind: "inconsistent_values", tables: ["orders"], column, detail });
+  const tables = extractOf(table("orders", 500));
+  const claimed = claims({ suspicions: [on("make", "Ford / ford")] });
+  const spent: QueryResult = { ok: false, reason: "budget", message: "time budget exhausted" };
+  const db = fakeDb(answer({ distinct_values: "5", canonical_forms: "3" }), spent);
+  const { suspicions, measurements } = await verifyFound(db, config, tables, claimed, [on("make"), on("id"), on("customer_id")], noLeaves);
+  assert.equal(db.queries.length, 2, "the one a model claimed is measured already");
+  assert.deepEqual(suspicions, [on("id")], "one with no measurement would read as a model's guess");
+  assert.deepEqual(measurements.map((m) => [m.claimId, m.numbers]), [["suspicion:inconsistent_values:orders.id", { distinctValues: 5, canonicalForms: 3, collisions: 2 }]]);
+  assert.deepEqual(await verifyFound(fakeDb(), config, tables, claimed, [], noLeaves), { suspicions: [], measurements: [] });
+});
 
 test("the dead-table age is counted in whole days by the statement, so the number kept is the number it reruns to", async () => {
   const db = fakeDb(answer({ count: 120, age_days: "3" }));

@@ -28,6 +28,10 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
 - In a table's file a share is never rounded to none or to all: 4,999 of 5,000
   is `over 99.9%`, not `100.0%`. And the SQL a line gives to paste has the quotes
   that a name such as `orderStatus` needs.
+- **Every run finds the columns that spell one value in several ways**, such as
+  `shipped` and `SHIPPED`, with no model to suspect them. Up to 0.7.2 only a model
+  could propose one, and it is shown no values by default. So a run without a key
+  can now exit `2` where it exited `0`: it found something your agent must know.
 - **A join that multiplies rows is found on a large table without an index.** Up
   to 0.7.2 the rows of each key were counted one key at a time, which there ran
   into the timeout, and the join read `confirmed, 100.0%` with no word of it,

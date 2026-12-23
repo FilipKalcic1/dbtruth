@@ -8684,3 +8684,24 @@ of each lost point, in the format of section 4.7 of the plan.
   558 tests, 544 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
   need PgBouncer; ci.yml runs those); on 18, 553 pass, 0 fail, 5 skipped.
 - Commit: T15.5: The rows a join multiplies are counted, said and watched (score 100)
+
+## T15.3 Spellings counted on every run, with a model or without
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `src/extract.ts` whole;
+  `measureInconsistentValues` and the visibility rule (T4.1, T10.1 in NOTES).
+- Before any test: the same count in SQL of its own over every column that can
+  hold text on four databases, to see what a search would claim. Every planted
+  one on two of them, two real ones on Dolibarr's 418 tables, and nothing false
+  among the columns a condition may name; six labels outside that bound.
+- Tests first: `test/spellings.test.ts`, red with no such function. The search
+  with a run around it then turned twelve others red, each because it ran on the
+  fixture and allowed only the claims given; NOTES names them.
+- Found by a test of it, and older than it: a partition tree whose small leaves
+  hold more rows than a sample may is cut at the end, so its last leaves are not
+  read at all. T15.7 is for that.
+- Sabotage, eleven. Two were green, the table that fails and the partitions read
+  through their parent: both tests were made to notice, and both are red now.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  566 tests, 552 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
+  need PgBouncer; ci.yml runs those); on 18, 561 pass, 0 fail, 5 skipped.
+- Commit: T15.3: Values spelled in several ways are found on every run (score 100)

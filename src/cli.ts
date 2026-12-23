@@ -13,14 +13,14 @@ import { FAIL_ON, fails, remeasure, reportLines, reportMarkdown, type FailOn } f
 import { EFFORT_ENV, EFFORT_FLAG, effortFor, resolveConfig, overridable, type Config, type Overrides } from "./config.js";
 import { contextualize, declaredClaims } from "./contextualize.js";
 import { doctor } from "./doctor.js";
-import { leafIndex, extract, fitToContext, integerKeys, readCatalog } from "./extract.js";
+import { leafIndex, extract, fitToContext, inconsistentColumns, integerKeys, readCatalog } from "./extract.js";
 import { serve } from "./mcp.js";
 import { createModel, DEFAULT_MODEL, requestBody, validate, type Transport } from "./model.js";
 import { connect, errorMessage, readDotEnv, readSettings, repositoryRoot, resolveDatabaseUrl } from "./safety.js";
 import { claimsSchema, type Claims, type Verified } from "./schemas.js";
 import { readInputFile, readSnapshot, serialize, toSnapshot } from "./snapshot.js";
 import { assemble, describeKinds, EXIT_FAILURE, EXIT_FINDINGS, EXIT_OK, exitCode } from "./verdict.js";
-import { verify } from "./verify.js";
+import { verify, verifyFound } from "./verify.js";
 import { OUTPUT_DIR, persist, SNAPSHOT_FILE, write } from "./write.js";
 
 // package.json is one level up from both src/ under tsx and dist/ once installed.
@@ -104,7 +104,7 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const effort = effortFor(extracted.schemaTokens, cfg);
 
     // 5. Disclosure, before the first call that carries data. Human-facing lines go to stderr so --json stays clean.
-    if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare");
+    if (keyless) opts.err("no ANTHROPIC_API_KEY: nothing is sent to a model; the run measures the joins the schema's foreign keys declare, and looks for values spelled in several ways");
     else if (opts.claims !== undefined) opts.err(`--claims ${opts.claims}: nothing is sent to a model; the run measures the claims in that file`);
     else opts.err(
       `${ai ? "Sending" : "Would send"} to ${model} at effort ${effort}${cfg.modelEffort === "auto" ? ` (by schema size, ${extracted.schemaTokens} tokens)` : ""}: ` +
@@ -135,6 +135,10 @@ export async function run(opts: RunOptions, deps: RunDeps = {}): Promise<number>
     const t1 = performance.now();
     opts.err(`contextualize: ${claims.tables.length} tables described, ${claims.relationships.length + claims.suspicions.length} claims to test, ${seconds(t1 - t0)}`);
     const measurements = await verify(db, cfg, extracted, claims, () => integerKeys(db, cfg, catalog), leafIndex(catalog));
+    // Then, with the time that is left, what no one had to suspect.
+    const found = await verifyFound(db, cfg, extracted, claims, await inconsistentColumns(db, cfg, catalog, extracted.tables), leafIndex(catalog));
+    claims = { ...claims, suspicions: [...claims.suspicions, ...found.suspicions] };
+    measurements.push(...found.measurements);
     const verified = assemble(extracted, claims, measurements, cfg);
     const t2 = performance.now();
     opts.err(`verify: ${measurements.length} measurements, ${seconds(t2 - t1)}`);
@@ -167,7 +171,7 @@ function unmatchedHide(entry: string): string {
 function withoutModel(joins: number): string[] {
   return [
     `without a model: context/ written, with the ${joins} joins the schema's foreign keys declare measured`,
-    "not in it: what each table is for, the joins the schema does not declare, and the suspicions; each needs a model",
+    "not in it: what each table is for, the joins the schema does not declare, and which tables look dead or doubled; each needs a model",
     "to add them: set ANTHROPIC_API_KEY (a key from console.anthropic.com) in .env or the environment and run again; npx dbtruth --dry-run first shows what would be sent",
     `or with no key: have your coding agent answer the request npx dbtruth --dry-run writes, and run npx dbtruth --claims <file> with its answer; see ${AGENT_AS_MODEL}`,
   ];
