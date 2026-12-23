@@ -38,6 +38,19 @@ Changes since 0.1.8. What earlier releases changed, and why, is in
   `shipped` and `SHIPPED`, with no model to suspect them. Up to 0.7.2 only a model
   could propose one, and it is shown no values by default. So a run without a key
   can now exit `2` where it exited `0`: it found something your agent must know.
+- **A join is no longer called good on a table's oldest rows alone.** A sample is
+  read up to a limit, and rows come in the order they were written. Where the limit
+  cut it, on a table that has grown since Postgres last analyzed it, or one of many
+  small partitions, only the oldest rows were read and nothing said so: a join that
+  loses 30% of its rows read `confirmed, 100.0% of 150000 sampled rows match`.
+  dbtruth sees now that the size it went by is wrong, takes it from the files as
+  they are, and samples the whole table. A `check` with a snapshot of an older
+  version can call such a join a regression: it was never right. Its size in
+  `context/` is right too.
+- A view cannot be sampled, so of a large one the first rows are read. Every line on
+  a join from it says so now.
+- `context/README.md` says so when a join was tested on so few rows that a broken one
+  could have passed, and a table's list of values says when it is from a sample.
 - **A join that multiplies rows is found on a large table without an index.** Up
   to 0.7.2 the rows of each key were counted one key at a time, which there ran
   into the timeout, and the join read `confirmed, 100.0%` with no word of it,

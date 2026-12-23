@@ -213,7 +213,7 @@ test("without a key a run makes no request, measures every declared join, writes
     assert.equal(readdirSync(join(cwd, "context", "tables")).length, 10, "one file per relation of clean");
     // The file an agent is told to read first is there, and says what it is made of.
     const readme = readFileSync(join(cwd, "context", "README.md"), "utf8");
-    assert.match(readme, /^Only joins the schema declares were measured, and each finds one match for every value\.$/m);
+    assert.match(readme, /^Only joins the schema declares were measured, and in the rows read each finds one match for every value\.$/m);
     for (const id of joins) assert.match(readme, new RegExp(`^- ${id.slice("relationship:".length).replace("->", " -> ").replaceAll(".", "\\.")}(?:: [\\d.]+% of the rows have no \\w+)?$`, "m"), id);
     assert.doesNotMatch(readme, /model|inferred/);
   } finally {

@@ -16,7 +16,7 @@
 // costs a claim its own measurement.
 
 import type { Config } from "./config.js";
-import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, isTimeColumn, q, qualified, querySampled, type Db, type QueryResult, type Row, type SampleMethod } from "./safety.js";
+import { type Leaf, DATATYPE_MISMATCH_STATES, isIntegerType, isTimeColumn, q, qualified, querySampled, sampleSource, type Db, type QueryResult, type Row, type SampleMethod } from "./safety.js";
 import {
   columnsOf,
   declares,
@@ -175,7 +175,7 @@ async function measureRelationship(
 SELECT ${counts},
        (SELECT count(*) FROM f o WHERE ${vs.map((v) => `o.${v} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM ${qualified(to)} t WHERE ${matches(toColumns, cast, period, (i) => `o.${vs[i]}${i === period ? "" : cast}`)}${covered})) AS orphans${ends(cast)}
   FROM f`;
-  const { query: statement, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod, leaves(from));
+  const { query: statement, source, result, cast } = await runWithTextFallback(db, cfg, from, sql, params, "", cfg.joinSampleMethod, leaves(from));
   const query = statement + note;
   if (!result.ok) return skip(claimId, kind, result.message, query);
   const row = result.rows[0];
@@ -183,13 +183,15 @@ SELECT ${counts},
   const orphans = Number(row?.orphans);
   const hits = total - orphans;
   const nulls = Number(row?.nulls);
-  if (total === 0) return skipEmpty(claimId, kind, EMPTY_SOURCE, statement + note, { total, nulls });
-  // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
-  const split: Record<string, number> = row && "orphans_above" in row ? { orphansAbove: Number(row.orphans_above), orphansBelow: Number(row.orphans_below) } : {};
   // Whether the rows tested are all the rows there are: the sampled source is the plain whole-relation read exactly
   // when the estimate is at or under the sample, so an agent can tell a clean check on a small table from a sampled
-  // one on a large table without reading the statement.
-  const exact = from.rowEstimate >= 0 && from.rowEstimate <= cfg.sampleRows ? 1 : 0;
+  // one on a large table without reading the statement. And whether they are only the first it gives, read to a limit
+  // because it could not be sampled, as a view cannot: those that came later are in no number here.
+  const plain = source === sampleSource(from, cfg, false);
+  const exact = plain && ((from.rowEstimate >= 0 && from.rowEstimate <= cfg.sampleRows) || (!when && total + nulls < cfg.sampleRows));
+  if (total === 0) return skipEmpty(claimId, kind, exact ? EMPTY_SOURCE : EMPTY_SAMPLE, statement + note, { total, nulls });
+  // Only where the statement counted them. The other orphans lie inside the key's range, and are not a number of their own.
+  const split: Record<string, number> = row && "orphans_above" in row ? { orphansAbove: Number(row.orphans_above), orphansBelow: Number(row.orphans_below) } : {};
 
   // How far the join fans out, where it can. The hit rate answers "does every value find a match" and never "how
   // many": a target whose key is not unique matches every row and still multiplies them, so an aggregate through the
@@ -202,7 +204,7 @@ SELECT ${counts},
     kind,
     // The note, which gives $1 for every statement, stays last, where the weighing looks for it (T12.2).
     query: statement + (fan && "query" in fan ? `;\n${fan.query}` : "") + note,
-    numbers: { total, hits, orphans, hit: hits / total, nulls, exact, ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan && "query" in fan ? fan.numbers : {}) },
+    numbers: { total, hits, orphans, hit: hits / total, nulls, exact: exact ? 1 : 0, ...(plain && !exact ? { firstRows: 1 } : {}), ...(period === undefined ? {} : { period: period + 1 }), ...split, ...(fan && "query" in fan ? fan.numbers : {}) },
     ...(fan && "skipped" in fan ? { fanOutSkipped: fan.skipped } : {}),
   };
 }
@@ -610,14 +612,14 @@ async function runWithTextFallback(
   startCast = "",
   method: SampleMethod = "system",
   leaves: Leaf[] | undefined = undefined,
-): Promise<{ query: string; result: QueryResult; cast: string }> {
+): Promise<{ query: string; source: string; result: QueryResult; cast: string }> {
   let cast = startCast;
   let { source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves);
   if (cast === "" && !result.ok && result.reason === "error" && result.sqlState !== undefined && DATATYPE_MISMATCH_STATES.includes(result.sqlState)) {
     cast = "::text";
     ({ source, result } = await querySampled(db, from, cfg, (src) => sql(src, cast), params, method, leaves));
   }
-  return { query: sql(source, cast), result, cast };
+  return { query: sql(source, cast), source, result, cast };
 }
 
 function skip(claimId: string, kind: Measurement["kind"], reason: string, query = "", numbers: Record<string, number> = {}): Measurement {
@@ -674,5 +676,7 @@ function isIntegerColumn(table: Table, column: string): boolean {
 const NEVER_REFRESHED = "a materialized view that has never been refreshed cannot be read";
 
 const EMPTY_SOURCE = "no non-null rows to test";
+
+const EMPTY_SAMPLE = "no sampled row has a value to test";
 
 const EMPTY_TARGET = "no rows to match against";

@@ -8724,3 +8724,27 @@ of each lost point, in the format of section 4.7 of the plan.
   568 tests, 554 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3
   need PgBouncer; ci.yml runs those); on 18, 563 pass, 0 fail, 5 skipped.
 - Commit: T15.4: Every declared join is measured, whatever a model had room for (score 100)
+
+## T15.7 A sample reaches every part of a table, or says that it does not
+### Iteration 1: 100/100
+- Read first: sections 3 and 4 of the plan; `sampleSource`, `extract()`, `profile`,
+  `statistics` and `sizeAfterScan`; T8.8 and T11.3 in NOTES and the plan; "Known
+  limits".
+- Found by a test of T15.3's, on a tree of small partitions, and then looked for
+  wherever else a limit cuts. One scratch database holds the four shapes, each
+  with the truth counted in SQL beside it: 91.7, 70.0, 70.0 and 70.0% of the rows
+  match, and each join read 100.0% and stood in the README under "Joins that hold".
+- Tests first: `test/cut.test.ts`, eleven, nine red, each for that reason; two pin
+  what must not move. One of them found more: a partition grown since it was
+  analyzed made a join of 75% read 50%. A twelfth, tables that inherit from
+  another, was red with the code in place, and the size counts their files now.
+- On that database now: 92.5, 69.9 and 70.1%, and the view's line says what was read.
+- On every other database, the last commit beside the working tree: 18 runs, 14
+  databases, 2,810 verdicts, every number and size the same.
+- Sabotage, twenty-one, each red: see `acceptance/manual.json`. Three were green at
+  first. Two tests were made to notice. The third break took out a rule for
+  relations that row level security filters, and no output changed: so the rule went.
+- Gates as a non-root user, without PgBouncer: `npm run verify` on Postgres 16,
+  581 tests, 567 pass, 0 fail, 14 skipped (2 are live, 9 need Postgres 18, 3 need
+  PgBouncer; ci.yml runs those); on 18, 576 pass, 0 fail, 5 skipped.
+- Commit: T15.7: A sample reaches every part of a table, or says that it does not (score 100)

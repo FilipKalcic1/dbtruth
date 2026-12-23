@@ -146,19 +146,21 @@ export const config: Config = {
 
   // TABLESAMPLE SYSTEM returns whole pages in file order, so a LIMIT that cuts a sample keeps its oldest pages.
   // The sample is sized to sampleRows from the row estimate and cut only when the estimate was low by more
-  // than this factor. Too low: an accurate sample is cut to its oldest pages. Too high: a table that grew since
-  // its last ANALYZE is read far past sampleRows.
+  // than this factor. One that is cut, or comes back with fewer than one part in this many of sampleRows, shows the
+  // estimate to be wrong, and the table is sized again. Too low: an accurate sample is cut to its oldest pages. Too
+  // high: a table that grew since its last ANALYZE is read far past sampleRows, and one that shrank on a few rows.
   sampleOversample: 3,
 
   // Seed for TABLESAMPLE ... REPEATABLE, so the statistics and the value lists of one table come from the same pages.
   // Any value works; changing it changes which pages a large table is sampled from.
   sampleSeed: 1,
 
-  // A partition of at most this many pages is read whole instead of sampled. One sampled percentage is derived from a
-  // partitioned parent's total and pushed down to every leaf, and TABLESAMPLE SYSTEM picks whole pages, so a leaf of a
-  // few pages returns all of its rows or none of them, never a share: at 32 pages that is 256 kB read to end the
-  // lottery. Too low: a small leaf stays a coin flip and an anomaly that lives only there is reported clean. Too high:
-  // a leaf worth sampling is read whole on every run.
+  // A partition of at most this many pages is small: read whole, while all of those together hold few enough rows
+  // (sampleSource), or sampled row by row. One sampled percentage is derived from a partitioned parent's total and
+  // pushed down to every leaf, and TABLESAMPLE SYSTEM picks whole pages, so a leaf of a few pages returns all of its
+  // rows or none of them, never a share: at 32 pages that is 256 kB read to end the lottery. Too low: a small leaf
+  // stays a coin flip and an anomaly that lives only there is reported clean. Too high: every page of a leaf worth
+  // sampling is read on every run.
   sampleWholeLeafMaxPages: 32,
 
   // A partition tree with more leaves than this is sampled over the parent, as one statement, instead of one branch per

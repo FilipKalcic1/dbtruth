@@ -16,10 +16,10 @@ export const OUTPUT_DIR = "context";
 export const SNAPSHOT_FILE = "snapshot.json";
 
 /** The files of a run but its snapshot. The same measurements give the same bytes, in whatever order the claims came. */
-export function write(v: Verified, limits: { readmeMaxTokens: number; charsPerToken: number }): Files {
+export function write(v: Verified, cfg: { readmeMaxTokens: number; charsPerToken: number; join: { confirmed: number } }): Files {
   const paths = tablePaths(v.tables.map((t) => t.name));
   return {
-    [`${OUTPUT_DIR}/README.md`]: readme(v, paths, limits.readmeMaxTokens * limits.charsPerToken),
+    [`${OUTPUT_DIR}/README.md`]: readme(v, paths, cfg.readmeMaxTokens * cfg.charsPerToken, cfg.join.confirmed),
     ...(v.claims.entities.length > 0 ? { [`${OUTPUT_DIR}/ENTITIES.md`]: entities(v.claims.entities) } : {}),
     ...Object.fromEntries(v.tables.map((t, i) => [paths[i]!, tableFile(v, t)])),
   };
@@ -68,6 +68,8 @@ export function tableFile(v: Verified, t: TableFacts): string {
   const values = Object.entries(t.categorical).map(([column, list]) => `- ${column}: ${list.map((x) => JSON.stringify(x)).join(", ")}`);
   const facts = `${t.kind}${t.partitions ? `, ${plural(t.partitions.count, "partition")}` : ""}, ${sizeOf(t)}, primary key: ${t.primaryKey?.join(", ") ?? "none"}`;
   const section = (title: string, lines: string[]) => (lines.length ? ["", `## ${title}`, "", ...lines] : []);
+  // A size that is a count has no source: every row was read, and so every value there is.
+  const sampled = t.estimateSource !== undefined || t.rowEstimate < 0;
   return [
     `# ${t.name}`,
     "",
@@ -76,7 +78,7 @@ export function tableFile(v: Verified, t: TableFacts): string {
     ...(t.comment ? [`comment: ${JSON.stringify(inline(t.comment))}`] : []),
     ...section("Joins", joinLines(v, t.name)),
     ...section("Known problems", problemLines(v, t.name)),
-    ...section("Values", values),
+    ...section("Values", sampled && values.length > 0 ? ["Seen in a sample of the rows: a rare value may be missing.", "", ...values] : values),
   ].join("\n") + "\n";
 }
 
@@ -185,10 +187,12 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
     return `${edge} (${r.basis === "stated" ? status : `inferred, ${status}`})`;
   }
   const inferred = r.basis === "stated" ? "" : " (inferred)";
+  const rows = (count: number) => (n.firstRows ? `${plural(count, "row")} read` : plural(count, "sampled row"));
+  const first = n.firstRows ? ` Only the first rows ${r.from.table} gives were read, since it cannot be sampled: later ones may differ, so count them before you rely on this.` : "";
   const without = valueless(r, n);
-  const nulls = without ? ` ${plural(n.nulls!, "sampled row")} (${without.share}) ${n.nulls === 1 ? "has" : "have"} ${without.missing}; an inner join drops ${n.nulls === 1 ? "it" : "them"} too.` : "";
+  const nulls = without ? ` ${rows(n.nulls!)} (${without.share}) ${n.nulls === 1 ? "has" : "have"} ${without.missing}; an inner join drops ${n.nulls === 1 ? "it" : "them"} too.` : "";
   const orphans = `${plural(n.orphans!, "orphan")}${orphanShape(n, sideOf(r.to))}`;
-  const counted = `${percent(n.hit)} match (${n.hits} of ${n.total} sampled), ${orphans}${inferred}.`;
+  const counted = `${percent(n.hit)} match (${n.hits} of ${n.total} ${n.firstRows ? "read" : "sampled"}), ${orphans}${inferred}.${first}`;
   // The names suggested it and the rows refute it, but not why: a key that holds 0 for none reads like a wrong one.
   if (verdict.status === "rejected") {
     return `${edge}: rejected, ${counted} Too few rows match for the join to hold: either it is the wrong key, or the column often holds a value that stands for none, such as 0. An inner join drops the orphans.${nulls}`;
@@ -198,16 +202,16 @@ export function joinLine(r: Relationship, verdict: Verdict): string {
   const drops = `An inner join ${dropped}: use LEFT JOIN, or filter them on purpose.`;
   const fans = fanOut(verdict.measurement);
   if (verdict.status === "broken") return `**BROKEN** ${edge}: ${counted} ${drops}${period}${nulls}${fans}`;
-  const match = `${percent(n.hit)} of ${n.total} sampled rows match`;
+  const match = `${percent(n.hit)} of ${rows(n.total!)} match`;
   const lost = n.orphans ? ` ${orphans}. ${drops}` : "";
   // A join confirmed on inference whose values other keys would hold too is not stated as a fact: the line leads with
   // the weak evidence, and the summary counts it apart.
   if (n.alsoFits) {
-    return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${plural(n.alsoFits, "other key")}, so the match alone does not prove this join (inferred).${lost}${nulls}${fans}`;
+    return `${edge}: confirmed on weak evidence, ${match}, but the same values would also match ${plural(n.alsoFits, "other key")}, so the match alone does not prove this join (inferred).${first}${lost}${nulls}${fans}`;
   }
   const { weighingSkipped } = verdict.measurement;
   const unweighed = weighingSkipped === undefined ? "" : ` Whether the same values would match other keys too could not be counted (${inline(weighingSkipped)}), so the match alone does not prove this join.`;
-  return `${edge}: confirmed, ${match}${inferred}.${unweighed}${lost}${period}${nulls}${fans}`;
+  return `${edge}: confirmed, ${match}${inferred}.${first}${unweighed}${lost}${period}${nulls}${fans}`;
 }
 
 /**
@@ -304,7 +308,7 @@ type Line = { text: string; weight?: number };
  * on every task, so it is maxChars at most: a list that does not fit is cut to the lines that count most, and says how
  * many it left out and where they are.
  */
-function readme(v: Verified, paths: string[], maxChars: number): string {
+function readme(v: Verified, paths: string[], maxChars: number, confirmed: number): string {
   const joins = v.claims.relationships
     .flatMap((r) => {
       const verdict = v.verdicts[relationshipId(r)];
@@ -316,12 +320,18 @@ function readme(v: Verified, paths: string[], maxChars: number): string {
   const refuted = ({ verdict }: Join) => verdict.status === "rejected";
   const uncounted = ({ verdict }: Join) => verdict.measurement.fanOutSkipped !== undefined;
   const holds = measured.filter((j) => !refuted(j) && j.n.orphans === 0 && !multiplies(j.n));
-  const matching = (list: Join[]): Line[] => list.map(({ n, edge, inferred }) => ({ text: `${edge}: ${n.hits} of ${n.total} match${othersLie(n)}${inferred}`, weight: n.orphans }));
+  const matching = (list: Join[]): Line[] =>
+    list.map(({ r, n, edge, inferred }) => ({ text: `${edge}: ${n.hits} of ${n.total} match${othersLie(n)}${n.firstRows ? `, among the first rows ${r.from.table} gives` : ""}${inferred}`, weight: n.orphans }));
+  // With no orphan among this many sampled rows there may still be up to 3 / total of them in all, at 95% confidence (the
+  // rule of three), so on fewer rows a join under the line of a confirmed one could pass for one that holds.
+  const few = ({ r, n }: Join) => r.basis === "inferred" && n.exact === 0 && n.total! * (1 - confirmed) < 3;
   /** A join every row of which matches, with what an agent must know of it all the same. */
   const detailed = (j: Join, first?: string): Line => {
     const without = valueless(j.r, j.n);
     const details = [
       first,
+      j.n.firstRows && `only the first rows ${j.r.from.table} gives were read, so later ones may differ`,
+      few(j) && `tested on ${plural(j.n.total!, "row")} only`,
       j.verdict.measurement.weighingSkipped !== undefined && "may match by chance, since whether it fits other keys too could not be counted",
       uncounted(j) && "may multiply rows, since how many one key holds there could not be counted",
       without && `${without.share} of the rows have ${without.missing}`,
@@ -449,8 +459,8 @@ function introduction(v: Verified, { measured, inferred, clean, nothing }: { mea
     measured === 0
       ? "No join was measured, so none is known to hold."
       : !inferred
-        ? `Only joins the schema declares were measured${clean ? ", and each finds one match for every value" : ""}.`
-        : clean && "Every join measured finds one match for each value.",
+        ? `Only joins the schema declares were measured${clean ? ", and in the rows read each finds one match for every value" : ""}.`
+        : clean && "Every join measured finds one match for each value in the rows read.",
   ]
     .filter(Boolean)
     .join("\n\n");

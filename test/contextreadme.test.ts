@@ -10,7 +10,7 @@ import { relationshipId, suspicionId, type Relationship, type Suspicion, type Ta
 import { write } from "../src/write.js";
 import { facts, nothing, shop, verdict } from "./verified.js";
 
-const files = (v: Verified, readmeMaxTokens = config.readmeMaxTokens) => write(v, { readmeMaxTokens, charsPerToken: config.charsPerToken });
+const files = (v: Verified, readmeMaxTokens = config.readmeMaxTokens) => write(v, { ...config, readmeMaxTokens });
 const readme = (v: Verified, readmeMaxTokens?: number) => files(v, readmeMaxTokens)["context/README.md"]!;
 
 type Side = string | string[];
@@ -236,7 +236,7 @@ test("without a model the README says which joins were looked at, and with none 
   const tables = [facts("orders"), facts("customers")];
   const opening = (v: Verified) => readme(v).split("\n## ")[0]!;
   const keyless = opening(measured(tables, [[declared, verdict("confirmed", counted(500, 500))]]));
-  assert.match(keyless, /\n\nOnly joins the schema declares were measured, and each finds one match for every value\.\n$/);
+  assert.match(keyless, /\n\nOnly joins the schema declares were measured, and in the rows read each finds one match for every value\.\n$/);
   assert.doesNotMatch(keyless, /model|inferred|quotes/, "nothing in it is a model's or a comment, so nothing is said of them");
   for (const found of [verdict("broken", counted(500, 440)), verdict("rejected", counted(500, 0)), verdict("confirmed", counted(500, 499)), verdict("confirmed", counted(500, 500, { maxRowsPerKey: 2, fanOut: 1.01 }))]) {
     assert.match(opening(measured(tables, [[declared, found]])), /\n\nOnly joins the schema declares were measured\.\n$/, JSON.stringify(found.measurement.numbers));
@@ -244,12 +244,12 @@ test("without a model the README says which joins were looked at, and with none 
   assert.match(opening(measured(tables, [])), /\n\nNo join was measured, so none is known to hold\.\n$/);
   assert.match(opening(measured(tables, [[declared, verdict("unverifiable", {}, "time budget exhausted")]])), /\n\nNo join was measured, so none is known to hold\.\n$/, "asked for and not measured is not measured");
   const guess = opening(measured(tables, [[{ ...declared, basis: "inferred" }, verdict("confirmed", counted(500, 500))]]));
-  assert.match(guess, /\n\nEvery join measured finds one match for each value\.\n$/);
+  assert.match(guess, /\n\nEvery join measured finds one match for each value in the rows read\.\n$/);
   assert.match(guess, /\(inferred\) marks a join no foreign key declares; its rows were counted all the same\./);
   assert.doesNotMatch(guess, /What a table is for/, "no table is described");
   // A join a model proposed that had no row to measure is no measured one, and no line bears the mark.
   const unmeasured = opening(measured(tables, [[declared, verdict("confirmed", counted(500, 500))], [join("orders", "agent_id", "agents", "id", "inferred"), verdict("empty", {}, "no non-null rows to test")]]));
-  assert.match(unmeasured, /\n\nOnly joins the schema declares were measured, and each finds one match for every value\.\n$/);
+  assert.match(unmeasured, /\n\nOnly joins the schema declares were measured, and in the rows read each finds one match for every value\.\n$/);
   assert.doesNotMatch(unmeasured, /inferred/);
 });
 

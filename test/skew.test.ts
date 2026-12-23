@@ -85,7 +85,8 @@ test("A3 a leaf at or under the page threshold is read whole, and comes before t
 
 test("A3 the threshold is the leaf's own pages: one above it is sampled at the parent's percentage", () => {
   const just = config.sampleWholeLeafMaxPages;
-  const sql = sampleSource(parent, config, true, "system", [leaf("small", just), leaf("big", just + 1)]);
+  // Beside a leaf that holds nearly all of the tree, as the bound on what small leaves may hold together (T15.7) is of its rows.
+  const sql = sampleSource(parent, config, true, "system", [leaf("small", just), leaf("big", just + 1), leaf("bulk", 5000)]);
   assert.doesNotMatch(sql, /"public"\."small" TABLESAMPLE/, `${just} pages is read whole:\n${sql}`);
   assert.match(sql, /"public"\."big" TABLESAMPLE SYSTEM/, `${just + 1} pages is sampled:\n${sql}`);
 });

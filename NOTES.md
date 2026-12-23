@@ -5151,6 +5151,56 @@ Built from `BUILD_PLAN.md`, one task at a time; each task's iterations are in
     and 10% of the fixture's. A prompt is changed on runs with a key, which these
     tasks had none of. `--dry-run` announces and writes the request as before.
 
+- **T15.7: a sample reaches every part of a table, or says that it does not.**
+  `sampleSource` bounds the small partitions it reads whole, `extract` sizes a table
+  again when a scan contradicts its estimate, and what is read from its start alone
+  is marked `firstRows`.
+  - **Why.** Every sample has a `LIMIT`, and `UNION ALL` and `TABLESAMPLE` give rows in
+    the order of the file, so what the limit cuts off is the newest. `sampleOversample`
+    was there to make a cut rare, and nothing looked whether one had happened. On a
+    scratch database of a million rows a table, with the orphans among the newest, a
+    tree of 180 daily partitions, two tables that had grown past their estimates and a
+    view all read `100.0% of ... sampled rows match`, where 91.7, 70.0, 70.0 and 70.0%
+    do. Nothing in the output told them from joins that hold, and the README of T15.2
+    listed them as such. Now they read 92.5, 69.9 and 70.1%, and the view's line says
+    that only its first rows were read.
+  - **T8.8's ground for reading small partitions whole was wrong**: that a tree of small
+    ones is itself small, and read whole anyway. 200 leaves of 32 pages can hold a
+    million rows. And whatever is read whole counts for more than its share: with a leaf
+    that had grown since it was analyzed, a join of 75% read 50%. So together they may
+    hold as many rows as a join may lose of a sample and still be confirmed: what is
+    wrong in them alone is found, as T8.8 wants, and turns no verdict over. The others
+    are sampled by `BERNOULLI`, which T8.8 refused for reading every page: of a leaf of
+    32 pages that is what reading it whole costs too.
+  - **How a wrong estimate shows.** As many rows as the limit allows, or fewer than one
+    part in `sampleOversample` of what was asked for, as after a large delete. Within
+    that the estimate stands, and the size given can be off by as much. The files' sizes
+    are read only then, one statement for one relation, because the listing leaves them
+    out for a reason (T2.1): `pg_relation_size` waits for a lock, and here the scan has
+    just had it. They are asked for by the relation's number, so no name is in the
+    statement or beside it.
+  - **Tables that inherit from it** are read by a scan of it and counted by no estimate, so
+    a table partitioned the way it was done before Postgres 10 read the same way: its
+    own file is empty. Their files count too now.
+  - **The rule of three.** With no orphan among n sampled rows up to 3 / n of all may be
+    orphans, at 95% confidence. At a `join.confirmed` of 95% that is 60 rows. Said of
+    inferred joins alone: a declared one the server enforces.
+  - **What it changes for others.** Nothing where the estimate is right: on 14 databases,
+    18 runs, 2,810 verdicts, no number and no size moved. A tree whose small partitions
+    hold more rows than the bound gives other numbers, closer to those of all its rows.
+  - **Tests changed.** `A3 the threshold is the leaf's own pages` in `test/skew.test.ts`
+    has a leaf more, since a tree of two small ones leaves neither room to be read
+    whole. The catalogs written by hand in `test/extract.test.ts` and
+    `test/snapshot.test.ts` have the relations' numbers. The sentence of the README that
+    each join finds a match for every value adds `in the rows read`, in
+    `test/contextreadme.test.ts` and `test/sent.test.ts`.
+  - **Deliberately not done.** A view is not sampled some other way: `random()` over it
+    runs all of it, whatever that costs. A tree of more than `sampleMaxLeafBranches`
+    leaves is sampled over the parent, as before; its estimate is checked like any other.
+    An estimate wrong by less than `sampleOversample` is not corrected, though the count
+    of a sample would give a better one: it would move the sizes of every table a little
+    on every run.
+
 - **T15.5: the rows a join multiplies are counted without an index, said when they
   were not, and watched by `check`.**
   - **Why.** The README of `context/` lists the joins that hold, so what is not

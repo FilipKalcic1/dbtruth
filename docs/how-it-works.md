@@ -135,14 +135,29 @@ estimates, or is scaled up from a count of the rows on a few of its pages
 (`--pilot-pages`), so the sample of a large table is drawn from all of it, not
 from its oldest rows.
 
+An estimate can be old, and a sample is read up to a limit. Rows come in the
+order they were written, so a sample that runs into its limit holds the oldest
+and none of the newest, and a join that broke last month would read as one that
+holds. So where a scan gives as many rows as its limit allows, or far fewer than
+it asked for, the table is sized again from its files as they are now, and read
+again from all of it. A view cannot be sampled: of one with more rows than
+`--sample-rows` the first are read, and every line on a join from it says so, in
+`context/README.md` too. And where the README lists an inferred join as holding on
+so few sampled rows that a broken one could have passed, fewer than 60 at the
+default thresholds, it says how many they were.
+
 A partitioned table is sampled partition by partition, not through its parent.
 Naming the parent pushes one percentage, derived from the whole tree, down to
 every partition, and `TABLESAMPLE SYSTEM` picks whole pages: over a partition of
 a few pages that returns all of its rows or none of them, never a share, so an
 anomaly that lives only in a small partition is lost on a page lottery a rerun
-reproduces exactly. A partition of at most `sampleWholeLeafMaxPages` pages is
-therefore read whole, which costs a few pages, and the larger ones are sampled
-as before. Relations are read most joined first, by how many
+reproduces exactly. The small partitions, of at most `--sample-whole-leaf-max-pages`
+pages, are therefore read whole, which costs a few pages: the smallest first, and
+only while together they hold no more rows than a join may lose of a sample and
+still be confirmed. Read whole they count for more than their share of the table,
+and up to there what is wrong in them alone is found and decides nothing about
+the rest. The other small ones are sampled row by row, and the larger ones like
+any table. Relations are read most joined first, by how many
 foreign keys each declares or is pointed at by, then in catalog order, so a
 time budget (`--budget-seconds`) too small for every relation still covers the
 joins the schema declares; the summary names the relations not examined, and

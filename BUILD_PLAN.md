@@ -406,6 +406,7 @@ Overview:
 | T15.4 | Every declared join is measured, whatever a model had room for or left out | P1 |
 | T15.5 | The rows a join multiplies: counted without an index, said when not, watched by `check` | P0 |
 | T15.6 | Release 0.7.3 prepared | P0 |
+| T15.7 | A sample reaches every part of a table, or says that it does not | P0 |
 
 Order for today: T0.1, T0.2, T1.2, T1.1, T1.3, T1.5, T2.1, T3.1, T3.2, then the
 T6.1 text. Everything after that is P1 or later.
@@ -3922,9 +3923,70 @@ code. Sabotage: the lookup per key; the reason dropped; the move not looked at.
 
 **Docs.** `docs/how-it-works.md`, `docs/check-and-ci.md`, NOTES, CHANGELOG.
 
+#### T15.7 A sample reaches every part of a table, or says that it does not (P0)
+
+**Why.** A `LIMIT` bounds what a sample reads, and rows come in the order of the
+file: what the limit cuts off is the newest. Nothing said so. Found by a test of
+T15.3's, then looked for elsewhere, on one scratch database of a million rows a
+table, where the rows without a match are all among the newest:
+
+```
+                                              said                          true
+a tree of 180 daily partitions, 2,500 rows    100.0% of 150000 sampled      91.7%
+  each: the first 60 days fill the limit
+a table of 1,000 rows when last analyzed      100.0% of 50000 sampled       70.0%
+one of 80,000 rows then                       100.0% of 150000 sampled      70.0%
+a view over one of them                       100.0% of 50000 sampled       70.0%
+```
+
+All four stood in `context/README.md` under "Joins that hold". A table that
+passes `sampleRows` between two runs of autovacuum is enough. T8.8 read small
+partitions whole on the ground that a tree of small ones is small; it is not.
+
+**Build.**
+- **Partitions.** The small leaves of a tree are read whole, the smallest first,
+  while together they hold no more rows than a join may lose of a sample and still
+  be confirmed: read whole they count for more than their share, and so bounded
+  they are told and turn no verdict over. The others are sampled row by row.
+- **A scan that contradicts the estimate it was made from.** One that gives as
+  many rows as its limit allows, or fewer than one part in `sampleOversample` of
+  what was asked for. The relation is sized again, from its files as they are now
+  and the pilot that sizes a table never analyzed, and read again, once.
+- **What cannot be sampled**, a view of more rows than a sample, is still read
+  from its start. Its joins say so, in every file and in `measure_join`'s answer.
+- **An inferred join tested on so few rows that a broken one could pass** says in
+  the README how many they were.
+- A list of values, and a column in which a sample found none, say that a sample
+  is what was read.
+
+**Edge cases.** A leaf analyzed while small and grown since; a tree of more
+leaves than `sampleMaxLeafBranches`; an estimate far too high, after a large
+delete; a pilot that finds nothing; a relation that row level security filters,
+or with a foreign partition; a view of fewer rows than a sample, read whole; a
+join under a condition, where the rows read are not counted.
+
+**Tests.** `test/cut.test.ts`, on a copy of the fixture with the table's shapes
+above at a fiftieth of the size. Sabotage: every small leaf read whole again; the
+rest of them by pages; no second size; a second size without its leaves; the
+mark left out of each file.
+
+**Acceptance.**
+- A1 In a tree of any number of small partitions every one is read, and a join
+  from it has the share of all of its rows, within what a sample errs by.
+- A2 The same for a table that has grown or shrunk past its estimate, and its size
+  is given as it is now.
+- A3 A join from a view of more rows than a sample says that only its first rows
+  were read; one of fewer is whole and says nothing.
+- A4 A join the README lists as holding on too few rows to tell says how many.
+- A5 No statement changes for a table whose estimate is right, or for a tree
+  whose small leaves fit; the others are named in NOTES.
+
+**Docs.** `docs/how-it-works.md`, `docs/setup.md`, NOTES, CHANGELOG (a `check` can
+report a join that was never right as a regression).
+
 #### T15.6 Release 0.7.3 prepared (P0)
 
-**Why.** T15.1 to T15.5 reach users only with a release.
+**Why.** T15.1 to T15.7 reach users only with a release.
 
 **Build.** Version 0.7.3, in the workflow steps the pages give too; the
 "Unreleased" sections of CHANGELOG and NOTES become 0.7.3, the CHANGELOG's with

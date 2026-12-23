@@ -205,8 +205,8 @@ test("the table a verdict's numbers were measured over survives serialize and pa
 
 test("the fingerprint is sha256 of the schema only", () => {
   const catalog: Catalog = [
-    { ...relation("orders", [["id", "integer"], ["customer_id", "integer"]]), size: { estimate: 500, pages: 4 } },
-    { ...relation("customers"), comment: "people", size: { estimate: 250, pages: 2 } },
+    { ...relation("orders", [["id", "integer"], ["customer_id", "integer"]]), size: { oid: 1, estimate: 500, pages: 4 } },
+    { ...relation("customers"), comment: "people", size: { oid: 2, estimate: 250, pages: 2 } },
   ];
   const { fingerprint } = schemaOf(catalog);
   assert.match(fingerprint, /^sha256:[0-9a-f]{64}$/);
